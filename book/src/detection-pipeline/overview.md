@@ -40,7 +40,7 @@ Orchestrated by the `pipeline/finalize/` module (`grid.rs`), this phase applies 
 |-------|------|-------------|
 | 1 | [Projective Center](projective-center.md) | Correct fit-decode marker centers (once per marker) |
 | 2 | Grid labeling | Label every fitted ring — decoded or not — with lattice coordinates (`pipeline/assign.rs`) |
-| 3 | Anchor + identify | Decoded IDs vote for the board placement (coded) or origin dots verify it (plain); every labeled ring takes its cell's ID, overriding a contradicting decode (`pipeline/anchor.rs`) |
+| 3 | Anchor + identify | Decoded IDs vote for the board placement (coded) or origin dots verify it (plain); every labeled ring takes its cell's ID, overriding a contradicting decode (`pipeline/anchor/`) |
 | 4 | [Completion](completion.md) | Decoded dropped rings join through a RANSAC homography; completion grows from the labeled patch, adopting already-fitted rings before refitting missing cells |
 | 5 | [Final H Refit](completion.md#final-homography-refit) | Refit homography from all labeled markers |
 | 6 | [Geometric Verify](#geometric-verification) | Precision-first lattice-consistency gate; removes geometrically impossible markers |
@@ -161,4 +161,4 @@ For the serialized JSON shape used by the CLI and examples, see
 
 ![ringgrid detection pipeline flow: eleven stages grouped into per-marker and board-level phases](../assets/pipeline-flow.svg)
 
-**Source:** `pipeline/run.rs`, `pipeline/fit_decode.rs`, `pipeline/finalize/` (`grid.rs`, `fallback.rs`, `common.rs`), `pipeline/assign.rs`, `pipeline/anchor.rs`, `pipeline/geometric_verify.rs`
+**Source:** `pipeline/run.rs`, `pipeline/fit_decode.rs`, `pipeline/finalize/` (`grid.rs`, `fallback.rs`, `common.rs`), `pipeline/assign.rs`, `pipeline/anchor/`, `pipeline/geometric_verify.rs`

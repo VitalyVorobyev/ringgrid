@@ -41,10 +41,10 @@ The neighbor-midpoint seed was added via the `projective-grid` crate integration
 
 ## Plain-Target Completion and Patch Growth
 
-Plain targets run the same fit and gate machinery, keyed by lattice coordinate (`complete_with_h`). The candidate set depends on whether the [origin was resolved](../targets/origin-fiducials.md):
+Plain targets run the same fit and gate machinery, keyed by lattice coordinate (`complete_with_h`). Whether or not the [origin was resolved](../targets/origin-fiducials.md), the labeled patch is **grown** iteratively: each round attempts the cells inside the current patch bounding box expanded by one lattice ring, so every seed is predicted from labeled neighbours and predictions improve as the patch fills, up to a bounded number of rounds.
 
-- **Anchored** (origin resolved): every missing board cell is a candidate, exactly like the coded path over the full board.
-- **Unanchored** (relative frame): the labeled patch is **grown** iteratively. Each round attempts the cells inside the current patch bounding box expanded by one lattice ring; predictions improve as the patch fills, so cells the topological labeler dropped are recovered ring by ring, up to a bounded number of rounds.
+- **Anchored** (origin resolved): growth in the board frame, over the board's cells. A single sweep over the whole board, in board order, would seed the cells far from the patch by extrapolating from the refits just made; under strong perspective that chain lands on the neighbouring ring and labels it with this cell.
+- **Unanchored** (relative frame): growth in the relative frame, recovering the cells the topological labeler dropped without assuming a board extent.
 
 ## Cells Held by Unreportable Rings
 

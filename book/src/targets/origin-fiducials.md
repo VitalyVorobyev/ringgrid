@@ -80,24 +80,24 @@ resolution decides whether they can be remapped to absolute board cells.
 The algorithm is *verify-at-predicted-positions* — no separate dot detector:
 
 1. **Enumerate placements by anchor cell.** The triad surrounds board cell
-   `(0, 0)`, so a placement is a lattice rotation (determinant +1 only) plus the
-   labeled-frame cell that carries the triad, searched at and one lattice step
-   around the labeled patch. Every labeled marker must land on a board cell.
-   The number of placements follows the visible patch, not the board: a
-   14 × 11-ring window of a 58 × 58 board anchors like a small board does.
-2. **Screen orientation.** One board→image homography of the labeled patch
-   serves every placement; a placement whose map would be orientation-reversing
-   (physically impossible) is discarded.
-3. **Score dot darkness.** Project each dot through that homography and
-   measure the normalized `(background − dot)` intensity contrast: a dark disk at
-   the predicted center against a clear background annulus around it. A candidate
-   whose dots fall off-image or sub-pixel is *unscorable* (declined), not dark.
-   The candidate's score is its weakest dot's contrast.
-4. **Accept the winner** only if it clears an **absolute contrast threshold**
-   (`0.10`) **and** beats every other placement by a **margin** (`0.05`).
-   Otherwise the origin stays unresolved — for example when only one or two dots
-   are in view, or when a dark speck in a neighbouring gap forms a second,
-   equally dark triad.
+   `(0, 0)`, so a placement is a lattice symmetry plus the labeled-frame cell
+   that carries the triad, searched around the labeled patch. Every labeled
+   marker must land on a board cell. The number of placements follows the
+   visible patch, not the board: a 14 × 11-ring window of a 58 × 58 board
+   anchors like a small board does.
+2. **Screen orientation.** A placement whose board→image map would be
+   orientation-reversing (physically impossible) is discarded.
+3. **Measure each candidate dot site.** A local homography from the labeled
+   rings around the site predicts the dot; a disc fit over a plane background
+   in the gap gives its darkness, normalized against the equivalent empty sites
+   nearby (`z`). This is a detection statistic, not an absolute contrast, so it
+   holds on dark, low-contrast and blurred images alike.
+4. **Accept only a clear winner.** Each dot reads present, absent or undecided,
+   with stated error rates; the placements' posterior must leave the best one
+   an error probability of at most `1e-3`, with at least two dots present and
+   every dot measured. Otherwise the origin stays unresolved — for example
+   when only one dot is in view, when the image border cuts the triad, or when a dark speck in a neighbouring gap forms a
+   second, equally dark triad.
 
 Resolution needs at least four labeled markers to fit a stable homography.
 When the labeled patch stops short of the dots, the view is anchored once more
@@ -128,5 +128,5 @@ markers. Coded targets are always `absolute` — decoded IDs anchor them directl
 without needing dots.
 
 **Source:** `crates/ringgrid/src/target/fiducials.rs`,
-`crates/ringgrid/src/pipeline/anchor.rs`,
+`crates/ringgrid/src/pipeline/anchor/`,
 `crates/ringgrid/src/pipeline/result.rs`

@@ -64,6 +64,18 @@ uncertainty are wanted next to the centre.
   capture with a known focus field, or an aberrated PSF in the renderer,
   to model; until then consumers can cut σ/R > 0.2.
 
+- `ALGO-028` · P3 · todo — **Dot sites at the labeled patch's edge.** A
+  dot site is measured only inside a surrounded frame of labeled rings with
+  a two-sided reference of equivalent sites (the image border excuses a
+  side; [plain anchoring](studies/plain-anchor-dots.md#open)). At 40 px
+  rings a few synthetic views the old anchor resolved stay unresolved
+  (displayed rect in view 37 → 30, rect near the border at 28 px 16 → 10),
+  hex at 12 px anchors 3 of 39 labeled views, and 23 triad-in-view views of
+  a focus-gradient capture stay unanchored. Candidates: a frame
+  extrapolated from one side with its error carried into the template, or a
+  reference that models the empty-site level's gradient instead of
+  requiring both sides.
+
 ## API / Interface Tracking
 
 - Rust API backlog direction: add file-oriented JSON/SVG/PNG target-generation API in `ringgrid` crate using direct board geometry args.
@@ -88,6 +100,7 @@ uncertainty are wanted next to the centre.
 
 | ID | Date | Type | Title | Notes |
 |----|------|------|-------|-------|
+| ALGO-027 | 2026-12-04 | algo | Plain-board anchoring under blur | Origin dots read as evidence: per-site disc fit on a local homography, normalized against equivalent empty sites (`z`), present/absent readings with stated error rates, posterior error ≤ 1e-3 with ≥ 2 present dots and every dot measured; sites clipped unlike their neighbours (glare) are not read; replaces the absolute contrast thresholds. Focus-gradient capture: 23 → 92 of 115 triad-in-view views anchored, 0 wrong; synthetic sweep 238 → 367 of 576 in view, 124 → 148 of 288 near the border, 0 wrong. The reported one-row mislabel was a pose that did not repeat between runs. Anchored plain completion now grows by rings (a board-order sweep mislabeled whole columns under strong perspective). [Study](studies/plain-anchor-dots.md). |
 | ALGO-023 | 2026-12-04 | algo | Capture-wide focus-band blur-gradient correction — rejected | Superseded by the centre error model (ADR-029 amendment, [study](studies/center-error-model.md)): the blur-gradient bias is reported as an uncertainty (`center_systematic_px`, `κ(σ/R) σ ∇σ`), not corrected, since κ differs up to 2× between PSF forms and kinds. A per-image σ² field for ∇σ instead of the neighbour plane was measured on a focus-gradient capture: total χ²/dof worse above σ 3 px (5.4 / 15 against 4.9 / 11, coded) and held-out RMS 0.0751 / 0.0832 px against 0.0748 / 0.0830 (coded / plain); on synthetic linear gradients the neighbour plane already keeps the total at χ²/dof ≤ 1.8. Not adopted. |
 | ALGO-022 (synthetic) | 2026-11-24 | algo/study | Exposure series and a saturation gate | `photometric_exposure_series` (gains 0.25–3, γ 1/0.8/1.25): no centre change below clipping; fits more than half masked with centre σ > 0.08 px are rejected (`InsufficientPixels`, projective centre kept): removes all 316 accepted centres > 0.5 px off (up to 2.2 px) for 136 of 131,117 good fits lost; ≥ 80 %-masked RMS 0.103 / 0.213 → 0.055 / 0.048 px (coded / plain). Real exposure series stays open. |
 | ALGO-021 | 2026-11-24 | algo | Unbiased print-radii consensus and a second-order curved edge | The per-image radii were biased low by the aggregation (iteration cap, per-sample precision gate and inverse-variance weights all favoured thick-stroke fits where blur and stroke trade off): now an unweighted robust mean with a standard-error gate and a 4× iteration budget for free-radii fits. The edge model gains its second-order curvature term `Φ(z(1 − ε²/4) + ε/2)`. Thin ring r0 −1 … −2.7 % → within ±0.2 %, σ within ±0.2 %; coded hex centres improve (17 px blur 3: 0.0457 → 0.0375 px); r0 stays unidentifiable above σ ≈ 0.35 r0. See [study](studies/photometric-center.md#print-radii-and-the-curved-edge). |

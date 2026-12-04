@@ -171,16 +171,17 @@ pub struct PhotometricConfig {
     /// [`DetectedMarker::center_cov`](crate::DetectedMarker::center_cov).
     ///
     /// On real captures sharp photometric centres scatter 1.6–2.6× more
-    /// than the fit's covariance states, by an amount that scales with the
-    /// marker (≈ 0.0017 of the outer radius on two displayed-target
-    /// captures, coded and plain markers of 8–25 px), while on synthetic
-    /// scenes the covariance is honest at every blur: the error comes from
-    /// the target and imaging chain (printed or displayed geometry, sensor),
-    /// not from pixel noise, and is about constant in board units, so it
-    /// grows with the marker's size in pixels. It matters only for sharp markers; on
-    /// blurred ones the fit's own covariance dominates. Range `0` (trust the
-    /// fit alone: synthetic images, a precision target) to about `0.005`.
-    /// Default: `0.0015`.
+    /// than the fit's covariance states, while on synthetic scenes the
+    /// covariance is honest at every blur. The excess is proportional to
+    /// the marker's size: ≈ 0.0017 of the outer radius on displayed-target
+    /// captures, for coded and plain markers of 8–25 px radius in the same
+    /// images. It is not pixel noise and not a placement error of the
+    /// target's markers (it does not repeat between cameras); its cause is
+    /// not identified, so the value is empirical. It matters only for sharp
+    /// markers; on blurred ones the fit's own covariance dominates. Range
+    /// `0` (the fit's covariance alone: synthetic images, or a target
+    /// measured to be better) to about `0.005`; a negative value is treated
+    /// as `0`. Default: `0.0015`.
     #[cfg_attr(feature = "schemars", schemars(range(min = 0.0)))]
     pub center_floor_rel: f64,
 }

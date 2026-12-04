@@ -892,7 +892,8 @@ fn refine(
                 );
                 if metrics.status == PhotometricStatus::Accepted {
                     m.center = fit.center;
-                    let floor_px = config.advanced.photometric.center_floor_rel * outer_radius_px;
+                    let floor_px =
+                        config.advanced.photometric.center_floor_rel.max(0.0) * outer_radius_px;
                     m.center_cov = Some(with_floor(fit.center_cov, floor_px));
                     m.blur = Some(fit.blur);
                     m.center_source = CenterSource::Photometric;

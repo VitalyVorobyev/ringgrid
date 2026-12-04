@@ -47,8 +47,10 @@ geometry), the rest is per observation.
 **It scales with the marker.** The per-axis excess is 0.029 px on coded
 (radius ≈ 16 px) and 0.014 px on plain (≈ 8 px) markers of the same images,
 ≈ 0.0017 of the outer radius on both; an earlier displayed-target capture
-showed ~0.03 px at 19–29 px (photometric study). A constant in board units
-(the target and imaging chain, iv) grows with the marker in pixels.
+showed ~0.03 px at 19–29 px (photometric study). Both kinds are seen at
+the same magnification here, so the excess is proportional to the marker's
+size, not a fixed length on the board; its cause is not identified (iv).
+Whether the fraction holds on a printed or precision target is not measured.
 
 It is reported as an empirical floor: `PhotometricConfig::center_floor_rel`
 (default 0.0015), added in quadrature to `center_cov`. It matters on sharp

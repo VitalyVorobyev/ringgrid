@@ -56,26 +56,13 @@ uncertainty are wanted next to the centre.
   0 / ±15 / ±50 % gradient) and survives fixed radii; plain centres stay
   within 0.0015 px. Small against 0.018 px RMS; diagnose before acting.
 
-- `ALGO-023` · P2 · blocked (tilted rtv3d captures with fractional-centre
-  `gen-screen` targets) — **Capture-wide focus-band blur-gradient
-  correction.** A per-camera focus-band field predicts σ and ∇σ from the
-  rest of the capture and corrects the centre by `1.24·σ·∇σ`. On synthetic
-  two-sided bands it recovers 68 % of the oracle RMS gain against 36 % for
-  the neighbour plane; on `rtv3d_0` it predicts held-out σ with
-  0.33 px RMSE against 0.53 px for neighbours
-  ([focus-field study](studies/camera-focus-field.md)). `rtv3d_0` cannot
-  decide adoption: its display snaps marker centres to pixels, which floors
-  any geometric proxy. Acceptance: on the tilted captures, the field
-  correction lowers the held-out planar projection error
-  (`metrology_real.py`'s geometry proxy) relative to both the
-  neighbour-plane correction and no correction, with whole-capture bootstrap
-  intervals excluding zero, and no wrong IDs. Commands, once the images are
-  in `data/<dir>` with their target spec:
-  `.venv/bin/python tools/run_rtv3d_eval.py --data-dir data/<dir> --target <spec> --strategies adaptive_photometric`,
-  then `.venv/bin/python tools/camera_focus_field.py --real tools/out/rtv3d_eval/detections`,
-  then `.venv/bin/python tools/metrology_real.py --datasets rtv3d --rtv3d data/<dir> --rtv3d-target <spec>`.
-  `camera_focus_field.py` assumes the `rtv3d_0` rig (six 720×540 tiles per
-  strip); adjust it if the tilted rig differs.
+- `ALGO-026` · P3 · todo — **Blur-gradient bias near the validity limit.**
+  On a focus-gradient capture the along-gradient centre error at σ/R
+  0.2–0.25 is 1.3–5× the `center_systematic_px` bound, which holds on every
+  synthetic Gaussian and disc PSF
+  ([centre error model](studies/center-error-model.md#open)). Needs a
+  capture with a known focus field, or an aberrated PSF in the renderer,
+  to model; until then consumers can cut σ/R > 0.2.
 
 ## API / Interface Tracking
 
@@ -101,6 +88,7 @@ uncertainty are wanted next to the centre.
 
 | ID | Date | Type | Title | Notes |
 |----|------|------|-------|-------|
+| ALGO-023 | 2026-12-04 | algo | Capture-wide focus-band blur-gradient correction — rejected | Superseded by the centre error model (ADR-029 amendment, [study](studies/center-error-model.md)): the blur-gradient bias is reported as an uncertainty (`center_systematic_px`, `κ(σ/R) σ ∇σ`), not corrected, since κ differs up to 2× between PSF forms and kinds. A per-image σ² field for ∇σ instead of the neighbour plane was measured on a focus-gradient capture: total χ²/dof worse above σ 3 px (5.4 / 15 against 4.9 / 11, coded) and held-out RMS 0.0751 / 0.0832 px against 0.0748 / 0.0830 (coded / plain); on synthetic linear gradients the neighbour plane already keeps the total at χ²/dof ≤ 1.8. Not adopted. |
 | ALGO-022 (synthetic) | 2026-11-24 | algo/study | Exposure series and a saturation gate | `photometric_exposure_series` (gains 0.25–3, γ 1/0.8/1.25): no centre change below clipping; fits more than half masked with centre σ > 0.08 px are rejected (`InsufficientPixels`, projective centre kept): removes all 316 accepted centres > 0.5 px off (up to 2.2 px) for 136 of 131,117 good fits lost; ≥ 80 %-masked RMS 0.103 / 0.213 → 0.055 / 0.048 px (coded / plain). Real exposure series stays open. |
 | ALGO-021 | 2026-11-24 | algo | Unbiased print-radii consensus and a second-order curved edge | The per-image radii were biased low by the aggregation (iteration cap, per-sample precision gate and inverse-variance weights all favoured thick-stroke fits where blur and stroke trade off): now an unweighted robust mean with a standard-error gate and a 4× iteration budget for free-radii fits. The edge model gains its second-order curvature term `Φ(z(1 − ε²/4) + ε/2)`. Thin ring r0 −1 … −2.7 % → within ±0.2 %, σ within ±0.2 %; coded hex centres improve (17 px blur 3: 0.0457 → 0.0375 px); r0 stays unidentifiable above σ ≈ 0.35 r0. See [study](studies/photometric-center.md#print-radii-and-the-curved-edge). |
 | ALGO-020 | 2026-11-24 | algo/study | Moment-centre study estimator — rejected as an estimator | The projectively corrected ink centroid shows the same gradient-reversal bias as the photometric fit (−0.029 vs −0.028 px over 717 paired observations), drifts more under added blur on the sharp IPGS plate (0.022 vs 0.017 px RMS) and declines clipped or spilled patches. Kept as a `study` comparator (`PhotometricStudyOptions::moment_centers`); see [center metrology](studies/center-metrology.md). The exposure half moved to ALGO-022. |

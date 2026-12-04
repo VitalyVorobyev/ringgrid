@@ -338,6 +338,7 @@ class DetectedMarker:
     ellipse_inner: Ellipse | None
     center_source: str
     center_cov: list[list[float]] | None
+    center_systematic_px: list[float] | None
     blur: BlurEstimate | None
     def __init__(
         self,
@@ -351,8 +352,10 @@ class DetectedMarker:
         ellipse_inner: Ellipse | None = ...,
         center_source: str = ...,
         center_cov: list[list[float]] | None = ...,
+        center_systematic_px: list[float] | None = ...,
         blur: BlurEstimate | None = ...,
     ) -> None: ...
+    def center_error_cov(self) -> list[list[float]] | None: ...
     @classmethod
     def from_dict(cls, data: Mapping[str, Any]) -> DetectedMarker: ...
     def to_dict(self) -> dict[str, Any]: ...
@@ -591,12 +594,14 @@ class PhotometricConfig:
     max_iterations: int
     estimate_print_radii: bool
     max_center_shift_px: float | None
+    center_floor_rel: float
     def __init__(
         self,
         saturation_level: int = ...,
         max_iterations: int = ...,
         estimate_print_radii: bool = ...,
         max_center_shift_px: float | None = ...,
+        center_floor_rel: float = ...,
     ) -> None: ...
     @classmethod
     def from_dict(cls, data: Mapping[str, Any]) -> PhotometricConfig: ...

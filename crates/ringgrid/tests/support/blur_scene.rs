@@ -101,6 +101,17 @@ pub enum Psf {
         sigma_range: [f64; 2],
         form: BlurForm,
     },
+    /// Uniform defocus disc whose per-axis second-moment sigma varies along
+    /// the image y axis like [`Psf::VaryingGaussian`]'s (disc radius
+    /// `2 sigma(y)`), in scatter form: every scene point spreads its light
+    /// with the disc of its own row (geometric defocus of a tilted plane).
+    VaryingDisc {
+        sigma0: f64,
+        /// d sigma / d y, px per px.
+        gradient: f64,
+        y0: f64,
+        sigma_range: [f64; 2],
+    },
 }
 
 /// How a spatially varying PSF is applied.
@@ -128,7 +139,7 @@ impl Psf {
             } => (sigma_major * sigma_minor).sqrt(),
             Psf::Halo { sigma, .. } => sigma,
             Psf::Disc { radius } => 0.5 * radius,
-            Psf::VaryingGaussian { sigma0, .. } => sigma0,
+            Psf::VaryingGaussian { sigma0, .. } | Psf::VaryingDisc { sigma0, .. } => sigma0,
         }
     }
 }
@@ -696,7 +707,8 @@ fn convolve(buf: &mut [f64], w: usize, h: usize, r: i64, kernel: impl Fn(f64, f6
     }
 }
 
-/// Sigma of a [`Psf::VaryingGaussian`] at image row `y`.
+/// Sigma of a [`Psf::VaryingGaussian`] or [`Psf::VaryingDisc`] at image row
+/// `y`.
 pub fn varying_sigma(psf: &Psf, y: f64) -> Option<f64> {
     match *psf {
         Psf::VaryingGaussian {
@@ -705,6 +717,12 @@ pub fn varying_sigma(psf: &Psf, y: f64) -> Option<f64> {
             y0,
             sigma_range,
             ..
+        }
+        | Psf::VaryingDisc {
+            sigma0,
+            gradient,
+            y0,
+            sigma_range,
         } => Some((sigma0 + gradient * (y - y0)).clamp(sigma_range[0], sigma_range[1])),
         _ => None,
     }
@@ -872,7 +890,53 @@ pub fn apply_psf(buf: &mut [f64], w: usize, h: usize, psf: Psf) {
                 varying_sigma(&psf, y).expect("varying PSF")
             });
         }
+        Psf::VaryingDisc { .. } => {
+            scatter_disc(buf, w, h, &|y| varying_sigma(&psf, y).expect("varying PSF"));
+        }
     }
+}
+
+/// Area-sampled (5 × 5 per pixel) uniform disc kernel of `radius` px,
+/// normalized: half-width and `(2k + 1)²` weights.
+fn disc_kernel(radius: f64) -> (i64, Vec<f64>) {
+    let k = radius.ceil() as i64 + 1;
+    let n = (2 * k + 1) as usize;
+    let mut kernel = vec![0.0; n * n];
+    for (j, row) in kernel.chunks_mut(n).enumerate() {
+        for (i, v) in row.iter_mut().enumerate() {
+            let mut inside = 0usize;
+            for s in 0..25 {
+                let x = i as f64 - k as f64 + ((s % 5) as f64 + 0.5) / 5.0 - 0.5;
+                let y = j as f64 - k as f64 + ((s / 5) as f64 + 0.5) / 5.0 - 0.5;
+                inside += usize::from(x.hypot(y) <= radius);
+            }
+            *v = inside as f64;
+        }
+    }
+    let total: f64 = kernel.iter().sum();
+    kernel.iter_mut().for_each(|v| *v /= total);
+    (k, kernel)
+}
+
+/// Disc blur in scatter form whose per-axis sigma depends on the source row
+/// (disc radius `2 sigma`). Borders repeat, as for the uniform blurs.
+fn scatter_disc(buf: &mut [f64], w: usize, h: usize, sigma_of_row: &dyn Fn(f64) -> f64) {
+    let mut out = vec![0.0; w * h];
+    for y in 0..h {
+        let (k, kernel) = disc_kernel((2.0 * sigma_of_row(y as f64)).max(0.3));
+        let n = (2 * k + 1) as usize;
+        for x in 0..w {
+            let v = buf[y * w + x];
+            for (j, row) in kernel.chunks(n).enumerate() {
+                let yy = (y as i64 + j as i64 - k).clamp(0, h as i64 - 1) as usize;
+                for (i, kv) in row.iter().enumerate() {
+                    let xx = (x as i64 + i as i64 - k).clamp(0, w as i64 - 1) as usize;
+                    out[yy * w + xx] += v * kv;
+                }
+            }
+        }
+    }
+    buf.copy_from_slice(&out);
 }
 
 /// Noise-free radiance of a frame (grey levels, before the camera response).

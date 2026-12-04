@@ -165,6 +165,24 @@ pub struct PhotometricConfig {
     /// radius.
     #[cfg_attr(feature = "schemars", schemars(extend("x-unit" = "px")))]
     pub max_center_shift_px: Option<f64>,
+    /// Per-axis standard deviation of the centre error the fit cannot see,
+    /// as a fraction of the marker's outer radius in pixels; added
+    /// isotropically (in quadrature) to every photometric
+    /// [`DetectedMarker::center_cov`](crate::DetectedMarker::center_cov).
+    ///
+    /// On real captures sharp photometric centres scatter 1.6–2.6× more
+    /// than the fit's covariance states, by an amount that scales with the
+    /// marker (≈ 0.0017 of the outer radius on two displayed-target
+    /// captures, coded and plain markers of 8–25 px), while on synthetic
+    /// scenes the covariance is honest at every blur: the error comes from
+    /// the target and imaging chain (printed or displayed geometry, sensor),
+    /// not from pixel noise, and is about constant in board units, so it
+    /// grows with the marker's size in pixels. It matters only for sharp markers; on
+    /// blurred ones the fit's own covariance dominates. Range `0` (trust the
+    /// fit alone: synthetic images, a precision target) to about `0.005`.
+    /// Default: `0.0015`.
+    #[cfg_attr(feature = "schemars", schemars(range(min = 0.0)))]
+    pub center_floor_rel: f64,
 }
 
 impl Default for PhotometricConfig {
@@ -174,6 +192,7 @@ impl Default for PhotometricConfig {
             max_iterations: 30,
             estimate_print_radii: true,
             max_center_shift_px: None,
+            center_floor_rel: 0.0015,
         }
     }
 }

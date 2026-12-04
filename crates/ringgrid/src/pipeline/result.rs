@@ -64,9 +64,8 @@ pub struct DetectedMarker {
     /// decoded) multiplied by outer angular coverage, RANSAC inlier ratio,
     /// inner-fit quality and an RMS-residual penalty. For a
     /// [`CenterSource::Photometric`] centre, the edge-fit factors (coverage,
-    /// inner fit, edge sharpness) are replaced by its predicted centre error:
-    /// [`center_cov`](Self::center_cov) plus the blur-gradient bias the fit
-    /// does not correct.
+    /// inner fit, edge sharpness) are replaced by its predicted centre error,
+    /// [`center_error_cov`](Self::center_error_cov).
     pub confidence: f32,
     /// Marker center in raw image pixel coordinates.
     ///
@@ -94,22 +93,63 @@ pub struct DetectedMarker {
     /// ([`CenterSource::Photometric`]). It is a sandwich estimate built from
     /// the fit's own residuals that accounts for their spatial correlation
     /// (model misfit, correlated sensor noise); with white residuals it is the
-    /// inverse Fisher information of the fit. It does not cover a systematic
-    /// bias common to the whole patch.
+    /// inverse Fisher information of the fit, plus an isotropic floor for
+    /// the error the fit cannot see on real images
+    /// ([`PhotometricConfig::center_floor_rel`](crate::PhotometricConfig::center_floor_rel)).
+    /// It is the statistical part of the centre error: it does not contain
+    /// the systematic displacement a blur gradient causes, which is
+    /// [`center_systematic_px`](Self::center_systematic_px); weight centres
+    /// by the total, [`center_error_cov`](Self::center_error_cov).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub center_cov: Option<[[f64; 2]; 2]>,
+    /// Predicted systematic displacement `b` of [`center`](Self::center) in
+    /// image pixels that [`center_cov`](Self::center_cov) does not contain:
+    /// for a photometric centre under a blur gradient (a tilted board, a
+    /// tilted-focus camera), the fit, which uses one blur width per marker,
+    /// lands about `|κ| σ |∇σ|` px towards the sharper side, `σ` the fitted
+    /// blur ([`blur`](Self::blur)), `∇σ` its gradient across the image from
+    /// the neighbouring markers' blur, and `κ` (1.4–3) a function of `σ`
+    /// over the marker's outer radius. `b` points along the gradient.
+    ///
+    /// It is an **uncertainty to add**, not a correction to apply: its size
+    /// and sign depend on the PSF's shape (a Gaussian or a geometric-defocus
+    /// disc, how the blur varies with depth), which the detector does not
+    /// know, and a post-hoc correction by it gains little on real captures.
+    /// Its outer product `b bᵀ` enters [`center_error_cov`](Self::center_error_cov).
+    /// Because it varies smoothly across the image, the displacement is
+    /// correlated between neighbouring markers.
+    ///
+    /// `None` unless the photometric fit produced the centre and at least
+    /// four neighbouring photometric centres spread in two dimensions give a
+    /// blur gradient.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub center_systematic_px: Option<[f64; 2]>,
     /// The blur the photometric fit measured at this marker: Gaussian edge
     /// width `sigma_px` (including pixel integration), PSF anisotropy and
     /// their covariance, honest for differences between markers of one
     /// image (see [`BlurEstimate`] for the contract and measured accuracy).
     ///
     /// `None` unless the photometric fit produced
-    /// [`center`](Self::center) ([`CenterSource::Photometric`]), and `None`
-    /// when the fitted width exceeds a quarter of the marker's outer radius
-    /// in pixels, where the ring's own features blur together and σ is
-    /// overestimated (+18 … +41 % at 0.375 of the radius).
+    /// [`center`](Self::center) ([`CenterSource::Photometric`]). A fit whose
+    /// width exceeds a quarter of the marker's outer radius in pixels, where
+    /// the ring's own features blur together and σ is overestimated (+18 …
+    /// +41 % at 0.375 of the radius), does not produce the centre.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub blur: Option<BlurEstimate>,
+}
+
+impl DetectedMarker {
+    /// Total error covariance of [`center`](Self::center) in image px²
+    /// (row-major 2×2): [`center_cov`](Self::center_cov) plus `b bᵀ` for the
+    /// predicted systematic displacement `b`
+    /// ([`center_systematic_px`](Self::center_systematic_px)), when there is
+    /// one. `None` without a `center_cov`. This is the covariance to weight
+    /// centres by; a photometric centre's
+    /// [`confidence`](Self::confidence) is computed from it.
+    pub fn center_error_cov(&self) -> Option<[[f64; 2]; 2]> {
+        self.center_cov
+            .map(|cov| crate::detector::center_error_cov(cov, self.center_systematic_px))
+    }
 }
 
 /// Detailed per-marker algorithm internals.
@@ -376,8 +416,7 @@ fn split_marker_record(record: MarkerRecord) -> (DetectedMarker, MarkerDiagnosti
         source,
         center_source,
         center_cov,
-        // Folded into `confidence` (photometric centres); the split drops it.
-        center_bias_px: _,
+        center_systematic_px,
         blur,
         photometric,
     } = record;
@@ -393,6 +432,7 @@ fn split_marker_record(record: MarkerRecord) -> (DetectedMarker, MarkerDiagnosti
         ellipse_inner,
         center_source,
         center_cov,
+        center_systematic_px,
         blur,
     };
     let diagnostics = MarkerDiagnostics {

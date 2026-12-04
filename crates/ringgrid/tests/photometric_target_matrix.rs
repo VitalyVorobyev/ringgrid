@@ -941,7 +941,7 @@ fn psf_moments(psf: Psf, pixel_box: bool) -> [f64; 3] {
             halo_weight,
         } => iso((1.0 - halo_weight) * sigma * sigma + halo_weight * halo_sigma * halo_sigma),
         Psf::Disc { radius } => iso(0.25 * radius * radius),
-        Psf::VaryingGaussian { .. } => unreachable!("not in the matrix"),
+        Psf::VaryingGaussian { .. } | Psf::VaryingDisc { .. } => unreachable!("not in the matrix"),
     };
     if pixel_box {
         c[0][0] += 1.0 / 12.0;

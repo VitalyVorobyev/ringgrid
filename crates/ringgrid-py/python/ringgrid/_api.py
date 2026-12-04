@@ -1084,7 +1084,14 @@ class DetectedMarker:
     #: ``"projective_center"`` or ``"photometric"``.
     center_source: str = "outer_ellipse"
     #: 2x2 covariance of ``center`` (px^2); set for photometric centers only.
+    #: The statistical part of the centre error; add ``center_systematic_px``
+    #: through :meth:`center_error_cov` for the total.
     center_cov: list[list[float]] | None = None
+    #: Predicted systematic displacement of ``center`` (px, image frame) that
+    #: ``center_cov`` does not contain: the blur-gradient bias of a
+    #: photometric centre, along the local blur gradient. An uncertainty to
+    #: add, not a correction to apply.
+    center_systematic_px: list[float] | None = None
     #: Blur measured by the photometric fit (see :class:`BlurEstimate`); set
     #: for photometric centers whose fitted width is at most a quarter of the
     #: marker's outer radius in pixels.
@@ -1110,8 +1117,22 @@ class DetectedMarker:
             else Ellipse.from_dict(data["ellipse_inner"]),
             center_source=str(data.get("center_source", "outer_ellipse")),
             center_cov=_optional_cov2(data.get("center_cov")),
+            center_systematic_px=_optional_vec2(data.get("center_systematic_px")),
             blur=None if data.get("blur") is None else BlurEstimate.from_dict(data["blur"]),
         )
+
+    def center_error_cov(self) -> list[list[float]] | None:
+        """Total error covariance of ``center`` (px^2): ``center_cov`` plus
+        ``b b^T`` for ``b = center_systematic_px``; ``None`` without a
+        ``center_cov``. Weight centres by this."""
+        if self.center_cov is None:
+            return None
+        bx, by = self.center_systematic_px or (0.0, 0.0)
+        c = self.center_cov
+        return [
+            [float(c[0][0] + bx * bx), float(c[0][1] + bx * by)],
+            [float(c[1][0] + by * bx), float(c[1][1] + by * by)],
+        ]
 
     def to_dict(self) -> dict[str, Any]:
         out: dict[str, Any] = {
@@ -1120,6 +1141,7 @@ class DetectedMarker:
             "center_source": str(self.center_source),
         }
         _set_optional(out, "center_cov", self.center_cov)
+        _set_optional(out, "center_systematic_px", self.center_systematic_px)
         _set_optional(out, "blur", None if self.blur is None else self.blur.to_dict())
         _set_optional(out, "id", self.id)
         _set_optional(out, "grid_coord", self.grid_coord)
@@ -1136,7 +1158,8 @@ class PhotometricMetrics:
 
     ``status`` is one of ``"accepted"``, ``"insufficient_pixels"``,
     ``"degenerate"``, ``"not_converged"``, ``"shift_too_large"``,
-    ``"implausible"``, ``"poor_fit"`` or ``"no_board_position"`` (the marker
+    ``"implausible"``, ``"too_blurred"`` (blur beyond a quarter of the outer
+    radius), ``"poor_fit"`` or ``"no_board_position"`` (the marker
     has no decoded id or lattice label, or the result has no board
     homography).
     """
@@ -1695,6 +1718,9 @@ class PhotometricConfig:
     estimate_print_radii: bool = True
     # None means "auto" (derived from the marker size).
     max_center_shift_px: float | None = None
+    #: Per-axis centre error the fit cannot see, as a fraction of the outer
+    #: radius, added to every photometric ``center_cov``.
+    center_floor_rel: float = 0.0015
 
     @classmethod
     def from_dict(cls, data: Mapping[str, Any]) -> "PhotometricConfig":
@@ -1704,6 +1730,7 @@ class PhotometricConfig:
             max_iterations=int(data["max_iterations"]),
             estimate_print_radii=bool(data["estimate_print_radii"]),
             max_center_shift_px=_optional_float(data.get("max_center_shift_px")),
+            center_floor_rel=float(data["center_floor_rel"]),
         )
 
     def to_dict(self) -> dict[str, Any]:
@@ -1716,6 +1743,7 @@ class PhotometricConfig:
             "max_center_shift_px": None
             if self.max_center_shift_px is None
             else float(self.max_center_shift_px),
+            "center_floor_rel": float(self.center_floor_rel),
         }
 
 

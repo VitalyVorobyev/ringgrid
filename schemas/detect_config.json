@@ -168,6 +168,7 @@
         "photometric": {
           "$ref": "#/$defs/PhotometricConfig",
           "default": {
+            "center_floor_rel": 0.0015,
             "estimate_print_radii": true,
             "max_center_shift_px": null,
             "max_iterations": 30,
@@ -828,6 +829,12 @@
     "PhotometricConfig": {
       "description": "Photometric centre refinement, used when\n`CircleRefinementMethod::Photometric`\nis selected.",
       "properties": {
+        "center_floor_rel": {
+          "default": 0.0015,
+          "description": "Per-axis standard deviation of the centre error the fit cannot see,\nas a fraction of the marker's outer radius in pixels; added\nisotropically (in quadrature) to every photometric\n`DetectedMarker::center_cov`.\n\nOn real captures sharp photometric centres scatter about 2.5× more\nthan the fit's covariance states, by an amount that scales with the\nmarker (≈ 0.0017 of the outer radius on two displayed-target\ncaptures, coded and plain markers of 8–25 px), while on synthetic\nscenes the covariance is honest at every blur: the error comes from\nthe target and imaging chain (printed or displayed geometry, sensor),\nnot from pixel noise, and is fixed in board units, so it grows with\nthe marker's size in pixels. It matters only for sharp markers; on\nblurred ones the fit's own covariance dominates. Range `0` (trust the\nfit alone: synthetic images, a precision target) to about `0.005`.\nDefault: `0.0015`.",
+          "minimum": 0.0,
+          "type": "number"
+        },
         "estimate_print_radii": {
           "default": true,
           "description": "Estimate the printed radii of the marker edges from the image instead\nof taking them from the target's nominal geometry: the hole and both\ncode-band edges of coded markers, the inner edge of plain annuli (the\nouter edge sets the scale).\n\nPrinted boards often differ from the nominal stroke width; a model of\nthe code band at the wrong radius biases the centre. When enabled, a\nfirst pass fits the radii per marker and their precision-weighted\nconsensus is used for the final fits. Default: `true`.",
@@ -1238,6 +1245,7 @@
           "size_score_weight": 0.15
         },
         "photometric": {
+          "center_floor_rel": 0.0015,
           "estimate_print_radii": true,
           "max_center_shift_px": null,
           "max_iterations": 30,

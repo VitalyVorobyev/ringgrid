@@ -75,7 +75,9 @@ in `DetectionDiagnostics::photometric_print_radii_mm`.
 |---|---|
 | Refined center | `DetectedMarker::center` |
 | Which estimator produced the center | `DetectedMarker::center_source` (`outer_ellipse`, `projective_center`, `photometric`) |
-| 2×2 center covariance (px²) | `DetectedMarker::center_cov` (photometric centers only) |
+| 2×2 center covariance (px²), statistical part | `DetectedMarker::center_cov` (photometric centers only) |
+| Blur-gradient systematic (px) | `DetectedMarker::center_systematic_px` (see [Error model](#error-model)) |
+| Total centre error covariance, to weight by | `DetectedMarker::center_error_cov()` |
 | Blur: Gaussian edge width, PSF anisotropy and their covariance | `DetectedMarker::blur` (photometric centers only, see [Blur](#blur)) |
 | Fitted contrast, residual, center shift, status | `MarkerDiagnostics::photometric` |
 | Homography and RANSAC statistics, refit from the refined centers | `DetectionResult::homography`, `DetectionDiagnostics::ransac` |
@@ -102,14 +104,22 @@ center: a misfit that is symmetric about the center (a PSF shape or a response
 curve the model does not have) cannot move the center and is not mistaken for
 noise.
 
-The covariance does not cover a bias common to the whole marker (the model's own
-approximation error, an asymmetric misfit), which on synthetic data stays
-below about 0.015 px for markers of 17 px outer radius and more.
+On synthetic scenes this covariance matches the centre error against truth
+(χ²/dof 1.06–1.46 for every target kind, outer radius 8.5–33 px and blur up to
+a fifth of the outer radius, sharp markers included). On real captures sharp
+markers scatter more than that, by about 0.0017 × the outer radius per axis on
+two displayed-target captures, a part that is neither in the fit nor in the
+board's print. `center_cov` therefore includes a floor of
+`center_floor_rel` × the outer radius (default 0.0015) added in quadrature;
+set it to 0 for synthetic images or a precision target whose floor is known
+to be lower.
 
 A fit is rejected — and the marker keeps its previous center and
 `center_source` — when it does not converge, moves more than
 `max_center_shift_px` (default: half the outer radius), has an implausible blur
-or contrast, or leaves a residual more than three times the image's typical fit
+or contrast, measures a blur above a quarter of the outer radius (`too_blurred`:
+the model's validity limit, where neither σ nor the blur-gradient bias is
+known), or leaves a residual more than three times the image's typical fit
 residual. The reason is reported in `MarkerDiagnostics::photometric.status`;
 a marker that could not be placed on the board at all reports
 `no_board_position`. With the method selected, every marker has a status.
@@ -121,8 +131,8 @@ measured it: a Gaussian PSF of covariance `σ² [[1 + a, b], [b, 1 − a]]` in
 image pixels — `sigma_px` = σ, `anisotropy` = `[a, b]` (`|[a, b]| ≤ 0.9`) —
 and `cov`, the 3×3 covariance of `(σ, a, b)`.
 
-It is `None` unless the photometric fit produced the centre, and `None` when
-σ exceeds 0.25 × the marker's outer radius in pixels.
+It is `None` unless the photometric fit produced the centre; a fit with σ
+above 0.25 × the marker's outer radius in pixels is rejected.
 
 **What σ measures.** The Gaussian edge width including the pixel's area
 integration: for a Gaussian PSF of σ_psf, `√(σ_psf² + 1/12)`. Under a
@@ -198,14 +208,11 @@ not cover the PSF-model bias in the first table.
   from the centers now in the result (refined and unrefined markers alike),
   with the same final-homography step finalize ends with: the refit is kept
   when it reprojects the centers better than the homography finalize fitted.
-- An accepted fit sets the marker's `confidence` from its predicted centre
-  error in place of the edge fit's rim coverage, inner-edge agreement and
-  edge sharpness: the centre covariance plus the bias a blur gradient across
-  the marker leaves (`1.24 · σ_blur · |∇σ_blur|`, the gradient taken from the
-  fitted blur of the neighbouring markers), at 0.03 px per axis for one half
-  (see [`DetectedMarker::confidence`](../output-types/detected-marker.md)). On
-  synthetic scenes with uniform and varying blur this predicted error matches
-  the true one at every blur level (RMS error / σ = 1.01–1.08), so a
+- An accepted fit sets the marker's `confidence` from its total centre error
+  (`center_error_cov()`, see [Error model](#error-model)) in place of the edge
+  fit's rim coverage, inner-edge agreement and edge sharpness, at 0.03 px per
+  axis for one half (see
+  [`DetectedMarker::confidence`](../output-types/detected-marker.md)), so a
   confidence cut keeps markers of similar precision across a defocused image
   rather than every sharp one and no blurred one.
 - Geometric verification runs after this stage, on the refined centers,
@@ -213,19 +220,45 @@ not cover the PSF-model bias in the first table.
   skips it for this configuration (see
   [Detection Quality & Rejection](../detection-quality.md)).
 
-## Blur-gradient bias
+## Error model
 
-When the blur width changes across a marker (a tilted board, a tilted-focus
-camera), the fit, which uses one PSF width per marker, places the centre about
-`1.24 · σ · |∇σ|` px towards the sharper side (`σ` the marker's fitted blur,
-`DetectedMarker::blur.sigma_px`; `∇σ` its gradient across the image, px per
-px). The coefficient varies
-from 0.9 to 1.8 with the target kind. To correct it, move the centre by
-`+1.24 · σ · ∇σ`, towards the larger blur. With `∇σ` from the fitted blur
-of the neighbouring markers (a least-squares plane), this removes about half
-of the bias over the synthetic `blur_gradient_bias_matrix`, and 65–70 % in
-cells away from its steepest gradients. A camera calibration absorbs most of
-the bias anyway (92 % on six tilted-focus cameras, ADR-022).
+The error of a photometric centre has two parts:
+
+- **statistical**, `center_cov`: noise and model misfit seen by the fit,
+  plus the floor above — independent from marker to marker;
+- **systematic**, `center_systematic_px` (`b`): when the blur changes across
+  a marker (a tilted board, a tilted-focus camera), the fit, which uses one
+  PSF width per marker, places the centre towards the sharper side by about
+  `b = κ · σ · ∇σ` px (`σ` the fitted blur, `∇σ` the gradient of a plane
+  through the fitted blur of the marker and its 8 nearest accepted
+  neighbours, px per px). It is correlated between neighbours.
+
+`κ` depends on the blur relative to the marker (`σ / R`, `R` the outer
+radius in pixels), the target kind and the PSF's shape (Gaussian or a
+defocus disc; a blur that scatters or gathers light). The detector uses one
+conservative envelope over all of them:
+
+| σ / R | 0.025 | 0.075 | 0.15 | 0.19 | 0.25 |
+|---|---:|---:|---:|---:|---:|
+| κ | −3.0 | −2.0 | −1.5 | −1.4 | −1.85 |
+
+(linear between the points, held beyond them). Measured coefficients run
+from −0.15 (large coded markers, gathered blur) to −3.0 (small plain rings),
+so `b` is an upper bound on the size of the bias, not a correction: it is an
+uncertainty to add, `center_cov + b bᵀ`, which
+`DetectedMarker::center_error_cov()` returns. Weight a calibration by it. On
+synthetic scenes with a blur gradient (three target kinds, outer radius
+8.5–33 px, Gaussian and disc PSFs) the total has χ²/dof ≤ 1.8 in every cell
+against up to 9.5 for `center_cov` alone, and covers the along-gradient
+error within two sigma for 91–100 % of the markers (73 % in one four-marker
+cell at the validity limit). `b` is `None` when fewer than 4 neighbouring
+fits determine the plane.
+
+A calibration absorbs most of the bias anyway (92 % on six tilted-focus
+cameras, ADR-022). On a real focus-gradient capture the total keeps the
+statistical part honest (white χ²/dof 0.7–1.3 below σ 4 px on coded markers)
+and the systematic one has the right sign; near the validity limit the real
+bias was 1.3–5× larger than this bound — a limit of the PSF model.
 
 ## Accuracy
 

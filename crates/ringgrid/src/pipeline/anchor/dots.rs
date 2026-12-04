@@ -117,14 +117,17 @@ const NEGLIGIBLE_LOG_LR: f64 = 50.0;
 /// Sites are keyed by their lattice position in units of `1 / SITE_KEY_SCALE`
 /// lattice steps.
 const SITE_KEY_SCALE: f64 = 1024.0;
-/// Normalized intensity at which a bilinear sample lies inside a clipped
-/// (255) plateau.
+/// Normalized intensity at which a sample is clipped (255).
 const SATURATED: f64 = 254.5 / 255.0;
-/// Largest difference between a site's saturated background fraction and the
-/// median of its reference sites'. Clipping changes what the amplitude
-/// measures, so a site is compared only with sites clipped alike: paper
+/// Largest excess of a site's clipped background fraction over the median of
+/// its reference sites'. Clipping changes what the amplitude measures, so a
+/// site clipped more than its references is not compared with them: paper
 /// clipped everywhere is fine, a glare blob is not (on a synthetic plain
-/// board one read as three present sites, a full false triad).
+/// board one read as three present sites, a full false triad). The test is
+/// one-sided because a site's own dot lowers its fraction: on clipped white
+/// paper a dot blurred by σ ≥ 2 px darkens enough of its background to fall
+/// more than 0.05 below the empty sites, which left every dot of a small
+/// printed board unread.
 const MAX_SATURATION_MISMATCH: f64 = 0.05;
 /// Radius (lattice spacings) of a site's neighbourhood checked for local
 /// clipping. A glare's halo raises the background beyond its clipped core;
@@ -757,14 +760,21 @@ fn fit_dot(
     if !dot_in_image {
         return None;
     }
-    let reach = window_px.floor() as i32;
+    // The window is sampled on the working-pixel grid around the dot, so
+    // (without a distortion mapper) every sample is a pixel, not an
+    // interpolation of four: interpolation smooths noise by an amount that
+    // depends on the site's sub-pixel phase, which made the clipped fraction
+    // of noisy white paper differ between equivalent sites.
+    let reach = window_px.ceil() as i32 + 1;
+    let grid = [c[0].round(), c[1].round()];
     let mut ata = Matrix4::<f64>::zeros();
     let mut atb = Vector4::<f64>::zeros();
     let (mut sum_sq, mut n, mut n_window) = (0.0f64, 0usize, 0usize);
     let (mut n_background, mut n_saturated) = (0usize, 0usize);
     for iy in -reach..=reach {
         for ix in -reach..=reach {
-            let (dx, dy) = (f64::from(ix), f64::from(iy));
+            let p = [grid[0] + f64::from(ix), grid[1] + f64::from(iy)];
+            let (dx, dy) = (p[0] - c[0], p[1] - c[1]);
             if dx * dx + dy * dy > window_px * window_px {
                 continue;
             }
@@ -775,7 +785,7 @@ fn fit_dot(
             let rho = q[0].hypot(q[1]) * dot.scale;
             // The window may be cut by the image border; the dot and its
             // edge may not.
-            let Some(value) = sampler.sample_checked((c[0] + dx) as f32, (c[1] + dy) as f32) else {
+            let Some(value) = sampler.sample_checked(p[0] as f32, p[1] as f32) else {
                 if rho <= dot_reach {
                     return None;
                 }
@@ -924,7 +934,7 @@ fn normalize_sites(
         let two_sided = (0..4).all(|side| sides[side] >= MIN_NULL_PER_SIDE || side_off_image(side));
         if reference.len() < MIN_NULL_SITES
             || !two_sided
-            || (m.saturated - median(&mut reference_saturated)).abs() > MAX_SATURATION_MISMATCH
+            || m.saturated - median(&mut reference_saturated) > MAX_SATURATION_MISMATCH
             || locally_clipped(m.clipped_nearby, median(&mut reference_clipped))
         {
             continue;

@@ -94,6 +94,7 @@ used when `circle_refinement` is `Photometric`.
 | `max_iterations` | `usize` | 30 | Maximum Levenberg–Marquardt iterations per marker. Fits typically converge in 5 to 10. |
 | `estimate_print_radii` | `bool` | `true` | Estimate the printed marker radii (coded: hole and code-band edges; plain: inner annulus edge) from the image instead of taking them from the target's nominal geometry. |
 | `max_center_shift_px` | `Option<f64>` | `None` | Maximum distance (px) from the starting center; larger moves are rejected. `None` means "auto": half the marker's outer radius. |
+| `center_floor_rel` | `f64` | 0.0015 | Floor of the reported centre standard deviation per axis, as a fraction of the marker's outer radius in pixels, added in quadrature to `center_cov`: the scatter of sharp markers on real captures that the fit cannot see (≈ 0.0017 × the radius measured). 0 reports the fit's covariance alone (synthetic images); valid range 0–0.005. |
 
 **Source:** `crates/ringgrid/src/detector/config/stages.rs`
 

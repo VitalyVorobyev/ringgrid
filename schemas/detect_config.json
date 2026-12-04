@@ -168,6 +168,7 @@
         "photometric": {
           "$ref": "#/$defs/PhotometricConfig",
           "default": {
+            "center_floor_rel": 0.0015,
             "estimate_print_radii": true,
             "max_center_shift_px": null,
             "max_iterations": 30,
@@ -828,6 +829,12 @@
     "PhotometricConfig": {
       "description": "Photometric centre refinement, used when\n`CircleRefinementMethod::Photometric`\nis selected.",
       "properties": {
+        "center_floor_rel": {
+          "default": 0.0015,
+          "description": "Per-axis standard deviation of the centre error the fit cannot see,\nas a fraction of the marker's outer radius in pixels; added\nisotropically (in quadrature) to every photometric\n`DetectedMarker::center_cov`.\n\nOn real captures sharp photometric centres scatter 1.6–2.6× more\nthan the fit's covariance states, while on synthetic scenes the\ncovariance is honest at every blur. The excess is proportional to\nthe marker's size: ≈ 0.0017 of the outer radius on displayed-target\ncaptures, for coded and plain markers of 8–25 px radius in the same\nimages. It is not pixel noise and not a placement error of the\ntarget's markers (it does not repeat between cameras); its cause is\nnot identified, so the value is empirical. It matters only for sharp\nmarkers; on blurred ones the fit's own covariance dominates. Range\n`0` (the fit's covariance alone: synthetic images, or a target\nmeasured to be better) to about `0.005`; a negative value is treated\nas `0`. Default: `0.0015`.",
+          "minimum": 0.0,
+          "type": "number"
+        },
         "estimate_print_radii": {
           "default": true,
           "description": "Estimate the printed radii of the marker edges from the image instead\nof taking them from the target's nominal geometry: the hole and both\ncode-band edges of coded markers, the inner edge of plain annuli (the\nouter edge sets the scale).\n\nPrinted boards often differ from the nominal stroke width; a model of\nthe code band at the wrong radius biases the centre. When enabled, a\nfirst pass fits the radii per marker and their precision-weighted\nconsensus is used for the final fits. Default: `true`.",
@@ -1238,6 +1245,7 @@
           "size_score_weight": 0.15
         },
         "photometric": {
+          "center_floor_rel": 0.0015,
           "estimate_print_radii": true,
           "max_center_shift_px": null,
           "max_iterations": 30,

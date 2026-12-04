@@ -1,7 +1,8 @@
 //! Per-marker fit residuals and covariance diagnostics, for studying where
 //! the intensity model fails (`study` feature).
 
-use super::{BLUR_GRADIENT_BIAS_PER_SIGMA, FitMode, PhotometricFit, PrintRadii, Stage, Task};
+use super::{AcceptedFit, FitMode, PhotometricFit, PrintRadii, Stage, Task};
+use crate::detector::MarkerRecord;
 use crate::ring::photometric_center::{
     PhotometricResidualSample, ink_moment_center, residual_samples,
 };
@@ -97,10 +98,11 @@ pub struct PhotometricResidualMarker {
     /// Spatial autocorrelation of the fit residuals.
     pub residual_autocorrelation: ResidualAutocorrelation,
     /// Predicted blur-gradient bias of an accepted centre (px, image frame):
-    /// `-1.24 σ ∇σ`, towards the sharper side, `∇σ` the neighbour-plane blur
-    /// gradient (its magnitude enters the confidence). Subtracting it from
-    /// `center` is the first-order law correction. `None` for a fit that was
-    /// not accepted or whose neighbourhood does not determine the plane.
+    /// `κ(σ/R) σ ∇σ` with `κ` from −3 to −1.4, towards the sharper side,
+    /// `∇σ` the neighbour-plane blur gradient (the marker's
+    /// `center_systematic_px`). An upper bound on the first-order bias, not a
+    /// correction. `None` for a fit that was not accepted or whose
+    /// neighbourhood does not determine the plane.
     pub blur_gradient_bias: Option<[f64; 2]>,
     /// All four board-mm radii used for this fit.
     pub radii_mm: [f64; 4],
@@ -160,17 +162,16 @@ pub(super) fn record_residuals(
     });
 }
 
-/// Record the blur-gradient bias vector `-1.24 σ ∇σ` of every accepted fit
-/// (`accepted` and `gradients` aligned, as in the stage).
+/// Record the blur-gradient displacement the stage attached to every
+/// accepted fit ([`MarkerRecord::center_systematic_px`]).
 pub(super) fn record_blur_gradient_bias(
     sink: &mut [PhotometricResidualMarker],
-    accepted: &[(usize, f64)],
-    gradients: &[Option<[f64; 2]>],
+    markers: &[MarkerRecord],
+    accepted: &[AcceptedFit],
 ) {
-    for (&(i, sigma), g) in accepted.iter().zip(gradients) {
-        if let (Some(r), Some(g)) = (sink.iter_mut().find(|r| r.marker_index == i), g) {
-            let k = -BLUR_GRADIENT_BIAS_PER_SIGMA * sigma;
-            r.blur_gradient_bias = Some([k * g[0], k * g[1]]);
+    for a in accepted {
+        if let Some(r) = sink.iter_mut().find(|r| r.marker_index == a.index) {
+            r.blur_gradient_bias = markers[a.index].center_systematic_px;
         }
     }
 }

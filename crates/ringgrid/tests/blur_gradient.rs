@@ -24,7 +24,7 @@
 //! - `blur_gradient_bias_matrix`: the centre bias per method, target kind,
 //!   marker radius, sigma0, gradient, tilt and form, and a fitted law; with
 //!   the `study` feature also the photometric centre corrected by that law
-//!   (`+1.24 σ ∇σ`, the stage's neighbour-plane gradient): its residual bias
+//!   (minus the stage's `κ(σ/R) σ ∇σ`, neighbour-plane gradient): its residual bias
 //!   and centre scatter per cell and pooled per kind (ALGO-018, closed).
 //!   `GRADIENT_SEEDS` (default 3); `GRADIENT_KINDS` (names), `GRADIENT_RADII`,
 //!   `GRADIENT_SIGMAS`, `GRADIENT_TILTS`, `GRADIENT_GS` (comma-separated
@@ -380,7 +380,7 @@ enum Variant {
     Projective,
     /// (a) the photometric fit with a PSF of one width.
     Photometric,
-    /// (b) (a) minus its predicted blur-gradient bias `-1.24 σ ∇σ` (the
+    /// (b) (a) minus its predicted blur-gradient bias `κ(σ/R) σ ∇σ` (the
     /// stage's neighbour-plane gradient; `study` feature). Falls back to (a)
     /// where the stage has no gradient, as a caller would; the fallbacks are
     /// counted.
@@ -746,7 +746,7 @@ fn print_law(rows: &[Row]) {
     }
     println!(
         "\nlaw correction: bias along the gradient (odd part, px) and seed-to-seed centre sd \
-         (px per axis); (a) one-sigma fit, (b) (a) + 1.24 sigma grad(sigma), the \
+         (px per axis); (a) one-sigma fit, (b) (a) - kappa(sigma/R) sigma grad(sigma), the \
          neighbour-plane gradient"
     );
     println!(

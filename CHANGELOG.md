@@ -9,6 +9,54 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `study` feature: `PhotometricStudyOptions` (fixed print radii, validated
+  against the target, and the projectively corrected ink-moment comparator)
+  and `Detector::detect[_adaptive]_with_photometric_study`; the ignored
+  `center_metrology_matrix` test, the `metrology_frame` example and the
+  real-capture / focus-field study tools.
+- `DetectedMarker::center_systematic_px` (`Option<[f64; 2]>`, serialized
+  when present): the systematic part of a photometric centre's error, the
+  bias a blur gradient across the marker causes, `κ(σ/R) · σ · ∇σ` towards
+  the sharper side. An uncertainty to add, not a correction:
+  `DetectedMarker::center_error_cov()` returns `center_cov + b bᵀ`, the
+  covariance to weight by. In Python, C and WASM JSON alike.
+- `PhotometricConfig::center_floor_rel` (default 0.0015): a floor of the
+  reported centre standard deviation, as a fraction of the outer radius,
+  added in quadrature to `center_cov` (0 reports the fit's covariance alone).
+- `PhotometricStatus::TooBlurred` (`"too_blurred"`).
+
+### Changed
+
+- Photometric print radii: the per-image consensus is the plain mean of the
+  converged free-radii fits within 4 robust sigmas of their median (it was
+  precision-weighted and gated, which favoured thick-stroke fits and biased
+  it low by 1–2.7 % where blur and stroke width trade off), accepted when its
+  standard error is at most 0.008 of the outer radius; free-radii fits get
+  4× the iteration budget.
+- Photometric model: the blurred circular edge is second order in `σ/R`
+  (`Φ(z (1 − ε²/4) + ε/2)`); real-image photometric centres move by about
+  0.008 px RMS.
+- Photometric centre error model: `center_cov` includes the floor above
+  (sharp markers on real captures scattered 1.6–2.6× more than stated); the
+  blur-gradient coefficient depends on `σ/R` (an envelope from −3 to −1.4
+  over Gaussian and disc PSFs) instead of the constant −1.24; `confidence`
+  uses the total `center_error_cov()`. Photometric confidences drop on
+  sharp markers (by about 0.2 on synthetic images); a threshold tuned on
+  them needs retuning.
+- A photometric fit whose blur exceeds a quarter of the outer radius is
+  rejected (`too_blurred`) and the marker keeps its previous centre; such
+  centres were released without a blur estimate and up to 0.7 px off. A
+  marker whose edge-fitted confidence is then below `min_confidence` is no
+  longer reported.
+
+### Fixed
+
+- A photometric fit on a patch more than half masked as saturated whose
+  centre σ exceeds 0.08 px is rejected as `insufficient_pixels`, and the
+  marker keeps its previous centre (such fits were accepted up to 2.2 px off).
+
 ## [0.18.0] - 2026-11-22
 
 The photometric centre now reports the blur it measured: each marker carries

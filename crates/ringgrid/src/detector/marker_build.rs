@@ -77,6 +77,11 @@ pub enum PhotometricStatus {
     ShiftTooLarge,
     /// The fitted blur or contrast is implausible (no marker signal).
     Implausible,
+    /// The fitted blur exceeds a quarter of the marker's outer radius in
+    /// pixels, beyond which the pattern model mismeasures the blur and the
+    /// centre's error (the blur-gradient bias above all) cannot be
+    /// predicted; the marker keeps its previous centre.
+    TooBlurred,
     /// The pattern model does not explain the pixels: the residual is well
     /// above the image's typical fit residual (glare halo, occlusion, print
     /// defect), so the centre is not trusted.
@@ -257,12 +262,11 @@ pub(crate) struct MarkerRecord {
     /// Covariance of `center` (px²), when the estimator provides one.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub center_cov: Option<[[f64; 2]; 2]>,
-    /// Magnitude (px) of a systematic bias of `center` that `center_cov` does
-    /// not cover, when the estimator predicts one: for a photometric centre,
-    /// the blur-gradient bias (see
-    /// `photometric_refine::attach_blur_gradient_bias`).
-    #[serde(skip)]
-    pub center_bias_px: Option<f64>,
+    /// Predicted systematic displacement (image px) of `center` that
+    /// `center_cov` does not cover: for a photometric centre, the
+    /// blur-gradient bias (see `photometric_refine::attach_blur_gradient_bias`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub center_systematic_px: Option<[f64; 2]>,
     /// The blur the photometric fit measured, when it produced the centre.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub blur: Option<BlurEstimate>,
@@ -472,9 +476,11 @@ impl ConfidenceFactors {
 ///   fitted), × **sharpness** `1/(1 + (w / 3 px)²)`, `w` the outer edge width
 ///   ([`FitMetrics::outer_edge_width_px`]; 0 when unmeasurable); for an
 ///   accepted photometric centre, its **precision** `1/(1 + σ / 0.03 px)`
-///   from its predicted error `σ = √((tr Σ + b²) / 2)`: `Σ` its centre
-///   covariance (noise, residual correlation), `b` the blur-gradient bias it
-///   does not correct ([`MarkerRecord::center_bias_px`]).
+///   from its predicted error `σ = √(tr Σ_total / 2)`, `Σ_total` its total
+///   error covariance ([`center_error_cov`]): the centre covariance (noise,
+///   residual correlation, the unmodelled floor) plus `b bᵀ`, `b` the
+///   blur-gradient displacement it does not correct
+///   ([`MarkerRecord::center_systematic_px`]).
 ///
 /// Rim coverage, inner-edge agreement, sharpness and border are the
 /// predictors of a wrong edge-fitted centre the precision harness measured
@@ -494,10 +500,8 @@ pub(crate) fn marker_confidence(marker: &MarkerRecord) -> f32 {
     let f = marker.confidence_factors;
     let supported = match (marker.center_source, marker.center_cov) {
         (CenterSource::Photometric, Some(cov)) => {
-            let bias = marker.center_bias_px.unwrap_or(0.0);
-            let sigma = (0.5 * (cov[0][0] + cov[1][1] + bias * bias))
-                .max(0.0)
-                .sqrt();
+            let total = center_error_cov(cov, marker.center_systematic_px);
+            let sigma = (0.5 * (total[0][0] + total[1][1])).max(0.0).sqrt();
             let precision = 1.0 / (1.0 + sigma / PHOTOMETRIC_CENTER_SIGMA_SCALE_PX);
             f.fit * precision as f32
         }
@@ -512,6 +516,19 @@ pub(crate) fn marker_confidence(marker: &MarkerRecord) -> f32 {
         }
     };
     (supported * f.border).clamp(0.0, 1.0)
+}
+
+/// Total error covariance (px²) of a centre: its statistical covariance
+/// `cov` plus the outer product `b bᵀ` of its predicted systematic
+/// displacement `b`, when there is one. The single definition behind
+/// [`DetectedMarker::center_error_cov`](crate::DetectedMarker::center_error_cov)
+/// and a photometric centre's confidence.
+pub(crate) fn center_error_cov(cov: [[f64; 2]; 2], systematic: Option<[f64; 2]>) -> [[f64; 2]; 2] {
+    let b = systematic.unwrap_or([0.0; 2]);
+    [
+        [cov[0][0] + b[0] * b[0], cov[0][1] + b[0] * b[1]],
+        [cov[1][0] + b[1] * b[0], cov[1][1] + b[1] * b[1]],
+    ]
 }
 
 /// `1/(1 + (w / scale)²)` for an outer edge width `w`; 0 when unmeasurable.
@@ -660,7 +677,7 @@ mod tests {
         m.center_source = CenterSource::Photometric;
         m.center_cov = Some([[1e-4, 0.0], [0.0, 1e-4]]);
         // A bias of magnitude b spreads b²/2 per axis: σ² = 1e-4 + 0.0008 / 2 = 5e-4.
-        m.center_bias_px = Some(0.0008f64.sqrt());
+        m.center_systematic_px = Some([0.0, 0.0008f64.sqrt()]);
         let expected = 1.0 / (1.0 + 5e-4f64.sqrt() / 0.03);
         assert!(
             (f64::from(marker_confidence(&m)) - expected).abs() < 1e-6,

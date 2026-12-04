@@ -24,8 +24,7 @@ use crate::pipeline::stats::median_f64;
 use crate::pixelmap::PixelMapper;
 use crate::ring::MAD_TO_SIGMA;
 use crate::ring::photometric_center::{
-    BlurEstimate, InkDisc, Mat3, PhotometricFailure, PhotometricFit, PhotometricProblem,
-    PrintRadii, fit_marker,
+    InkDisc, Mat3, PhotometricFailure, PhotometricFit, PhotometricProblem, PrintRadii, fit_marker,
 };
 use crate::target::{MarkerCoding, TargetLayout};
 
@@ -135,14 +134,65 @@ const SATURATED_MAX_CENTER_SIGMA_PX: f64 = 0.08;
 const DISC_REACH_SIGMAS: f64 = 6.0;
 /// Ink discs are looked for no further than this many lattice spacings away.
 const MAX_DISC_SPACINGS: f64 = 3.0;
-/// Bias of a photometric centre per unit of blur × blur gradient: under a
-/// blur sigma `σ` (px) changing by `g` px per px across the marker, the fit
-/// (an isotropic PSF of one width) lands about `1.24 g σ` px towards the
-/// sharper side (`tests/blur_gradient.rs`, `blur_gradient_bias_matrix`,
-/// scatter form: the physical one of depth-dependent defocus). Not refitted:
-/// with it the predicted error is calibrated at every blur level of the
-/// synthetic confidence study (ADR-029).
-const BLUR_GRADIENT_BIAS_PER_SIGMA: f64 = 1.24;
+/// The blur-gradient law `b = κ σ ∇σ`: knots `(σ / r, κ)` of its coefficient
+/// over the fitted blur `σ` relative to the marker's outer radius `r` (both
+/// px), linear in between and held beyond the ends. `∇σ` is the gradient of
+/// the fitted blur across the image ([`blur_gradients`]), `b` the centre's
+/// displacement (px) along it: negative, towards the sharper side.
+///
+/// The conservative envelope of the coefficient over target kind (coded hex,
+/// plain rect and hex; outer radius 8.5–33 px) and PSF (Gaussian and
+/// geometric-defocus disc, blur growing with depth: the scatter form; the
+/// gather form gives smaller coefficients), measured against this stage's
+/// own `σ` and `∇σ` (`tests/center_error_model.rs`, see the centre error
+/// model study). The coefficient grows towards sharp markers (pixel-scale
+/// edges) and, on coded markers, again near the validity limit
+/// [`MAX_BLUR_OUTER_RADIUS_RATIO`].
+const BLUR_GRADIENT_COEFFICIENT: [(f64, f64); 5] = [
+    (0.025, -3.0),
+    (0.075, -2.0),
+    (0.15, -1.5),
+    (0.19, -1.4),
+    (0.25, -1.85),
+];
+
+/// Coefficient `κ` of the blur-gradient law `b = κ σ ∇σ` at a fitted blur
+/// `σ` on a marker of outer radius `r` px ([`BLUR_GRADIENT_COEFFICIENT`]).
+fn blur_gradient_coefficient(sigma_px: f64, outer_radius_px: f64) -> f64 {
+    let x = sigma_px / outer_radius_px;
+    let knots = &BLUR_GRADIENT_COEFFICIENT;
+    let (first, last) = (knots[0], knots[knots.len() - 1]);
+    if x.is_nan() || x <= first.0 {
+        return first.1;
+    }
+    if x >= last.0 {
+        return last.1;
+    }
+    let i = knots.partition_point(|k| k.0 <= x);
+    let (x0, k0) = knots[i - 1];
+    let (x1, k1) = knots[i];
+    k0 + (k1 - k0) * (x - x0) / (x1 - x0)
+}
+
+/// Predicted blur-gradient displacement (px) of a photometric centre with
+/// fitted blur `σ` on a marker of outer radius `r` px under the local blur
+/// gradient `∇σ`: `κ σ ∇σ`.
+fn blur_gradient_displacement(sigma_px: f64, outer_radius_px: f64, gradient: [f64; 2]) -> [f64; 2] {
+    let k = blur_gradient_coefficient(sigma_px, outer_radius_px) * sigma_px;
+    [k * gradient[0], k * gradient[1]]
+}
+
+/// An accepted photometric fit, as the blur-gradient stage needs it.
+#[derive(Debug, Clone, Copy)]
+struct AcceptedFit {
+    /// Index of the marker.
+    index: usize,
+    /// Fitted blur sigma (px).
+    sigma_px: f64,
+    /// The marker's nominal outer radius in image px.
+    outer_radius_px: f64,
+}
+
 /// Accepted fits nearest a marker (besides its own) its local blur gradient
 /// is fitted over.
 const BLUR_GRADIENT_NEIGHBOURS: usize = 8;
@@ -606,6 +656,7 @@ fn judge(
     seed: [f64; 2],
     max_shift_px: f64,
     typical_residual: f64,
+    outer_radius_px: f64,
 ) -> PhotometricMetrics {
     let shift = (fit.center[0] - seed[0]).hypot(fit.center[1] - seed[1]);
     let cov_ok = fit.center_cov[0][0] > 0.0
@@ -620,6 +671,8 @@ fn judge(
         || !cov_ok
     {
         PhotometricStatus::Implausible
+    } else if !blur_is_measured(fit.blur.sigma_px, outer_radius_px) {
+        PhotometricStatus::TooBlurred
     } else if fit.residual_sigma > MAX_RESIDUAL_RATIO * typical_residual {
         PhotometricStatus::PoorFit
     } else if too_saturated(fit.masked_fraction, fit.center_cov) {
@@ -643,12 +696,11 @@ fn judge(
 /// [`BLUR_GRADIENT_NEIGHBOURS`] nearest accepted neighbours (ties by index);
 /// `None` when the plane is undetermined.
 ///
-/// `accepted` holds `(marker index, fitted blur sigma)`; the markers' centres
-/// are the accepted (image-pixel) ones.
-fn blur_gradients(markers: &[MarkerRecord], accepted: &[(usize, f64)]) -> Vec<Option<[f64; 2]>> {
+/// The markers' centres are the accepted (image-pixel) ones.
+fn blur_gradients(markers: &[MarkerRecord], accepted: &[AcceptedFit]) -> Vec<Option<[f64; 2]>> {
     let points: Vec<([f64; 2], f64)> = accepted
         .iter()
-        .map(|&(i, sigma)| (markers[i].center, sigma))
+        .map(|a| (markers[a.index].center, a.sigma_px))
         .collect();
     let dist2 = |a: [f64; 2], b: [f64; 2]| (a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2);
     let mut order: Vec<usize> = (0..points.len()).collect();
@@ -670,19 +722,20 @@ fn blur_gradients(markers: &[MarkerRecord], accepted: &[(usize, f64)]) -> Vec<Op
         .collect()
 }
 
-/// Attach to every accepted photometric centre the blur-gradient bias its
-/// fit does not model ([`MarkerRecord::center_bias_px`]): `1.24 |∇σ| σ`,
-/// `σ` its fitted blur and `∇σ` its local blur gradient ([`blur_gradients`],
-/// aligned with `accepted`). `None` (no bias known) when the gradient is
+/// Attach to every accepted photometric centre the blur-gradient
+/// displacement its fit does not model
+/// ([`MarkerRecord::center_systematic_px`], [`blur_gradient_displacement`]),
+/// `∇σ` its local blur gradient ([`blur_gradients`], aligned with
+/// `accepted`). `None` (no displacement known) when the gradient is
 /// undetermined.
 fn attach_blur_gradient_bias(
     markers: &mut [MarkerRecord],
-    accepted: &[(usize, f64)],
+    accepted: &[AcceptedFit],
     gradients: &[Option<[f64; 2]>],
 ) {
-    for (&(i, sigma), g) in accepted.iter().zip(gradients) {
-        markers[i].center_bias_px =
-            g.map(|g| BLUR_GRADIENT_BIAS_PER_SIGMA * g[0].hypot(g[1]) * sigma);
+    for (a, g) in accepted.iter().zip(gradients) {
+        markers[a.index].center_systematic_px =
+            g.map(|g| blur_gradient_displacement(a.sigma_px, a.outer_radius_px, g));
     }
 }
 
@@ -805,8 +858,7 @@ fn refine(
     let final_radii = estimated.unwrap_or(nominal);
     let (fits, typical_residual) = stage.fit_centres(markers, final_radii);
 
-    // (marker index, fitted blur sigma) of every accepted fit.
-    let mut accepted: Vec<(usize, f64)> = Vec::new();
+    let mut accepted: Vec<AcceptedFit> = Vec::new();
     let mut iterations = 0usize;
     for (t, fit) in stage.tasks.iter().zip(fits) {
         let m = &mut markers[t.index];
@@ -823,7 +875,14 @@ fn refine(
                     // The seed is still the pre-fit centre.
                     record_residuals(sink, &stage, t, m.center, final_radii, &fit);
                 }
-                let metrics = judge(&fit, m.center, max_shift_px, typical_residual);
+                let outer_radius_px = nominal[3] * t.px_per_mm;
+                let metrics = judge(
+                    &fit,
+                    m.center,
+                    max_shift_px,
+                    typical_residual,
+                    outer_radius_px,
+                );
                 tracing::trace!(
                     marker = t.index,
                     status = ?metrics.status,
@@ -833,13 +892,19 @@ fn refine(
                 );
                 if metrics.status == PhotometricStatus::Accepted {
                     m.center = fit.center;
-                    m.center_cov = Some(fit.center_cov);
-                    m.blur = reported_blur(fit.blur, nominal[3] * t.px_per_mm);
+                    let floor_px =
+                        config.advanced.photometric.center_floor_rel.max(0.0) * outer_radius_px;
+                    m.center_cov = Some(with_floor(fit.center_cov, floor_px));
+                    m.blur = Some(fit.blur);
                     m.center_source = CenterSource::Photometric;
                     if let Some(mapper) = mapper {
                         m.center_mapped = mapper.image_to_working_pixel(fit.center);
                     }
-                    accepted.push((t.index, fit.blur.sigma_px));
+                    accepted.push(AcceptedFit {
+                        index: t.index,
+                        sigma_px: fit.blur.sigma_px,
+                        outer_radius_px,
+                    });
                 }
                 metrics
             }
@@ -850,10 +915,10 @@ fn refine(
     attach_blur_gradient_bias(markers, &accepted, &gradients);
     #[cfg(feature = "study")]
     if let Some(sink) = residuals {
-        residuals::record_blur_gradient_bias(&mut sink.rows, &accepted, &gradients);
+        residuals::record_blur_gradient_bias(&mut sink.rows, markers, &accepted);
     }
-    for &(i, _) in &accepted {
-        markers[i].confidence = marker_confidence(&markers[i]);
+    for a in &accepted {
+        markers[a.index].confidence = marker_confidence(&markers[a.index]);
     }
     tracing::debug!(
         n_markers = stage.tasks.len(),
@@ -871,10 +936,11 @@ fn blur_is_measured(sigma_px: f64, outer_radius_px: f64) -> bool {
     sigma_px <= MAX_BLUR_OUTER_RADIUS_RATIO * outer_radius_px
 }
 
-/// The blur of an accepted fit as reported, or `None` outside the width it
-/// is measured in.
-fn reported_blur(blur: BlurEstimate, outer_radius_px: f64) -> Option<BlurEstimate> {
-    blur_is_measured(blur.sigma_px, outer_radius_px).then_some(blur)
+/// A fit's centre covariance plus the isotropic floor `floor_px²`
+/// ([`PhotometricConfig::center_floor_rel`](crate::PhotometricConfig::center_floor_rel)).
+fn with_floor(cov: [[f64; 2]; 2], floor_px: f64) -> [[f64; 2]; 2] {
+    let f2 = floor_px * floor_px;
+    [[cov[0][0] + f2, cov[0][1]], [cov[1][0], cov[1][1] + f2]]
 }
 
 #[cfg(test)]
@@ -882,18 +948,30 @@ mod tests {
     use super::*;
 
     #[test]
-    fn blur_is_reported_up_to_a_quarter_of_the_outer_radius() {
-        let blur = |sigma_px| BlurEstimate {
-            sigma_px,
-            anisotropy: [0.1, -0.05],
-            cov: [[1e-4, 0.0, 0.0], [0.0, 1e-3, 0.0], [0.0, 0.0, 1e-3]],
-        };
+    fn blur_is_measured_up_to_a_quarter_of_the_outer_radius() {
         // Outer radius 17 px: up to 4.25 px.
-        assert_eq!(reported_blur(blur(1.5), 17.0), Some(blur(1.5)));
-        assert_eq!(reported_blur(blur(4.25), 17.0), Some(blur(4.25)));
-        assert_eq!(reported_blur(blur(4.3), 17.0), None);
-        // Outer radius 8 px at blur 3 (σ ≈ 0.375 R): not reported.
-        assert_eq!(reported_blur(blur(3.0), 8.0), None);
+        assert!(blur_is_measured(1.5, 17.0));
+        assert!(blur_is_measured(4.25, 17.0));
+        assert!(!blur_is_measured(4.3, 17.0));
+        // Outer radius 8 px at blur 3 (σ ≈ 0.375 R): beyond it.
+        assert!(!blur_is_measured(3.0, 8.0));
+    }
+
+    #[test]
+    fn blur_gradient_coefficient_interpolates_its_knots() {
+        let k = |x: f64| blur_gradient_coefficient(x * 20.0, 20.0);
+        assert!((k(0.01) + 3.0).abs() < 1e-12);
+        assert!((k(0.05) + 2.5).abs() < 1e-12);
+        assert!((k(0.17) + 1.45).abs() < 1e-12);
+        assert!((k(0.25) + 1.85).abs() < 1e-12);
+        assert!((k(0.4) + 1.85).abs() < 1e-12);
+        assert_eq!(blur_gradient_coefficient(f64::NAN, 20.0), -3.0);
+    }
+
+    #[test]
+    fn the_floor_is_isotropic_and_added_in_quadrature() {
+        let c = with_floor([[1e-4, 2e-5], [2e-5, 4e-4]], 0.02);
+        assert_eq!(c, [[1e-4 + 4e-4, 2e-5], [2e-5, 4e-4 + 4e-4]]);
     }
 
     #[test]
@@ -911,15 +989,23 @@ mod tests {
         assert!(too_saturated(1.0, [[2.1 * s * s, 0.0], [0.0, 0.0]]));
     }
 
+    fn accepted_fit(index: usize, sigma_px: f64) -> AcceptedFit {
+        AcceptedFit {
+            index,
+            sigma_px,
+            outer_radius_px: 17.0,
+        }
+    }
+
     /// A hex patch of fitted blur sigmas on the plane `1.5 + 0.01 x − 0.02 y`.
-    fn blur_plane_markers() -> (Vec<MarkerRecord>, Vec<(usize, f64)>) {
+    fn blur_plane_markers() -> (Vec<MarkerRecord>, Vec<AcceptedFit>) {
         let mut markers = Vec::new();
         let mut accepted = Vec::new();
         for row in -3i32..=3 {
             for col in -3i32..=3 {
                 let x = 40.0 * f64::from(col) + 20.0 * f64::from(row.rem_euclid(2));
                 let y = 35.0 * f64::from(row);
-                accepted.push((markers.len(), 1.5 + 0.01 * x - 0.02 * y));
+                accepted.push(accepted_fit(markers.len(), 1.5 + 0.01 * x - 0.02 * y));
                 markers.push(MarkerRecord {
                     center: [300.0 + x, 200.0 + y],
                     ..MarkerRecord::default()
@@ -934,11 +1020,15 @@ mod tests {
         let (mut markers, accepted) = blur_plane_markers();
         let gradients = blur_gradients(&markers, &accepted);
         attach_blur_gradient_bias(&mut markers, &accepted, &gradients);
-        let g = 0.01f64.hypot(0.02);
-        for &(i, sigma) in &accepted {
-            let b = markers[i].center_bias_px.expect("bias");
-            assert!((b - 1.24 * g * sigma).abs() < 1e-9, "{b}");
-            let v = gradients[i].expect("gradient");
+        for (k, a) in accepted.iter().enumerate() {
+            let b = markers[a.index].center_systematic_px.expect("bias");
+            let kappa = blur_gradient_coefficient(a.sigma_px, a.outer_radius_px);
+            let expected = [kappa * a.sigma_px * 0.01, -kappa * a.sigma_px * 0.02];
+            assert!(
+                (b[0] - expected[0]).abs() < 1e-9 && (b[1] - expected[1]).abs() < 1e-9,
+                "{b:?}"
+            );
+            let v = gradients[k].expect("gradient");
             assert!(
                 (v[0] - 0.01).abs() < 1e-12 && (v[1] + 0.02).abs() < 1e-12,
                 "{v:?}"
@@ -965,7 +1055,7 @@ mod tests {
 
     /// Accepted fits of a `side × side` plate (58 × 58: the IPGS plate),
     /// jittered off the lattice, with a curved blur field.
-    fn plate_markers(side: usize) -> (Vec<MarkerRecord>, Vec<(usize, f64)>) {
+    fn plate_markers(side: usize) -> (Vec<MarkerRecord>, Vec<AcceptedFit>) {
         let mut markers = Vec::new();
         let mut accepted = Vec::new();
         for k in 0..side * side {
@@ -973,7 +1063,10 @@ mod tests {
             // Deterministic sub-pixel jitter, so no two distances tie.
             let j = ((k as f64) * 0.618_034).fract() - 0.5;
             let p = [30.0 * c + 3.0 * j, 30.0 * r - 2.0 * j];
-            accepted.push((k, 1.0 + 1e-3 * p[0] + 2e-6 * p[1] * p[1] + 0.05 * j));
+            accepted.push(accepted_fit(
+                k,
+                1.0 + 1e-3 * p[0] + 2e-6 * p[1] * p[1] + 0.05 * j,
+            ));
             markers.push(MarkerRecord {
                 center: p,
                 ..MarkerRecord::default()
@@ -988,23 +1081,28 @@ mod tests {
         let (mut markers, accepted) = plate_markers(12);
         let gradients = blur_gradients(&markers, &accepted);
         attach_blur_gradient_bias(&mut markers, &accepted, &gradients);
-        for &(i, sigma) in &accepted {
-            let c = markers[i].center;
+        for a in &accepted {
+            let c = markers[a.index].center;
             let mut all: Vec<(f64, usize)> = accepted
                 .iter()
-                .map(|&(j, _)| {
+                .map(|b| {
+                    let j = b.index;
                     let p = markers[j].center;
                     ((p[0] - c[0]).powi(2) + (p[1] - c[1]).powi(2), j)
                 })
                 .collect();
             all.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
             let near = all[..=BLUR_GRADIENT_NEIGHBOURS].iter().map(|&(_, j)| {
-                let s = accepted.iter().find(|a| a.0 == j).unwrap().1;
+                let s = accepted.iter().find(|b| b.index == j).unwrap().sigma_px;
                 (markers[j].center, s)
             });
             let expected = plane_gradient(near)
-                .map(|g| BLUR_GRADIENT_BIAS_PER_SIGMA * g[0].hypot(g[1]) * sigma);
-            assert_eq!(markers[i].center_bias_px, expected, "marker {i}");
+                .map(|g| blur_gradient_displacement(a.sigma_px, a.outer_radius_px, g));
+            assert_eq!(
+                markers[a.index].center_systematic_px, expected,
+                "marker {}",
+                a.index
+            );
         }
     }
 

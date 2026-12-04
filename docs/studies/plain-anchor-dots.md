@@ -103,7 +103,7 @@ anchored a view whose triad was cut by the border or out of view. Two rules
 remove them:
 
 - a site is compared only with sites clipped alike — its window background's
-  clipped fraction within 0.05 of its reference sites' median, and, where its
+  clipped fraction at most 0.05 above its reference sites' median, and, where its
   references see no clipping within one spacing, neither may it (more than
   0.05 of the disc, sampled in board coordinates so that equivalent sites see
   the same pattern). A clean render clips the paper everywhere and passes;
@@ -112,6 +112,43 @@ remove them:
   so an unmeasured dot is not left to the prior.
 
 The three views are pinned in the default test.
+
+### Clipping on small printed boards (fixed after 0.19.0)
+
+The window-background test was first two-sided (within 0.05 either way).
+A site's own dot lowers its clipped fraction, so on clipped white paper —
+the crate's own noise-free renders, a well-exposed print — a dot blurred by
+σ ≥ 2 px fell more than 0.05 below the empty sites (0.79 against 0.87 on a
+6 × 7 rect board at 47 px rings) and none of the three dots was read:
+small printed boards, rect 6 × 7 and 10 × 12, hex 5 × 5 and 9 × 9, anchored
+up to σ 1.5 px and none at σ 2–3 px. The test is now one-sided: glare
+raises the clipped fraction, a dot only lowers it. The blur sweep missed
+this because none of its scenes clips the paper: noise σ 2 on paper below
+white and an illumination gradient.
+
+Noise on white paper exposed a second artefact. The window was sampled at
+`centre + (i, j)`, a bilinear interpolation of four pixels whose weights
+depend on the site's sub-pixel phase; interpolation averages the noise, so
+the clipped fraction of noisy white paper ranged 0.44–0.61 between
+equivalent sites and the one-sided test still dropped most of them (an 8 × 8
+hex board at 45 px rings anchored 1 of 6 views). The window is now sampled on
+the pixel grid around the dot.
+
+`tests/plain_small_boards.rs` covers the class: the four boards at σ 0.5–3
+px by default, and an `#[ignore]`d matrix of rect and hex boards 5 × 5, 8 × 8
+and 12 × 12, rings 12–60 px, σ 0.5–3 px, clean (clipped), noisy (σ 2,
+clipped) and dim (unclipped) renders.
+
+| small-board matrix, 540 views | anchored | wrong |
+|---|---:|---:|
+| 0.19.0 | 318 | 0 |
+| one-sided test | 504 | 0 |
+| + pixel-grid sampling | 514 | 0 |
+
+Of the 26 views still unanchored, 23 label fewer than four rings or none at
+all, and 3 have labeled rings but no anchor: a 5 × 5 rect board at 45 px rings
+and σ 2.5–3 px, which labels only 9 and 6 rings, and a 12 × 12 rect board at
+12 px rings and σ 0.5 with noise, where one of the three dots is read.
 
 ## The decision
 
@@ -147,11 +184,14 @@ and coded-patch scopes.
 | | anchored | wrong anchors | mislabeled markers |
 |---|---:|---:|---:|
 | capture, baseline | 23 / 115 | 0 | 0 of 11,312 |
-| capture, now | 92 / 115 | 0 | 0 of 36,681 |
+| capture, 0.19.0 | 92 / 115 | 0 | 0 of 36,681 |
+| capture, now (clipping fix) | 96 / 115 | 0 | 0 of 38,050 |
 | synthetic, triad in view, baseline | 238 / 576 (479 labeled) | 0 | — |
-| synthetic, triad in view, now | 367 / 576 (479 labeled) | 0 | — |
+| synthetic, triad in view, 0.19.0 | 367 / 576 (479 labeled) | 0 | — |
+| synthetic, triad in view, now | 366 / 576 (479 labeled) | 0 | — |
 | synthetic, triad near the border, baseline | 124 / 288 (249 labeled) | 0 | — |
-| synthetic, triad near the border, now | 148 / 288 (249 labeled) | 0 | — |
+| synthetic, triad near the border, 0.19.0 | 148 / 288 (249 labeled) | 0 | — |
+| synthetic, triad near the border, now | 147 / 288 (249 labeled) | 0 | — |
 
 The capture's 115 are the views with the triad in view; the baseline is the
 detector at the branch base on the same workspace lock. The sweep
@@ -180,7 +220,7 @@ the views that now anchor.
   lack a surrounded frame or a two-sided reference, and the third dot of a
   near-border triad goes unmeasured. Guess: a frame extrapolated from one side
   with its error carried into the template would recover most.
-- 23 capture views with the triad in view stay unanchored. Guess: most have
+- 19 capture views with the triad in view stay unanchored. Guess: most have
   the triad at the labeled patch's edge or under the strongest blur.
 - Hex boards at 12 px rings anchor 3 of 39 labeled views: the hex gap is
   small against the dot and the window rule leaves few measurable sites.

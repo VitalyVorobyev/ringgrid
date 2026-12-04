@@ -9,6 +9,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Small plain boards with origin dots anchor again under blur. A dot site
+  whose window clipped less than its neighbours' was not read, and a
+  blurred dot darkens its own window: on clipped white paper (a
+  well-exposed print, a noise-free render) every dot went unread from blur
+  σ 2 px, so rect 6 × 7 and 10 × 12 and hex 5 × 5 and 9 × 9 boards at 47 px
+  rings no longer anchored. Only a site clipped more than its neighbours (a
+  glare) is now left unread, and the dot fit samples whole pixels, so noise
+  on white paper no longer makes equivalent sites look clipped differently.
+  On rect and hex boards 5 × 5 to 12 × 12, rings 12–60 px, blur σ 0.5–3 px,
+  clean, noisy and dim, 514 of 540 views anchor (318 in 0.19.0), none
+  wrongly; on a focus-gradient capture of a plain rect board 96 of 115
+  views with the triad in view anchor (92), all correct.
+
 ## [0.19.0] - 2026-12-04
 
 The photometric centre reports an honest error: a statistical covariance with

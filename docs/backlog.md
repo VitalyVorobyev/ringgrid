@@ -70,8 +70,12 @@ uncertainty are wanted next to the centre.
   side; [plain anchoring](studies/plain-anchor-dots.md#open)). At 40 px
   rings a few synthetic views the old anchor resolved stay unresolved
   (displayed rect in view 37 → 30, rect near the border at 28 px 16 → 10),
-  hex at 12 px anchors 3 of 39 labeled views, and 23 triad-in-view views of
-  a focus-gradient capture stay unanchored. Candidates: a frame
+  hex at 12 px anchors 3 of 39 labeled views, and 19 triad-in-view views of
+  a focus-gradient capture stay unanchored. Not the cause of the
+  small-board regression fixed after 0.19.0 (clipping, see the study);
+  the displayed-rect 40 px views it left are a glare within a spacing of
+  the third dot (the glare rule leaves it unread) or a dot at the labeled
+  patch's edge without a reference on one side. Candidates: a frame
   extrapolated from one side with its error carried into the template, or a
   reference that models the empty-site level's gradient instead of
   requiring both sides.

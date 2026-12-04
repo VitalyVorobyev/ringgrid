@@ -91,8 +91,9 @@ the relative labeling to an **absolute** board frame:
    spacings, at least three on each side along both axes unless the image ends
    there): `z = (amplitude − median) / robust spread`. A site is compared only
    with sites clipped alike: where its window's background, or its
-   neighbourhood within one spacing, clips and theirs do not (a glare and its
-   halo), it is not read. Blur, exposure, contrast and the
+   neighbourhood within one spacing, clips more than theirs (a glare and its
+   halo), it is not read. A dot only darkens its site, so it never trips this
+   test on clipped white paper. Blur, exposure, contrast and the
    blurred tails of the rings cancel in that ratio, which is why a blurred dot
    that is a few grey levels deep is still found. The template stays sharp
    whatever the blur: the clutter to reject is the smooth ring tails, which a

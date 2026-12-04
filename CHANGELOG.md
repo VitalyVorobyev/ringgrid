@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.19.0] - 2026-12-04
+
+The photometric centre reports an honest error: a statistical covariance with
+a floor for sharp markers, plus the predicted blur-gradient displacement as a
+separate systematic term, and it no longer releases centres blurred beyond a
+quarter of the marker radius. Plain boards anchor their origin under defocus.
+Photometric confidences move and strongly blurred markers drop out (below).
+
 ### Added
 
 - `study` feature: `PhotometricStudyOptions` (fixed print radii, validated

@@ -166,8 +166,8 @@ impl std::fmt::Display for CompletionCell {
     }
 }
 
-/// Upper bound on unanchored patch-growth rounds; each round can extend the
-/// labeled patch by one lattice ring.
+/// Upper bound on patch-growth rounds; each round can extend the labeled
+/// patch by one lattice ring.
 const MAX_GROWTH_ROUNDS: usize = 32;
 
 /// Which cells completion visits and in which frame it places them.
@@ -180,7 +180,14 @@ pub(crate) enum CompletionScope {
     /// round, board frame. Growing outward keeps every seed next to identified
     /// neighbors, which a one-pass sweep in board order cannot.
     CodedPatch,
-    /// Plain target with a resolved origin: every cell, board frame, one pass.
+    /// Plain target with a resolved origin: board cells in the labeled patch's
+    /// bounding box expanded by one lattice ring per round, board frame. As
+    /// for [`CodedPatch`](Self::CodedPatch), growing outward keeps every seed
+    /// next to labeled neighbours: a one-pass sweep in board order seeds the
+    /// cells far from the patch by extrapolating from the refits just made,
+    /// and under strong perspective that chain lands on the neighbouring ring
+    /// (synthetic plain rect, 12 px rings at 30° tilt: 327 refits one column
+    /// off, which the final homography then absorbed).
     PlainAnchored,
     /// Plain target without a resolved origin: grow the labeled patch in the
     /// relative assignment frame, one lattice ring per round. The grid labeler
@@ -219,20 +226,18 @@ impl CompletionScope {
         target: &TargetLayout,
         present: &HashSet<Coord>,
     ) -> Option<Vec<CompletionCell>> {
-        let board_cells = |coded_only: bool| {
-            target
-                .cells()
-                .iter()
-                .filter(|cell| !coded_only || cell.id.is_some())
-                .map(|cell| CompletionCell {
-                    coord: cell.coord,
-                    id: cell.id,
-                })
-                .collect()
-        };
         match self {
-            Self::Coded => Some(board_cells(true)),
-            Self::PlainAnchored => Some(board_cells(false)),
+            Self::Coded => Some(
+                target
+                    .cells()
+                    .iter()
+                    .filter(|cell| cell.id.is_some())
+                    .map(|cell| CompletionCell {
+                        coord: cell.coord,
+                        id: cell.id,
+                    })
+                    .collect(),
+            ),
             Self::CodedPatch => Some(
                 grown_bbox(present)?
                     .filter_map(|coord| {
@@ -244,7 +249,8 @@ impl CompletionScope {
                     })
                     .collect(),
             ),
-            Self::PlainRelative => Some(
+            // Off-board coordinates are skipped by `cell_xy`.
+            Self::PlainAnchored | Self::PlainRelative => Some(
                 grown_bbox(present)?
                     .map(|coord| CompletionCell { coord, id: None })
                     .collect(),
@@ -252,11 +258,11 @@ impl CompletionScope {
         }
     }
 
-    /// Board-cell scopes have a fixed candidate set, so one pass covers them.
+    /// The board-cell sweep has a fixed candidate set, so one pass covers it.
     fn max_rounds(self) -> usize {
         match self {
-            Self::Coded | Self::PlainAnchored => 1,
-            Self::CodedPatch | Self::PlainRelative => MAX_GROWTH_ROUNDS,
+            Self::Coded => 1,
+            Self::CodedPatch | Self::PlainAnchored | Self::PlainRelative => MAX_GROWTH_ROUNDS,
         }
     }
 }

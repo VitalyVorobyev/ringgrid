@@ -248,6 +248,13 @@ fn norm_cdf_pdf(z: f64) -> (f64, f64) {
     (cdf, INV_SQRT_2PI * e)
 }
 
+/// Standard normal CDF at `z` (absolute error below 1.5e-7, see
+/// [`norm_cdf_pdf`]).
+#[inline]
+pub(crate) fn norm_cdf(z: f64) -> f64 {
+    norm_cdf_pdf(z).0
+}
+
 /// Value and first derivatives of a blurred step `Phi(d / sigma)`.
 #[derive(Clone, Copy)]
 struct Step {

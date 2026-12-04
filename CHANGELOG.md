@@ -50,12 +50,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   centres were released without a blur estimate and up to 0.7 px off. A
   marker whose edge-fitted confidence is then below `min_confidence` is no
   longer reported.
+- Plain-board origin anchoring reads the origin dots as evidence: at every
+  candidate dot site a disc fit in the gap, on a homography of the labeled
+  rings around the site, normalized against the equivalent empty sites
+  nearby; a site reads present, absent or undecided with stated error
+  rates, and a view anchors only when one placement's posterior error
+  probability is at most 1e-3, with at least two dots present and all three
+  measured. Sites clipped unlike their neighbours (a glare and its halo) are
+  not read. It replaces the absolute contrast thresholds (0.10, margin
+  0.05), which failed on dark, low-contrast and blurred images. On a
+  focus-gradient capture of a plain rect board, 92 of the 115 views with the
+  triad in view anchor (23 before), all correct; on synthetic sweeps (blur
+  σ 0.6–4 px and focus gradients, rings 12–40 px across, rect, displayed
+  rect and hex boards, glare) 367 of 576 views with the triad in view anchor
+  (238 before) and 148 of 288 with it near the image border (124 before),
+  none wrongly. A view whose triad the image border cuts stays unanchored,
+  as before.
 
 ### Fixed
 
 - A photometric fit on a patch more than half masked as saturated whose
   centre σ exceeds 0.08 px is rejected as `insufficient_pixels`, and the
   marker keeps its previous centre (such fits were accepted up to 2.2 px off).
+- Anchored plain completion grows the labeled patch one lattice ring per
+  round, as unanchored completion does, instead of one sweep over the whole
+  board. The sweep seeded cells far from the patch from the refits made just
+  before, a chain that strong perspective walked onto the neighbouring ring,
+  so whole columns were reported one cell off.
 
 ## [0.18.0] - 2026-11-22
 

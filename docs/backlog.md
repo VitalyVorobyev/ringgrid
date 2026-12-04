@@ -80,6 +80,18 @@ uncertainty are wanted next to the centre.
   reference that models the empty-site level's gradient instead of
   requiring both sides.
 
+- `ALGO-029` · P3 · todo — **Blur-coupled centre shift on tilted sensors.**
+  On a tilted-sensor capture the photometric centres carry a shift along the
+  sensor tilt direction that grows with blur (calibration slope −10 … −300
+  mpx per px of σ per camera). The images show an odd PSF component that
+  follows signed defocus; an Edgeworth skew term (per marker or per-image
+  field) halves the slope but cancels it neither with one gain nor on coded
+  markers (held-out RMS 0.165 → 0.178 px coded, 0.143 → 0.129 px plain), and
+  the ramp × blur coupling is 4–18 % of it; nothing adopted
+  ([study](studies/tilted-sensor-psf.md)). Reopen with an independent PSF
+  measurement (point or knife-edge target) or a capture with a known focus
+  field, to model the tilted-sensor defocus PSF and its centre convention.
+
 ## API / Interface Tracking
 
 - Rust API backlog direction: add file-oriented JSON/SVG/PNG target-generation API in `ringgrid` crate using direct board geometry args.

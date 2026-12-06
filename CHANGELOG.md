@@ -9,6 +9,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.19.2] - 2026-12-06
+
+### Changed
+
+- `radsym` 0.4.1 to 0.4.4 (`box-image-pyramid` 2.1), which also removes the
+  duplicate `box-image-pyramid` from the dependency graph. Golden snapshots
+  are unchanged; `projective-grid` stays on 0.14.4.
+- Review app (`tools/review/app`, internal tool): `@vitavision/stage2d` 0.17.
+
 ## [0.19.1] - 2026-12-04
 
 ### Fixed

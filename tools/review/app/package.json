@@ -15,7 +15,7 @@
   },
   "dependencies": {
     "@vitavision/charts": "^0.8.3",
-    "@vitavision/stage2d": "^0.14.0",
+    "@vitavision/stage2d": "^0.17.0",
     "@vitavision/ui": "^0.14.0",
     "@vitavision/workbench": "^0.3.2",
     "lucide-react": "^1.48.0",

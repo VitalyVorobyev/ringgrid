@@ -28,7 +28,7 @@ clap = { version = "4", features = ["derive"] }
 approx = "0.5"
 rand = "0.10"
 png = "0.18"
-projective-grid = "0.14.4"
+projective-grid = "0.15"
 radsym = { version = "0.4.4", features = ["unsafe-opt"] }
 web-time = "1"
 # JSON Schema generation (optional `schemars` feature of `ringgrid`) and validation.

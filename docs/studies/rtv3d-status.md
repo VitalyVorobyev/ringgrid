@@ -225,6 +225,18 @@ All 114 tiles (the skipped strips included), `aafce4f1` → branch:
 
 ### What changed recently
 
+- **#130: unconfirmed-ring geometric test.** Geometric verification drops an
+  undecoded ring more than 2 px from its cell's image under a homography
+  fitted to the decoded rings within three lattice steps (at least eight).
+  Adaptive 8376 → 8258 IDs (A / B / D 5904 / 4992 / 3561 → 5863 / 4947 /
+  3522; adaptive + photometric 8796 → 8759). Against the same run's
+  photometric centres, the 142 removed adaptive rings with one sit at a median
+  1.57 px (50 over 2 px, 46 within 1 px); the rings kept, at 0.42 px. The
+  display's pixel snapping floors this proxy, so the split is approximate. At
+  1.5 px the test removed 236 (median 1.46 px, 83 within 1 px), which is why
+  it ships at 2 px.
+
+
 | | before #95 | after #95 (decoder) | after #98 | after #99 = e167a14b |
 |---|---|---|---|---|
 | A / B / D decoded | 3475 / 2813 / 2059 | 3509 / 2954 / 2163 | 3976 / 3710 / 2625 | **3987 / 3745 / 2651** (re-measured, identical) |

@@ -10,8 +10,11 @@ mod support;
 
 use image::Luma;
 use ringgrid::diagnostics::{DetectionDiagnostics, DetectionSource};
-use ringgrid::{DetectionResult, Detector, MarkerScalePrior, TargetLayout};
-use support::blur_scene::{BoardRaster, CenterStats, Scene, SceneSpec, render, score};
+use ringgrid::{
+    DetectConfig, DetectionResult, Detector, MarkerScalePrior, ScaleTiers, TargetLayout,
+};
+use support::blur_scene::{BoardRaster, CenterStats, Scene, SceneSpec, apply_h, render, score};
+use support::golden_scenes::synthetic_coded_scene;
 
 fn coded_rect() -> TargetLayout {
     TargetLayout::coded_rect(14.0, 20, 20, 4.8, 3.2, 1.152).expect("valid coded rect")
@@ -288,4 +291,39 @@ fn single_marker_is_reported_without_id() {
         "an uncorroborated decode is not reported"
     );
     assert!(result.homography.is_none());
+}
+
+#[test]
+fn distorted_edge_rings_without_a_decode_are_on_centre_or_dropped() {
+    // Issue #130: strong uncorrected lens distortion, no mapper (the golden
+    // coded scene through the four-tier entry point). Undecoded rings at the
+    // distorted image edge — labeled from the lattice, or refit by completion
+    // — sat 2–3 px off their cells side by side, where the neighbour tests
+    // could not see them; their decoded neighbours' local homography does.
+    let scene = synthetic_coded_scene();
+    let camera = scene.camera.expect("distorted scene");
+    let h = scene.h.expect("synthetic ground truth");
+    let result = Detector::with_config(DetectConfig::from_target(scene.target.clone()))
+        .detect_multiscale(&scene.image, &ScaleTiers::four_tier_wide())
+        .expect("detect_multiscale");
+    let mut n_identified = 0usize;
+    let mut bad = Vec::new();
+    for m in &result.detected_markers {
+        let Some(id) = m.id else { continue };
+        n_identified += 1;
+        let Some(xy) = scene.target.xy_mm_of_id(id) else {
+            bad.push(format!("id {id}: not on the board"));
+            continue;
+        };
+        let truth = camera
+            .distort_pixel(apply_h(&h, [f64::from(xy[0]), f64::from(xy[1])]))
+            .expect("ground-truth pixel");
+        let err = (m.center[0] - truth[0]).hypot(m.center[1] - truth[1]);
+        if err > 2.0 {
+            bad.push(format!("id {id}: {err:.2} px off"));
+        }
+    }
+    println!("four-tier, distorted coded hex: {n_identified} identified");
+    assert!(n_identified >= 130, "recall: {n_identified} identified");
+    assert!(bad.is_empty(), "wrong or off-centre markers: {bad:?}");
 }

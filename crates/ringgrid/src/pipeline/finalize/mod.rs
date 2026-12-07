@@ -313,8 +313,10 @@ fn homography_frame_view(result: &PipelineResult, target: &TargetLayout) -> Vec<
                 center: center.unwrap_or(m.center),
                 board_xy_mm,
                 confidence: m.confidence,
-                // The geometric verification's shape test reads the ellipse.
+                // The geometric verification's shape test reads the ellipse,
+                // its unconfirmed-ring test the decode.
                 ellipse_outer: m.ellipse_outer,
+                decode: m.decode.clone(),
                 ..MarkerRecord::default()
             }
         })

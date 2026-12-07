@@ -9,6 +9,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- `projective-grid` 0.14.4 to 0.15.0. Its 0.14.5 labeling fixes (a hex
+  component survives a hole; the lattice fit is an exact f64 DLT) label more
+  of the board: plain hex boards under lens distortion go from 0.57 to 0.95
+  recall in the precision harness, and rtv3d adaptive IDs from 8258 to 8299.
+  With the unconfirmed-ring test below, the coded synthetic sweep reports
+  exactly the same off-centre markers as on 0.14.4 (issue #130). Only one
+  `projective-grid` copy is built again downstream.
+
 ### Fixed
 
 - A ring whose own code band did not decode is no longer reported when it sits

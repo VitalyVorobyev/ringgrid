@@ -128,11 +128,20 @@ Timing (single-pass detect, median of 5): finalize 222.8 → 86.6 ms on the
    have holes, so labeling is chaotic (484 vs 29 labeled rings for a 1%
    change of the input). This is what still sends real views to the fallback.
 
+**Both fixed upstream in projective-grid 0.14.5** (a Hartley-normalized f64
+DLT; a hole-spanning triangle costs only its own edges), which ringgrid
+adopted with 0.15 (issue #130). Labeling more of the board exposed undecoded
+edge rings 2–3 px off under uncorrected lens distortion; the unconfirmed-ring
+test in geometric verification (#132) removes them, and with it the coded
+synthetic sweep reports the same off-centre markers on 0.15 as on 0.14.4.
+
 ## Consequences and follow-ups
 
-- Delete `detector/id_correction/` (and `IdCorrectionConfig`) once defect 2
-  is fixed upstream and the fallback no longer needs it; until then it runs
-  only in the fallback, hex coded targets only.
+- Delete `detector/id_correction/` (and `IdCorrectionConfig`) once the
+  fallback no longer needs it. Defect 2 is fixed upstream (0.14.5, adopted
+  with 0.15); whether real views still reach the fallback is not yet
+  re-measured. Until then it runs only in the fallback, hex coded targets
+  only.
 - The global filter accepts a 6-of-61-inlier homography at extreme tilt (rect
   60°): a few perfect-distance misdecodes agree on a wrong homography and
   completion fills cells along it. Needs a minimum inlier fraction.

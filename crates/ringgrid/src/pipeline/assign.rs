@@ -22,6 +22,7 @@ use crate::homography::{RansacHomographyResult, RansacStats, fit_homography_rans
 use crate::target::{LatticeGeometry, TargetLayout};
 
 use super::lattice_basis::{BasisCheck, LabeledRing, check_labeling};
+use super::symmetry::{symmetry_key, symmetry_table};
 
 /// Assignment-frame position (mm) of a lattice coordinate.
 ///
@@ -228,7 +229,8 @@ fn apply_inlier_labels(
 /// the lattice symmetry group (rotations **and** reflections) that makes the
 /// labeling orientation-preserving and, among those, best aligns `+u` with
 /// image `+x` and `+v` with image `+y`; then rebase the bounding-box minimum
-/// to `(0, 0)`.
+/// to `(0, 0)`. Exactly equal scores (e.g. a patch imaged at 45°) go to the
+/// smallest [`symmetry_key`], never to the symmetry table's order.
 ///
 /// Orientation-preserving means the image-frame step vectors
 /// `e_u = p(u+1, v) − p(u, v)` and `e_v = p(u, v+1) − p(u, v)` have the same
@@ -244,54 +246,15 @@ fn canonicalize_entries(kind: LatticeKind, entries: &mut [GridEntry]) {
         return;
     }
 
-    let model_cross = {
-        let o = kind.model_point(Coord::new(0, 0));
-        let pu = kind.model_point(Coord::new(1, 0)) - o;
-        let pv = kind.model_point(Coord::new(0, 1)) - o;
-        pu.x * pv.y - pu.y * pv.x
-    };
-
     let mut best: Option<(f32, GridTransform)> = None;
-    for &sym in kind.symmetry_transforms() {
-        let pos_by_coord: HashMap<(i32, i32), (f32, f32)> = entries
-            .iter()
-            .map(|e| {
-                let c = sym.apply(e.coord);
-                ((c.u, c.v), (e.image_position.x, e.image_position.y))
-            })
-            .collect();
-        let mut keys: Vec<(i32, i32)> = pos_by_coord.keys().copied().collect();
-        keys.sort_unstable();
-        let mut u_step = (0.0f32, 0.0f32);
-        let mut v_step = (0.0f32, 0.0f32);
-        let (mut nu, mut nv) = (0u32, 0u32);
-        for &(u, v) in &keys {
-            let (x, y) = pos_by_coord[&(u, v)];
-            if let Some(&(xn, yn)) = pos_by_coord.get(&(u + 1, v)) {
-                u_step = (u_step.0 + xn - x, u_step.1 + yn - y);
-                nu += 1;
-            }
-            if let Some(&(xn, yn)) = pos_by_coord.get(&(u, v + 1)) {
-                v_step = (v_step.0 + xn - x, v_step.1 + yn - y);
-                nv += 1;
-            }
-        }
-        if nu == 0 || nv == 0 {
+    for &sym in symmetry_table(kind).iter() {
+        let Some(score) = alignment_score(kind, entries, sym) else {
             continue;
-        }
-        // Orientation gate: reject transforms whose labeling mirrors the board.
-        if (u_step.0 * v_step.1 - u_step.1 * v_step.0) * model_cross <= 0.0 {
-            continue;
-        }
-        let norm = |(x, y): (f32, f32), n: u32| {
-            let (x, y) = (x / n as f32, y / n as f32);
-            let len = (x * x + y * y).sqrt().max(1e-6);
-            (x / len, y / len)
         };
-        let (ux, _) = norm(u_step, nu);
-        let (_, vy) = norm(v_step, nv);
-        let score = ux + vy;
-        if best.is_none_or(|(s, _)| score > s) {
+        let better = |(s, b): (f32, GridTransform)| {
+            score > s || (score == s && symmetry_key(sym) < symmetry_key(b))
+        };
+        if best.is_none_or(better) {
             best = Some((score, sym));
         }
     }
@@ -302,6 +265,57 @@ fn canonicalize_entries(kind: LatticeKind, entries: &mut [GridEntry]) {
         }
     }
     rebase_entries(entries);
+}
+
+/// How well relabeling `entries` by `sym` aligns `+u` with image `+x` and
+/// `+v` with image `+y`: the sum of the two direction cosines (at most 2).
+/// `None` when the relabeled patch has no `+u` or no `+v` neighbour pair, or
+/// its labeling mirrors the board (see [`canonicalize_entries`]).
+fn alignment_score(kind: LatticeKind, entries: &[GridEntry], sym: GridTransform) -> Option<f32> {
+    let model_cross = {
+        let o = kind.model_point(Coord::new(0, 0));
+        let pu = kind.model_point(Coord::new(1, 0)) - o;
+        let pv = kind.model_point(Coord::new(0, 1)) - o;
+        pu.x * pv.y - pu.y * pv.x
+    };
+    let pos_by_coord: HashMap<(i32, i32), (f32, f32)> = entries
+        .iter()
+        .map(|e| {
+            let c = sym.apply(e.coord);
+            ((c.u, c.v), (e.image_position.x, e.image_position.y))
+        })
+        .collect();
+    let mut keys: Vec<(i32, i32)> = pos_by_coord.keys().copied().collect();
+    keys.sort_unstable();
+    let mut u_step = (0.0f32, 0.0f32);
+    let mut v_step = (0.0f32, 0.0f32);
+    let (mut nu, mut nv) = (0u32, 0u32);
+    for &(u, v) in &keys {
+        let (x, y) = pos_by_coord[&(u, v)];
+        if let Some(&(xn, yn)) = pos_by_coord.get(&(u + 1, v)) {
+            u_step = (u_step.0 + xn - x, u_step.1 + yn - y);
+            nu += 1;
+        }
+        if let Some(&(xn, yn)) = pos_by_coord.get(&(u, v + 1)) {
+            v_step = (v_step.0 + xn - x, v_step.1 + yn - y);
+            nv += 1;
+        }
+    }
+    if nu == 0 || nv == 0 {
+        return None;
+    }
+    // Orientation gate: reject transforms whose labeling mirrors the board.
+    if (u_step.0 * v_step.1 - u_step.1 * v_step.0) * model_cross <= 0.0 {
+        return None;
+    }
+    let norm = |(x, y): (f32, f32), n: u32| {
+        let (x, y) = (x / n as f32, y / n as f32);
+        let len = (x * x + y * y).sqrt().max(1e-6);
+        (x / len, y / len)
+    };
+    let (ux, _) = norm(u_step, nu);
+    let (_, vy) = norm(v_step, nv);
+    Some(ux + vy)
 }
 
 /// Shift entry coordinates so the bounding-box minimum is `(0, 0)`. Lattice
@@ -537,5 +551,39 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// A rect patch imaged at exactly 45° is aligned equally well by two
+    /// rotations (`+u` at 45° or at −45° from image `+x`): the exact tie goes
+    /// to the smaller symmetry key, whatever the symmetry table's order.
+    #[test]
+    fn canonicalize_tie_is_independent_of_symmetry_order() {
+        use crate::pipeline::symmetry::{assert_order_independent, symmetry_table};
+        let kind = LatticeKind::Square;
+        // p(u, v) = 10·(u − v, u + v): the unit lattice rotated by 45° and
+        // scaled by 10·√2, in exact (integer) image coordinates.
+        let entries: Vec<GridEntry> = (0..3)
+            .flat_map(|u| (0..4).map(move |v| (u, v)))
+            .enumerate()
+            .map(|(i, (u, v))| {
+                let p = nalgebra::Point2::new(10.0 * (u - v) as f32, 10.0 * (u + v) as f32);
+                GridEntry::new(Coord::new(u, v), i, p, None)
+            })
+            .collect();
+        let scores: Vec<f32> = symmetry_table(kind)
+            .iter()
+            .filter_map(|&g| alignment_score(kind, &entries, g))
+            .collect();
+        let max = scores.iter().copied().fold(f32::NEG_INFINITY, f32::max);
+        assert_eq!(
+            scores.iter().filter(|&&s| s == max).count(),
+            2,
+            "two symmetries must tie exactly at the max score {max}: {scores:?}"
+        );
+        assert_order_independent("canonicalize_entries", || {
+            let mut e = entries.clone();
+            canonicalize_entries(kind, &mut e);
+            e.iter().map(|e| e.coord).collect::<Vec<_>>()
+        });
     }
 }

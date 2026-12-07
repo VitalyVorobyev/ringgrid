@@ -65,132 +65,14 @@
 
 mod support;
 
-use image::{GrayImage, Luma};
 use ringgrid::diagnostics::DetectionDiagnostics;
 use ringgrid::{
-    BoardFrame, CameraIntrinsics, CameraModel, CircleRefinementMethod, DetectConfig,
-    DetectionResult, Detector, OriginFiducials, RadialTangentialDistortion, RectGeometry,
-    ScaleTiers, TargetLayout,
+    BoardFrame, CircleRefinementMethod, DetectConfig, DetectionResult, Detector, ScaleTiers,
 };
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
-use support::blur_scene::{BoardRaster, Scene, SceneSpec, render};
-
-// ── Scenes ──────────────────────────────────────────────────────────────────
-
-/// An image with the target it shows and the camera that distorted it, if any.
-struct SceneData {
-    target: TargetLayout,
-    image: GrayImage,
-    camera: Option<CameraModel>,
-}
-
-fn repo_root() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
-}
-
-/// The checked-in real image (`testdata/target_3_split_00.png`) and its target.
-fn real_scene() -> SceneData {
-    let root = repo_root();
-    let image = image::open(root.join("testdata/target_3_split_00.png"))
-        .expect("open real fixture image")
-        .to_luma8();
-    let target = TargetLayout::from_json_file(&root.join("testdata/board_ringgrid.json"))
-        .expect("load real fixture target");
-    SceneData {
-        target,
-        image,
-        camera: None,
-    }
-}
-
-/// Remap `ideal` (a pinhole image) through the lens: output pixel `d` shows
-/// the ideal pixel that `camera` distorts onto `d`.
-fn distort_image(ideal: &GrayImage, camera: &CameraModel) -> GrayImage {
-    let (w, h) = ideal.dimensions();
-    let at = |x: i64, y: i64| -> f64 {
-        let x = x.clamp(0, i64::from(w) - 1) as u32;
-        let y = y.clamp(0, i64::from(h) - 1) as u32;
-        f64::from(ideal.get_pixel(x, y).0[0])
-    };
-    let mut out = GrayImage::new(w, h);
-    for y in 0..h {
-        for x in 0..w {
-            let Some([u, v]) = camera.undistort_pixel([f64::from(x), f64::from(y)]) else {
-                continue;
-            };
-            let (x0, y0) = (u.floor(), v.floor());
-            let (fx, fy) = (u - x0, v - y0);
-            let (x0, y0) = (x0 as i64, y0 as i64);
-            let value = at(x0, y0) * (1.0 - fx) * (1.0 - fy)
-                + at(x0 + 1, y0) * fx * (1.0 - fy)
-                + at(x0, y0 + 1) * (1.0 - fx) * fy
-                + at(x0 + 1, y0 + 1) * fx * fy;
-            out.put_pixel(x, y, Luma([value.round().clamp(0.0, 255.0) as u8]));
-        }
-    }
-    out
-}
-
-fn synthetic_camera(image_size: [u32; 2], focal_px: f64) -> CameraModel {
-    CameraModel {
-        intrinsics: CameraIntrinsics {
-            fx: focal_px,
-            fy: focal_px,
-            cx: 0.5 * f64::from(image_size[0]),
-            cy: 0.5 * f64::from(image_size[1]),
-        },
-        distortion: RadialTangentialDistortion {
-            k1: -0.25,
-            k2: 0.05,
-            p1: 0.001,
-            p2: -0.0008,
-            k3: 0.0,
-        },
-    }
-}
-
-/// A coded hex target seen under 35 degrees of perspective, blurred, noisy and
-/// then distorted by a radial-tangential lens. Markers are 32 px across.
-fn synthetic_coded_scene() -> SceneData {
-    let target = TargetLayout::coded_hex(8.0, 13, 14, 4.8, 3.2, 0.8).expect("valid coded hex");
-    let spec = SceneSpec::for_target(&target, 16.0, 0.9, 35.0, 70.0, 7);
-    let Scene { image, .. } = render(&BoardRaster::new(target.clone()), &spec);
-    let camera = synthetic_camera(spec.image_size, spec.focal_px);
-    SceneData {
-        target,
-        image: distort_image(&image, &camera),
-        camera: Some(camera),
-    }
-}
-
-/// A plain rect target with the L-shaped origin-dot triple, tilted and blurred
-/// (no lens distortion). Markers are 28 px across.
-fn synthetic_plain_scene() -> SceneData {
-    let target = TargetLayout::new(
-        "golden_plain_rect_dots",
-        ringgrid::LatticeGeometry::Rect(RectGeometry {
-            rows: 8,
-            cols: 8,
-            pitch_mm: 14.0,
-        }),
-        ringgrid::RingGeometry {
-            outer_radius_mm: 5.6,
-            inner_radius_mm: 2.8,
-        },
-        ringgrid::MarkerCoding::Plain,
-        Some(OriginFiducials { dot_radius_mm: 1.4 }),
-    )
-    .expect("valid plain rect target");
-    let spec = SceneSpec::for_target(&target, 14.0, 0.8, 25.0, 70.0, 11);
-    let Scene { image, .. } = render(&BoardRaster::new(target.clone()), &spec);
-    SceneData {
-        target,
-        image,
-        camera: None,
-    }
-}
+use support::golden_scenes::{SceneData, real_scene, synthetic_coded_scene, synthetic_plain_scene};
 
 // ── How each entry point is run with the current API ────────────────────────
 //

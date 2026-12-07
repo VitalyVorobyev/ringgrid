@@ -48,6 +48,7 @@ use super::{
 };
 use crate::detector::completion::coord_bbox;
 use crate::homography::{estimate_homography_dlt, homography_project};
+use crate::pipeline::symmetry::symmetry_table;
 use crate::ring::MAD_TO_SIGMA;
 use crate::ring::edge_sample::DistortionAwareSampler;
 use crate::ring::photometric_center::norm_cdf;
@@ -284,10 +285,16 @@ pub(super) fn resolve_by_dots(
     );
     let (mut scored, n_quiet) = score_placements(entries, target, &symmetries, &anchors, &sites)?;
 
-    // Best first; the stable sort keeps enumeration order among ties. The
-    // bounding-box test of `score_placements` is exact on rect boards; the
-    // full embedding test runs on every placement that can still matter.
-    scored.sort_by(|a, b| b.log_lr.total_cmp(&a.log_lr));
+    // Best first; ties go to the smaller placement key (`CoordMap::key`), so
+    // the ranking is a total order independent of the order the symmetries
+    // were enumerated in. The bounding-box test of `score_placements` is
+    // exact on rect boards; the full embedding test runs on every placement
+    // that can still matter.
+    scored.sort_by(|a, b| {
+        b.log_lr
+            .total_cmp(&a.log_lr)
+            .then_with(|| a.map.key().cmp(&b.map.key()))
+    });
     let embeds = |map: &CoordMap| {
         entries
             .iter()
@@ -356,9 +363,7 @@ fn admissible_symmetries(
 ) -> Option<Vec<(GridTransform, Vec<[f64; 2]>)>> {
     let triad = triad_offsets(target)?;
     Some(
-        target
-            .lattice_kind()
-            .symmetry_transforms()
+        symmetry_table(target.lattice_kind())
             .iter()
             .filter(|g| g.determinant() * patch.orientation > 0)
             .filter_map(|&g| {
@@ -425,11 +430,25 @@ fn measure_sites(
         for (au, av) in anchors.iter() {
             for o in offsets {
                 let pos = [f64::from(au) + o[0], f64::from(av) + o[1]];
-                sites.entry(site_key(pos)).or_insert(Site {
-                    pos,
-                    measurement: None,
-                    z: None,
-                });
+                // Symmetries reach one site with positions a few ULP apart;
+                // keep the smallest, so the measured position does not
+                // depend on the order they are enumerated in.
+                sites
+                    .entry(site_key(pos))
+                    .and_modify(|s| {
+                        let smaller = pos[0]
+                            .total_cmp(&s.pos[0])
+                            .then(pos[1].total_cmp(&s.pos[1]))
+                            .is_lt();
+                        if smaller {
+                            s.pos = pos;
+                        }
+                    })
+                    .or_insert(Site {
+                        pos,
+                        measurement: None,
+                        z: None,
+                    });
             }
         }
     }
@@ -1226,9 +1245,7 @@ mod tests {
     fn small_window_of_a_large_board_resolves() {
         for target in large_boards() {
             let o = origin_mm(&target);
-            let rotations: Vec<GridTransform> = target
-                .lattice_kind()
-                .symmetry_transforms()
+            let rotations: Vec<GridTransform> = symmetry_table(target.lattice_kind())
                 .iter()
                 .copied()
                 .filter(|g| g.determinant() > 0)
@@ -1253,7 +1270,7 @@ mod tests {
     fn window_without_the_triad_is_unresolved() {
         for target in large_boards() {
             let o = origin_mm(&target);
-            let g = target.lattice_kind().symmetry_transforms()[0];
+            let g = GridTransform::identity(target.lattice_kind());
             // 12 × 9 spacings away: the triad is well out of the 14 × 11 view.
             let s = f64::from(target.min_center_spacing_mm());
             let look = [o[0] + 12.0 * s, o[1] - 9.0 * s];
@@ -1271,7 +1288,7 @@ mod tests {
     fn dust_in_a_gap_never_resolves_wrong() {
         for target in large_boards() {
             let o = origin_mm(&target);
-            let g = target.lattice_kind().symmetry_transforms()[0];
+            let g = GridTransform::identity(target.lattice_kind());
             let r_dot =
                 f64::from(target.fiducials().expect("dots").dot_radius_mm) * view_scale(&target);
             let pitch = f64::from(target.pitch_mm());
@@ -1313,6 +1330,35 @@ mod tests {
                 "{}: a second, equally dark triad must leave the origin unresolved",
                 target.name()
             );
+        }
+    }
+
+    /// The dot evidence ranks placements by log-likelihood ratio, then by
+    /// placement key — never by the symmetry table's order: a rotated
+    /// relabeling anchors identically under every table order.
+    #[test]
+    fn dot_ranking_is_independent_of_symmetry_order() {
+        use crate::pipeline::symmetry::{assert_order_independent, symmetry_key};
+        for target in large_boards() {
+            let o = origin_mm(&target);
+            // A non-trivial rotation (a quarter / sixth turn); every symmetry
+            // still competes in the ranking.
+            let g = symmetry_table(target.lattice_kind())
+                .iter()
+                .copied()
+                .filter(|g| g.determinant() > 0)
+                .min_by_key(|&g| symmetry_key(g))
+                .expect("rotations");
+            assert_ne!(g, GridTransform::identity(target.lattice_kind()));
+            let (img, _, markers) = window_view(&target, [o[0] + 1.0, o[1]], 0.3, g, [5, -3]);
+            let (coord_map, _) = assert_order_independent(target.name(), || {
+                resolve_origin(&img, &markers, &target, None).map(|r| (r.coord_map, r.h))
+            })
+            .unwrap_or_else(|| panic!("{} {g:?}: unresolved", target.name()));
+            let relabel = CoordMap::new(g, [5, -3]);
+            for cell in target.cells() {
+                assert_eq!(coord_map.apply(relabel.apply(cell.coord)), cell.coord);
+            }
         }
     }
 }

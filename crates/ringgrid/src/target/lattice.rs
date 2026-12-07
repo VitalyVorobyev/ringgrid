@@ -91,6 +91,17 @@ impl LatticeGeometry {
         }
     }
 
+    /// Lattice distance between two cells, in steps: the hex distance on
+    /// axial coordinates (whose neighbours are `±(1, 0)`, `±(0, 1)`,
+    /// `±(1, −1)`), the Chebyshev distance on a rectangular lattice.
+    pub(crate) fn cell_distance(&self, a: Coord, b: Coord) -> i32 {
+        let (du, dv) = (a.u - b.u, a.v - b.v);
+        match self {
+            Self::Hex(_) => (du.abs() + dv.abs() + (du + dv).abs()) / 2,
+            Self::Rect(_) => du.abs().max(dv.abs()),
+        }
+    }
+
     pub(crate) fn validate(&self) -> Result<(), TargetValidationError> {
         let pitch_mm = self.pitch_mm();
         if !pitch_mm.is_finite() || pitch_mm <= 0.0 {
@@ -334,6 +345,37 @@ pub(crate) fn point_set_invariant_under(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cell_distance_counts_lattice_steps() {
+        let hex = LatticeGeometry::Hex(HexGeometry {
+            rows: 3,
+            long_row_cols: 3,
+            pitch_mm: 8.0,
+        });
+        let rect = LatticeGeometry::Rect(RectGeometry {
+            rows: 3,
+            cols: 3,
+            pitch_mm: 8.0,
+        });
+        let o = Coord::new(0, 0);
+        for (lattice, kind) in [(hex, LatticeKind::Hex), (rect, LatticeKind::Square)] {
+            for &n in kind.neighbour_offsets() {
+                assert_eq!(lattice.cell_distance(n, o), 1, "{kind:?} {n:?}");
+            }
+        }
+        // Cells within 3 steps, the origin excluded: 3·3·4 on hex, 7² − 1 on rect.
+        let ball = |l: &LatticeGeometry| {
+            (-3..=3)
+                .flat_map(|u| (-3..=3).map(move |v| Coord::new(u, v)))
+                .filter(|&c| (1..=3).contains(&l.cell_distance(c, o)))
+                .count()
+        };
+        assert_eq!(ball(&hex), 36);
+        assert_eq!(ball(&rect), 48);
+        assert_eq!(hex.cell_distance(Coord::new(1, 1), o), 2);
+        assert_eq!(rect.cell_distance(Coord::new(1, 1), o), 1);
+    }
 
     /// Generation order stays row-major from the physical top-left (the `[0, 0]`
     /// mm anchor and sequential coded IDs depend on it); only the coordinate

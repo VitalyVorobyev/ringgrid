@@ -2,9 +2,11 @@
 //!
 //! After the final homography, each decoded marker is checked against the
 //! target lattice — via its neighbor-midpoint prediction (second differences,
-//! so distortion-robust) and its final-H reprojection residual — and removed when
-//! geometrically inconsistent. Only trusted board correspondences reach the
-//! output, which is what sensor calibration needs. See [`geometric_verify_filter`].
+//! so distortion-robust), its final-H reprojection residual and, for a ring
+//! whose code did not decode, the local homography of its decoded neighbours —
+//! and removed when geometrically inconsistent. Only trusted board
+//! correspondences reach the output, which is what sensor calibration needs.
+//! See [`geometric_verify_filter`].
 
 use std::collections::{HashMap, HashSet};
 
@@ -13,7 +15,7 @@ use projective_grid::{Coord, LatticeKind, expert::lattice::predict_grid_position
 
 use super::stats::median_f64;
 use crate::detector::MarkerRecord;
-use crate::homography::homography_project;
+use crate::homography::{estimate_homography_dlt, homography_project};
 use crate::ring::MAD_TO_SIGMA;
 use crate::target::TargetLayout;
 
@@ -159,6 +161,27 @@ const K_GLOBAL: f64 = 5.0;
 /// of correct markers (0 % under distortion).
 const FLOOR_SHAPE: f64 = 0.12;
 const K_SHAPE: f64 = 6.0;
+/// Lattice radius (steps, `LatticeGeometry::cell_distance`) of the
+/// code-confirmed neighbourhood that judges an unconfirmed ring, the
+/// neighbours it needs, and the largest distance (px) it allows between the
+/// ring and its cell's image under their local homography (see
+/// [`unconfirmed_outliers`]). Coded synthetic sweep (one 13×14 hex target,
+/// tilts 20/35/50°, six seeds, five entry points, uncorrected lens
+/// distortion): every reported ring that did not decode was more than 1 px off
+/// (38 of 38; 44 of 44 with projective-grid 0.15, which labels more of them).
+/// At 2 px the test removes every such ring 2–3 px off (issue #130) and no
+/// correct one; four-tier within 1 px 99.05 % → 99.63 % on 0.15. Precision
+/// harness: it flags none of 17,566 correct undecoded markers.
+///
+/// 2 px rather than the 1.5 px that separates the synthetic sweep best
+/// (99.88 %): the rtv3d captures show an e-reader display whose
+/// pixel snapping offsets every marker from the nominal board (an
+/// 8-neighbour homography leaves decoded markers at p95 1.1 px), and there
+/// 1.5 px removed 236 rings (median 1.46 px from their photometric centres,
+/// 83 within 1 px) against 142 at 2 px (median 1.57 px, 46 within 1 px).
+const UNCONFIRMED_RADIUS: i32 = 3;
+const UNCONFIRMED_MIN_SUPPORT: usize = 8;
+const UNCONFIRMED_MAX_PX: f64 = 2.0;
 
 /// Outcome of [`geometric_verify_filter`].
 #[derive(Debug, Default, Clone, Copy)]
@@ -170,7 +193,10 @@ pub(super) struct GeometricVerifyStats {
     pub(super) n_removed_local: usize,
     /// Markers flagged by the global final-H residual test (reason tally).
     pub(super) n_removed_global: usize,
-    /// Actual number of markers removed (deduplicated union of both tests).
+    /// Undecoded markers flagged by their code-confirmed neighbourhood
+    /// ([`unconfirmed_outliers`]; reason tally).
+    pub(super) n_removed_unconfirmed: usize,
+    /// Actual number of markers removed (deduplicated union of all tests).
     pub(super) n_removed_total: usize,
     /// Local residual threshold used (px).
     pub(super) t_local_px: f64,
@@ -239,7 +265,7 @@ pub(super) fn annotate_h_reproj_err_px(
 ///
 /// Runs in the working frame (where `final_h` was fit), after completion and the
 /// final H refit, over **all** decoded markers including completed ones. Removes
-/// markers the target lattice judges geometrically inconsistent via two
+/// markers the target lattice judges geometrically inconsistent via three
 /// complementary tests, rejecting on their union:
 ///
 /// 1. **Local lattice-midpoint** (distortion-robust primary): each marker's
@@ -250,6 +276,9 @@ pub(super) fn annotate_h_reproj_err_px(
 /// 2. **Global final-H reprojection** (gross-blunder backstop): each marker's
 ///    center vs its board position projected through `final_h`. Catches boundary
 ///    markers that lack a complete neighbor pair for the local test.
+/// 3. **Unconfirmed rings vs their code-confirmed neighbourhood**: an
+///    undecoded marker's center vs its cell's image under a homography fitted
+///    to the decoded markers around it ([`unconfirmed_outliers`]).
 ///
 /// Delegates to [`annotate_h_reproj_err_px`] to populate
 /// [`FitMetrics::h_reproj_err_px`](crate::diagnostics::FitMetrics) before reading it for the
@@ -270,12 +299,21 @@ pub(super) fn geometric_verify_filter(
     let (flagged_global_coords, t_global) = global_flags(markers, final_h, target);
     let (flagged_coords, t_local) =
         local_flags(markers, final_h, target, &flagged_global_coords, t_global);
+    let rejected: HashSet<Coord> = flagged_global_coords
+        .union(&flagged_coords)
+        .copied()
+        .collect();
+    let flagged_unconfirmed = unconfirmed_outliers(markers, target, &rejected);
 
     // --- Reject = union, single retain pass ---
     let n_before = markers.len();
     let mut n_removed_local = 0usize;
     let mut n_removed_global = 0usize;
+    let mut n_removed_unconfirmed = 0usize;
+    let mut index = 0usize;
     markers.retain(|m| {
+        let unconfirmed_bad = flagged_unconfirmed.contains(&index);
+        index += 1;
         let Some(coord) = marker_cell_coord(m, target) else {
             return true;
         };
@@ -287,13 +325,17 @@ pub(super) fn geometric_verify_filter(
         if global_bad {
             n_removed_global += 1;
         }
-        !(local_bad || global_bad)
+        if unconfirmed_bad {
+            n_removed_unconfirmed += 1;
+        }
+        !(local_bad || global_bad || unconfirmed_bad)
     });
 
     let stats = GeometricVerifyStats {
         n_decoded_checked,
         n_removed_local,
         n_removed_global,
+        n_removed_unconfirmed,
         n_removed_total: n_before - markers.len(),
         t_local_px: t_local,
         t_global_px: t_global,
@@ -304,6 +346,7 @@ pub(super) fn geometric_verify_filter(
             n_removed_total = stats.n_removed_total,
             n_removed_local = stats.n_removed_local,
             n_removed_global = stats.n_removed_global,
+            n_removed_unconfirmed = stats.n_removed_unconfirmed,
             t_local_px = stats.t_local_px,
             t_global_px = stats.t_global_px,
             "geometric verification removed lattice-inconsistent markers"
@@ -404,6 +447,100 @@ fn local_flags(
     (flagged_coords, t_local)
 }
 
+/// Whether `m`'s own code band decoded to the ID it carries: a decode is an
+/// exact codeword match at this ring, so it confirms that the fitted ellipse
+/// is this cell's marker.
+fn code_confirmed(m: &MarkerRecord) -> bool {
+    m.decode.as_ref().is_some_and(|d| m.id == Some(d.best_id))
+}
+
+/// Unconfirmed rings vs their code-confirmed neighbourhood: the indices of
+/// labeled markers without a decode whose centre lies more than
+/// [`UNCONFIRMED_MAX_PX`] from their cell's image under a homography fitted
+/// (Hartley-normalized DLT, board mm → working-frame px) to the
+/// code-confirmed markers within [`UNCONFIRMED_RADIUS`] lattice steps,
+/// judged only when at least [`UNCONFIRMED_MIN_SUPPORT`] of them surround it.
+/// Code-confirmed markers in `rejected` cells (flagged by the other tests)
+/// lend no support.
+///
+/// A ring labeled from the lattice without decoding (it takes its cell's ID)
+/// or refit by completion has nothing of its own to say that the fitted
+/// ellipse is its marker's; under strong uncorrected distortion at the image
+/// edge such rings sit 2–3 px off, next to each other, so the
+/// second-difference tests (which compare a ring with its neighbours, other
+/// unconfirmed rings among them) pass them and distortion loosens the global
+/// test. A decoded ring is confirmed, and over a few cells smooth lens
+/// distortion is close to projective, so confirmed neighbours predict where an
+/// unconfirmed ring must be. The test only interpolates from a confirmed
+/// neighbourhood: where few rings decode (blur, low contrast — undecoded
+/// markers there are almost all correct) it judges nothing. Decoded markers
+/// are never judged, and plain targets carry no decodes, so there it is a
+/// no-op by construction.
+///
+/// Positions are each marker's `board_xy_mm`, the plane `final_h` and the
+/// other tests use (a board-frame cell's millimetre position on coded
+/// targets).
+fn unconfirmed_outliers(
+    markers: &[MarkerRecord],
+    target: &TargetLayout,
+    rejected: &HashSet<Coord>,
+) -> HashSet<usize> {
+    // Board position → centre, by cell, of every confirmed marker that may
+    // lend support.
+    let confirmed: HashMap<Coord, ([f64; 2], [f64; 2])> = markers
+        .iter()
+        .filter(|m| code_confirmed(m))
+        .filter_map(|m| {
+            let c = marker_cell_coord(m, target)?;
+            let xy = m.board_xy_mm?;
+            (!rejected.contains(&c)).then_some((c, (xy, m.center)))
+        })
+        .collect();
+    if confirmed.len() < UNCONFIRMED_MIN_SUPPORT {
+        return HashSet::new();
+    }
+    let lattice = target.lattice();
+    let r = UNCONFIRMED_RADIUS;
+    let origin = Coord::new(0, 0);
+    let ball: Vec<Coord> = (-r..=r)
+        .flat_map(|u| (-r..=r).map(move |v| Coord::new(u, v)))
+        .filter(|&d| (1..=r).contains(&lattice.cell_distance(d, origin)))
+        .collect();
+
+    let mut flagged = HashSet::new();
+    let (mut src, mut dst) = (
+        Vec::with_capacity(ball.len()),
+        Vec::with_capacity(ball.len()),
+    );
+    for (i, m) in markers.iter().enumerate() {
+        if m.decode.is_some() {
+            continue;
+        }
+        let (Some(c), Some(xy)) = (marker_cell_coord(m, target), m.board_xy_mm) else {
+            continue;
+        };
+        src.clear();
+        dst.clear();
+        for d in &ball {
+            if let Some(&(s, p)) = confirmed.get(&Coord::new(c.u + d.u, c.v + d.v)) {
+                src.push(s);
+                dst.push(p);
+            }
+        }
+        if src.len() < UNCONFIRMED_MIN_SUPPORT {
+            continue;
+        }
+        let Ok(h) = estimate_homography_dlt(&src, &dst) else {
+            continue;
+        };
+        let p = homography_project(&h, xy[0], xy[1]);
+        if (m.center[0] - p[0]).hypot(m.center[1] - p[1]) > UNCONFIRMED_MAX_PX {
+            flagged.insert(i);
+        }
+    }
+    flagged
+}
+
 /// Axis ratio (minor / major) of the ellipse `h` maps a small circle at board
 /// point `xy` to: the singular-value ratio of its local Jacobian.
 fn predicted_axis_ratio(h: &Matrix3<f64>, xy: [f64; 2]) -> Option<f64> {
@@ -464,6 +601,7 @@ mod tests {
     use super::*;
     use crate::DetectConfig;
     use crate::detector::DetectionSource;
+    use crate::marker::DecodeMetrics;
 
     fn affine_h(s: f64, tx: f64, ty: f64) -> Matrix3<f64> {
         Matrix3::new(s, 0.0, tx, 0.0, s, ty, 0.0, 0.0, 1.0)
@@ -904,5 +1042,110 @@ mod tests {
         }
         annotate_h_reproj_err_px(&mut markers, None);
         assert!(markers.iter().all(|m| m.fit.h_reproj_err_px.is_none()));
+    }
+
+    /// The whole board under a perspective homography and smooth radial
+    /// lens distortion, every marker decoded except those `undecoded` keeps,
+    /// with the frame's homography (which the distortion leaves several
+    /// pixels off at the periphery).
+    fn distorted_view(
+        board: &TargetLayout,
+        undecoded: impl Fn(usize) -> bool,
+    ) -> (Vec<MarkerRecord>, Matrix3<f64>) {
+        let h = Matrix3::new(5.0, 0.4, 640.0, -0.3, 5.0, 480.0, 6e-4, 3e-4, 1.0);
+        let mut markers = clean_lattice(board, &h);
+        let c = centroid(&markers);
+        for m in markers.iter_mut() {
+            let (dx, dy) = (m.center[0] - c[0], m.center[1] - c[1]);
+            let rho = dx.hypot(dy);
+            let delta = 4.0e-8 * rho.powi(3);
+            if rho > 1e-9 {
+                m.center[0] += delta * dx / rho;
+                m.center[1] += delta * dy / rho;
+            }
+            let id = m.id.unwrap();
+            if !undecoded(id) {
+                m.decode = Some(DecodeMetrics {
+                    observed_word: 0,
+                    best_id: id,
+                    rotation: 0.0,
+                });
+            }
+        }
+        (markers, h)
+    }
+
+    fn shift(markers: &mut [MarkerRecord], id: usize, px: f64) {
+        let m = markers.iter_mut().find(|m| m.id == Some(id)).unwrap();
+        m.center[0] += px * 0.6;
+        m.center[1] += px * 0.8;
+    }
+
+    #[test]
+    fn off_centre_unconfirmed_ring_is_removed_by_its_confirmed_neighbours() {
+        let board = board();
+        let interior = most_interior_id(&board, &affine_h(5.0, 0.0, 0.0));
+        // Every seventh marker undecoded, on its true position, plus the
+        // interior one, displaced.
+        let undecoded = |id: usize| id.is_multiple_of(7) || id == interior;
+        let (mut markers, h) = distorted_view(&board, undecoded);
+        let max_global = {
+            let mut probe = markers.clone();
+            annotate_h_reproj_err_px(&mut probe, Some(&h));
+            probe
+                .iter()
+                .filter_map(|m| m.fit.h_reproj_err_px)
+                .fold(0.0f32, f32::max)
+        };
+        assert!(
+            max_global > 3.0,
+            "the distortion must be real: {max_global}"
+        );
+        shift(&mut markers, interior, 2.5);
+        let n_undecoded = markers.iter().filter(|m| m.decode.is_none()).count();
+        let stats = geometric_verify_filter(&mut markers, Some(&h), &board);
+
+        assert_eq!(stats.n_removed_unconfirmed, 1, "{stats:?}");
+        assert_eq!(stats.n_removed_total, 1, "{stats:?}");
+        assert!(!markers.iter().any(|m| m.id == Some(interior)));
+        assert_eq!(
+            markers.iter().filter(|m| m.decode.is_none()).count(),
+            n_undecoded - 1,
+            "undecoded rings on their cells are kept"
+        );
+    }
+
+    #[test]
+    fn unconfirmed_ring_is_not_judged_without_enough_confirmed_neighbours() {
+        // 2.4 px: beyond this test's 2 px. (The local test's 2 px floor may
+        // flag it too; only this test's tally is checked.)
+        let board = board();
+        let interior = most_interior_id(&board, &affine_h(5.0, 0.0, 0.0));
+
+        // A field that does decode judges it ...
+        let (mut markers, h) = distorted_view(&board, |id| id == interior);
+        shift(&mut markers, interior, 2.4);
+        let stats = geometric_verify_filter(&mut markers, Some(&h), &board);
+        assert_eq!(stats.n_removed_unconfirmed, 1, "{stats:?}");
+
+        // ... a blurred one, where few rings decode, does not: every ninth
+        // decodes, fewer than eight within three steps of any cell.
+        let (mut markers, h) = distorted_view(&board, |id| !id.is_multiple_of(9));
+        assert!(markers.iter().filter(|m| m.decode.is_some()).count() >= 8);
+        shift(&mut markers, interior, 2.4);
+        let stats = geometric_verify_filter(&mut markers, Some(&h), &board);
+        assert_eq!(stats.n_removed_unconfirmed, 0, "{stats:?}");
+    }
+
+    #[test]
+    fn decoded_markers_are_never_judged_by_their_neighbourhood() {
+        let board = board();
+        let interior = most_interior_id(&board, &affine_h(5.0, 0.0, 0.0));
+        let (mut markers, h) = distorted_view(&board, |_| false);
+        shift(&mut markers, interior, 1.8);
+        let n = markers.len();
+        let stats = geometric_verify_filter(&mut markers, Some(&h), &board);
+        assert_eq!(stats.n_removed_unconfirmed, 0, "{stats:?}");
+        assert_eq!(markers.len(), n, "{stats:?}");
     }
 }

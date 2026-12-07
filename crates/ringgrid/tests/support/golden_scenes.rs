@@ -19,6 +19,9 @@ pub struct SceneData {
     pub target: TargetLayout,
     pub image: GrayImage,
     pub camera: Option<CameraModel>,
+    /// Board mm → pinhole image pixels (before `camera`'s lens distortion):
+    /// the ground truth of a synthetic scene.
+    pub h: Option<[[f64; 3]; 3]>,
 }
 
 pub fn repo_root() -> PathBuf {
@@ -37,6 +40,7 @@ pub fn real_scene() -> SceneData {
         target,
         image,
         camera: None,
+        h: None,
     }
 }
 
@@ -91,12 +95,13 @@ fn synthetic_camera(image_size: [u32; 2], focal_px: f64) -> CameraModel {
 pub fn synthetic_coded_scene() -> SceneData {
     let target = TargetLayout::coded_hex(8.0, 13, 14, 4.8, 3.2, 0.8).expect("valid coded hex");
     let spec = SceneSpec::for_target(&target, 16.0, 0.9, 35.0, 70.0, 7);
-    let Scene { image, .. } = render(&BoardRaster::new(target.clone()), &spec);
+    let Scene { image, h, .. } = render(&BoardRaster::new(target.clone()), &spec);
     let camera = synthetic_camera(spec.image_size, spec.focal_px);
     SceneData {
         target,
         image: distort_image(&image, &camera),
         camera: Some(camera),
+        h: Some(h),
     }
 }
 
@@ -119,10 +124,11 @@ pub fn synthetic_plain_scene() -> SceneData {
     )
     .expect("valid plain rect target");
     let spec = SceneSpec::for_target(&target, 14.0, 0.8, 25.0, 70.0, 11);
-    let Scene { image, .. } = render(&BoardRaster::new(target.clone()), &spec);
+    let Scene { image, h, .. } = render(&BoardRaster::new(target.clone()), &spec);
     SceneData {
         target,
         image,
         camera: None,
+        h: Some(h),
     }
 }

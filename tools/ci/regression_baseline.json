@@ -119,26 +119,26 @@
     "script": ".venv/bin/python tools/run_rtv3d_eval.py",
     "output": "tools/out/rtv3d_eval/report.json",
     "requires": "data/rtv3d_0",
-    "description": "Real-world rtv3d dataset (private, local only; status and failure modes in docs/studies/rtv3d-status.md): 19 strip images, 2 on the eval's skip list (target_0, target_7), so 17 usable strips x 6 cameras = 102 tiles. The primary regression target is `adaptive` (published `ringgrid detect` without --marker-diameter = detect_adaptive, default config); `adaptive_photometric` adds --refine photometric. The single-pass ringgrid-dev strategies A (20-56 px), B (14-66 px, the default prior) and D (per-strip best prior) are kept for continuity. total_decoded floors are ~1.7% below the totals measured with the blur-aware inner-edge search and the unreportable-cell refit (adaptive 8376, adaptive_photometric 8796, A 5904, B 4992, D 3561; adaptive_photometric was 9031 before photometric fits blurred beyond a quarter of the outer radius were rejected: those markers fall back to their edge-fitted centre and drop below min_confidence, as they do without the photometric stage), the slack the A gate has always had (floor = round(0.983 x measured)); for the adaptive strategies tiles_zero_ids is capped at the measured 0 and tiles_lt10_ids at the measured 0 plus one tile.",
+    "description": "Real-world rtv3d dataset (private, local only; status and failure modes in docs/studies/rtv3d-status.md): 19 strip images, 2 on the eval's skip list (target_0, target_7), so 17 usable strips x 6 cameras = 102 tiles. The primary regression target is `adaptive` (published `ringgrid detect` without --marker-diameter = detect_adaptive, default config); `adaptive_photometric` adds --refine photometric. The single-pass ringgrid-dev strategies A (20-56 px), B (14-66 px, the default prior) and D (per-strip best prior) are kept for continuity. total_decoded floors are ~1.7% below the totals measured with the unconfirmed-ring geometric test (issue #130: undecoded rings more than 2 px from their decoded neighbours' local homography are dropped; adaptive 8258, adaptive_photometric 8759, A 5863, B 4947, D 3522; before it adaptive 8376, adaptive_photometric 8796, A 5904, B 4992, D 3561, with the blur-aware inner-edge search and the unreportable-cell refit; adaptive_photometric was 9031 before photometric fits blurred beyond a quarter of the outer radius were rejected: those markers fall back to their edge-fitted centre and drop below min_confidence, as they do without the photometric stage), the slack the A gate has always had (floor = round(0.983 x measured)); for the adaptive strategies tiles_zero_ids is capped at the measured 0 and tiles_lt10_ids at the measured 0 plus one tile.",
     "strategies": {
       "adaptive": {
-        "min_total_decoded": 8234,
+        "min_total_decoded": 8118,
         "max_tiles_zero_ids": 0,
         "max_tiles_lt10_ids": 1
       },
       "adaptive_photometric": {
-        "min_total_decoded": 8646,
+        "min_total_decoded": 8610,
         "max_tiles_zero_ids": 0,
         "max_tiles_lt10_ids": 1
       },
       "A_old_default_20_56": {
-        "min_total_decoded": 5804
+        "min_total_decoded": 5763
       },
       "B_new_default_14_66": {
-        "min_total_decoded": 4907
+        "min_total_decoded": 4863
       },
       "D_per_strip_best": {
-        "min_total_decoded": 3500
+        "min_total_decoded": 3462
       }
     }
   }

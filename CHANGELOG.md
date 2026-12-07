@@ -9,6 +9,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- A ring whose own code band did not decode is no longer reported when it sits
+  more than 2 px from where a homography fitted to the decoded rings within
+  three lattice steps puts its cell, judged only when at least eight of them
+  surround it (a new test in the final geometric verification). Under strong
+  uncorrected lens distortion, rings labeled from the lattice or refit by
+  completion at the image edge sat 2–3 px off side by side, where the
+  neighbour tests could not see them (issue #130). The four-tier entry point
+  on a distorted coded hex sweep goes from 99.05 % to 99.63 % of IDs within
+  1 px with projective-grid 0.15. The test only interpolates, so scenes where
+  few rings decode (blur, low contrast) are unaffected. On the rtv3d captures
+  it costs 1.4 % of adaptive IDs (8376 → 8258), mostly rings 1.5–3 px from
+  their photometric centres.
+- Every choice among lattice symmetries (relative-frame canonicalization, the
+  decoded-ID origin vote, the dot-evidence ranking) is keyed by the transform,
+  not its position in projective-grid's symmetry table, so it no longer
+  depends on that table's order (#131).
+
 ## [0.19.2] - 2026-12-06
 
 ### Changed

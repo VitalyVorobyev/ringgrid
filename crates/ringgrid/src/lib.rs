@@ -67,6 +67,11 @@
 // The public API is fully documented; this lint keeps it that way.
 #![warn(missing_docs)]
 
+// Lets in-crate tests reuse the integration-test scene support
+// (`tests/support/*.rs`), which names this crate `ringgrid::`.
+#[cfg(test)]
+extern crate self as ringgrid;
+
 mod api;
 #[cfg(feature = "cli")]
 #[doc(hidden)]

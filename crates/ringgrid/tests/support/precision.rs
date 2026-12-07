@@ -790,7 +790,11 @@ fn relative_label_errors(pairs: &[([i32; 2], [i32; 2])], hex: bool) -> usize {
         projective_grid::LatticeKind::Square
     };
     let mut best = 0usize;
-    for g in kind.symmetry_transforms() {
+    // A max over the whole group: the table's order cannot matter (and the
+    // crate-private `symmetry_table` seam is out of reach here).
+    #[allow(clippy::disallowed_methods)]
+    let group = kind.symmetry_transforms();
+    for g in group {
         let mut tally: HashMap<[i32; 2], usize> = HashMap::new();
         for (rel, truth) in pairs {
             let r = g.apply(Coord::new(rel[0], rel[1]));

@@ -48,6 +48,8 @@ use crate::pixelmap::PixelMapper;
 use crate::ring::edge_sample::DistortionAwareSampler;
 use crate::target::{OriginFiducials, TargetLayout};
 
+use super::symmetry::{TransformKey, symmetry_table};
+
 /// Chance level the winning placement's agreeing decodes must beat: the
 /// expected number of placements that misreads alone would give as many votes
 /// (see [`ln_chance_votes`]). Misreads are common (a blurred code band decodes
@@ -84,7 +86,7 @@ const COLLINEAR_TOL_SPACINGS: f64 = 1e-3;
 
 /// Integer coordinate map `coord → M·coord + t` from the relative labeling
 /// frame to absolute board coordinates.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) struct CoordMap {
     matrix: [[i32; 2]; 2],
     offset: [i32; 2],
@@ -96,6 +98,13 @@ impl CoordMap {
             matrix: rotation.matrix(),
             offset,
         }
+    }
+
+    /// Total-order key, `(matrix, offset)`: the tie-break among placements
+    /// (same shape and order as [`super::symmetry::symmetry_key`]), so no
+    /// ranking depends on the order the symmetries were enumerated in.
+    fn key(&self) -> TransformKey {
+        (self.matrix, self.offset)
     }
 
     /// Apply the map to a relative-frame coordinate.
@@ -199,13 +208,13 @@ fn resolve_by_decoded_ids(
     // A patch on one lattice line has no homography, and neither has any of
     // its placements (see `placement_homography`): nothing can anchor it.
     let patch = PatchFrame::fit(entries, target)?;
-    let transforms = target.lattice_kind().symmetry_transforms();
-    // Board-mm → relative-frame-mm linear part of each symmetry.
-    let to_relative: Vec<Option<[[f64; 2]; 2]>> = transforms
+    let transforms = symmetry_table(target.lattice_kind());
+    // Each symmetry with its board-mm → relative-frame-mm linear part.
+    let symmetries: Vec<(GridTransform, Option<[[f64; 2]; 2]>)> = transforms
         .iter()
-        .map(|g| patch.board_to_relative_mm(*g))
+        .map(|&g| (g, patch.board_to_relative_mm(g)))
         .collect();
-    let mut tally: HashMap<(usize, [i32; 2]), usize> = HashMap::new();
+    let mut tally: HashMap<CoordMap, usize> = HashMap::new();
     let mut n_decoded = 0usize;
     for m in markers {
         let (Some(c), Some(cell), Some(decode), Some(ellipse)) = (
@@ -218,8 +227,8 @@ fn resolve_by_decoded_ids(
         };
         n_decoded += 1;
         let jacobian = patch.jacobian([f64::from(c[0]), f64::from(c[1])]);
-        for (k, g) in transforms.iter().enumerate() {
-            let Some(to_rel) = to_relative[k] else {
+        for &(g, to_rel) in &symmetries {
+            let Some(to_rel) = to_rel else {
                 continue;
             };
             let predicted = predicted_code_rotation(mat2_mul(jacobian, to_rel), ellipse);
@@ -227,7 +236,9 @@ fn resolve_by_decoded_ids(
                 continue;
             }
             let r = g.apply(Coord::new(c[0], c[1]));
-            *tally.entry((k, [cell.u - r.u, cell.v - r.v])).or_default() += 1;
+            *tally
+                .entry(CoordMap::new(g, [cell.u - r.u, cell.v - r.v]))
+                .or_default() += 1;
         }
     }
     // Orientation-preserving placements (half the dihedral group) per cell.
@@ -236,19 +247,19 @@ fn resolve_by_decoded_ids(
     let min_votes = (2..=n_decoded)
         .find(|&v| ln_chance(v) <= MAX_CHANCE_WINNER.ln())
         .unwrap_or(usize::MAX);
-    // Deterministic ranking: votes descending, then the placement key. Only
+    // Deterministic ranking: votes descending, then the placement key
+    // (`CoordMap::key`, independent of the symmetry table's order). Only
     // placements with a physically valid (orientation-preserving) homography
     // compete — for the winner and the runner-up alike: decodes along a
     // lattice line vote equally for the true rotation and its mirror image,
     // and that tie is no ambiguity. A single vote is chance level whatever its
     // placement, so it is not fitted.
-    let mut ranked: Vec<((usize, [i32; 2]), usize)> = tally.into_iter().collect();
-    ranked.sort_unstable_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
-    let mut valid = ranked.iter().filter_map(|&((k, offset), votes)| {
+    let mut ranked: Vec<(CoordMap, usize)> = tally.into_iter().collect();
+    ranked.sort_unstable_by(|a, b| b.1.cmp(&a.1).then(a.0.key().cmp(&b.0.key())));
+    let mut valid = ranked.iter().filter_map(|&(coord_map, votes)| {
         if votes < 2 {
             return Some((None, votes));
         }
-        let coord_map = CoordMap::new(transforms[k], offset);
         let h = placement_homography(entries, coord_map, target)?;
         Some((Some((coord_map, h)), votes))
     });
@@ -577,7 +588,7 @@ mod tests {
     fn single_line_placements_are_degenerate() {
         let target = small_rect_like();
         let h_mat = Matrix3::new(6.0, 0.4, 60.0, -0.3, 6.2, 70.0, 1e-4, -2e-4, 1.0);
-        let transforms = target.lattice_kind().symmetry_transforms();
+        let transforms = symmetry_table(target.lattice_kind());
         let mut n_single_line = 0usize;
         for seed in 0..8u64 {
             // Deterministic sub-0.1 px centre noise, different per seed.
@@ -600,7 +611,7 @@ mod tests {
                     (cell.coord, [p[0] + noise(), p[1] + noise()])
                 })
                 .collect();
-            for &g in transforms {
+            for &g in transforms.iter() {
                 for du in -16..=16 {
                     for dv in -16..=16 {
                         let map = CoordMap::new(g, [du, dv]);
@@ -629,7 +640,7 @@ mod tests {
             "the sweep must reach single-line placements"
         );
         // The true placement is not degenerate.
-        let identity = CoordMap::new(transforms[0], [0, 0]);
+        let identity = CoordMap::new(GridTransform::identity(target.lattice_kind()), [0, 0]);
         let entries: Vec<(Coord, [f64; 2])> = target
             .cells()
             .iter()
@@ -778,7 +789,7 @@ mod tests {
             .collect();
         let img = GrayImage::new(1, 1);
         let mut n_checked = 0;
-        for &g in target.lattice_kind().symmetry_transforms() {
+        for &g in symmetry_table(target.lattice_kind()).iter() {
             if g.determinant() <= 0 {
                 continue;
             }
@@ -825,6 +836,69 @@ mod tests {
         let markers = coded_scene(&target, &h_mat, |c| c, &three);
         let res = resolve_origin(&img, &markers, &target, None).expect("three decodes anchor");
         assert_eq!(res.coord_map.apply(c), c);
+    }
+
+    /// The decoded-ID vote ranks placements by their key, not by the symmetry
+    /// table's index: every relative rotation anchors identically under every
+    /// table order, and an exact two-way tie stays unresolved under all of
+    /// them.
+    #[test]
+    fn decoded_id_vote_is_independent_of_symmetry_order() {
+        use crate::pipeline::symmetry::assert_order_independent;
+        let img = GrayImage::new(1, 1);
+        let resolve = |markers: &[MarkerRecord], target: &TargetLayout| {
+            assert_order_independent("resolve_by_decoded_ids", || {
+                resolve_origin(&img, markers, target, None).map(|r| (r.coord_map, r.h))
+            })
+        };
+
+        let target = TargetLayout::default_hex();
+        let rot = -1.1;
+        let h_mat = similarity(3.0, rot);
+        let decoded: Vec<(Coord, usize, f32)> = [20usize, 70, 120, 160]
+            .iter()
+            .map(|&i| target.cells()[i].coord)
+            .map(|c| (c, target.id_of(c).unwrap(), code_rotation(rot)))
+            .collect();
+        let mut n_checked = 0;
+        for &g in symmetry_table(target.lattice_kind()).iter() {
+            if g.determinant() <= 0 {
+                continue;
+            }
+            let g_inv = g.inverse().expect("invertible");
+            let markers = coded_scene(&target, &h_mat, |c| g_inv.apply(c), &decoded);
+            let (coord_map, _) = resolve(&markers, &target).expect("anchors");
+            assert_eq!(coord_map, CoordMap::new(g, [0, 0]));
+            n_checked += 1;
+        }
+        assert_eq!(n_checked, 6);
+
+        // Two decodes for the true placement, two for one 5 cells along +u:
+        // an exact tie between two valid placements.
+        let target = large_coded_hex();
+        let rot = 0.4;
+        let h_mat = similarity(2.0, rot);
+        let [a, b] = two_cells(&target);
+        let misread_id = |c: Coord| target.id_of(Coord::new(c.u + 5, c.v));
+        let mut misread_cells = target
+            .cells()
+            .iter()
+            .skip(150)
+            .step_by(70)
+            .map(|cell| cell.coord)
+            .filter(|&c| c != a && c != b && misread_id(c).is_some());
+        let (c, d) = (misread_cells.next().unwrap(), misread_cells.next().unwrap());
+        let truth = [a, b].map(|c| (c, target.id_of(c).unwrap(), code_rotation(rot)));
+        let misreads = [c, d].map(|c| (c, misread_id(c).unwrap(), code_rotation(rot)));
+        // Each pair alone anchors its placement ...
+        for (pair, offset) in [(&truth, [0, 0]), (&misreads, [5, 0])] {
+            let markers = coded_scene(&target, &h_mat, |c| c, pair);
+            let (coord_map, _) = resolve(&markers, &target).expect("one pair anchors");
+            assert_eq!(coord_map.offset, offset);
+        }
+        // ... and together they tie.
+        let markers = coded_scene(&target, &h_mat, |c| c, &[truth, misreads].concat());
+        assert!(resolve(&markers, &target).is_none(), "2 : 2 is a tie");
     }
 
     /// Two misreads that name cells consistent with one wrong placement but

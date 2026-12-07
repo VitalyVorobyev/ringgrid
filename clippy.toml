@@ -1,0 +1,7 @@
+# The lattice symmetry table's order is an upstream implementation detail
+# (projective-grid 0.15 reorders it); ringgrid reads it only through
+# `pipeline::symmetry::symmetry_table`, which keys every selection by the
+# transform itself.
+disallowed-methods = [
+    { path = "projective_grid::LatticeKind::symmetry_transforms", reason = "use crate::pipeline::symmetry::symmetry_table: never let the symmetry table's order decide anything" },
+]

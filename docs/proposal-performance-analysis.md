@@ -7,7 +7,7 @@ consideration (direct `u8` gradients, per-proposal scale narrowing, and a
 coarse-to-fine pyramid), and the most credible remaining alternatives.
 
 The proposal stage no longer contains its own image-processing code. It is a
-thin adapter (`proposal/mod.rs::compute_via_radsym`) over the external
+thin adapter (`proposal/mod.rs::ImageGradient::compute`) over the external
 `radsym` crate: `scharr_gradient` → `rsd_response_fused` (fused multi-radius
 voting) → `extract_proposals` (NMS) → `suppress_proposals_by_distance`. Two
 upstream asks shaped this backend, both now closed:
@@ -270,7 +270,7 @@ so it is available today — but a controlled A/B on the current fused-RSD path
 measured a net ~14 % proposal-stage **regression** with no accuracy gain. The
 premise no longer holds: fused single-blur voting is not pixel-count-dominated,
 so a full-image thinning pass costs more than the voting pixels it removes.
-Deliberately not enabled; see `proposal/mod.rs::compute_via_radsym`.
+Deliberately not enabled; see `proposal/mod.rs::ImageGradient::compute`.
 
 ### FRST / Normalized Radial Symmetry
 

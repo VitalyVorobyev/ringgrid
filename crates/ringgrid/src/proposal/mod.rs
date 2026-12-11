@@ -65,7 +65,7 @@ pub struct ProposalResult {
 /// Returns proposals sorted by score (highest first), with all pairs
 /// separated by at least [`ProposalConfig::min_distance`] pixels.
 pub fn find_ellipse_centers(gray: &GrayImage, config: &ProposalConfig) -> Vec<Proposal> {
-    compute_via_radsym(gray, config, false).0
+    ImageGradient::new(gray).proposals(config)
 }
 
 /// Detect candidate ellipse centers and return the vote heatmap.
@@ -76,14 +76,7 @@ pub fn find_ellipse_centers_with_heatmap(
     gray: &GrayImage,
     config: &ProposalConfig,
 ) -> ProposalResult {
-    let (w, h) = gray.dimensions();
-    let n = w as usize * h as usize;
-    let (proposals, heatmap) = compute_via_radsym(gray, config, true);
-    ProposalResult {
-        image_size: [w, h],
-        heatmap: heatmap.unwrap_or_else(|| vec![0.0; n]),
-        proposals,
-    }
+    ImageGradient::new(gray).proposals_with_heatmap(config)
 }
 
 // ── Internal: radsym RSD adapter ─────────────────────────────────────────
@@ -110,120 +103,167 @@ fn build_radii(r_min: f32, r_max: f32, step: u32) -> Vec<u32> {
     radii
 }
 
-/// Core implementation: run radsym RSD and convert results.
-fn compute_via_radsym(
-    gray: &GrayImage,
-    config: &ProposalConfig,
-    keep_heatmap: bool,
-) -> (Vec<Proposal>, Option<Vec<f32>>) {
-    let (w, h) = gray.dimensions();
-    if w < 4 || h < 4 || config.r_max < config.r_min {
-        let heatmap = keep_heatmap.then(|| vec![0.0; w as usize * h as usize]);
-        return (Vec::new(), heatmap);
-    }
+/// The radius-independent half of proposal generation for one image: its
+/// Scharr gradient field and peak gradient magnitude.
+///
+/// A proposal pass depends on the image only through this, so every pass over
+/// the same image can share one — multi-scale and adaptive detection run one
+/// pass per scale tier over the same image and compute its gradient once.
+/// [`proposals`](Self::proposals) is bit-identical to
+/// [`find_ellipse_centers`] on the image the gradient was taken from.
+pub(crate) struct ImageGradient {
+    width: u32,
+    height: u32,
+    /// The gradient field and its peak magnitude; `None` when the image yields
+    /// no proposals whatever the radii (smaller than 4×4, or flat).
+    field: Option<(radsym::GradientField, f32)>,
+}
 
-    let radii = build_radii(config.r_min, config.r_max, config.radius_step);
-    if radii.is_empty() {
-        let heatmap = keep_heatmap.then(|| vec![0.0; w as usize * h as usize]);
-        return (Vec::new(), heatmap);
-    }
-
-    // Convert GrayImage → radsym::ImageView (zero-copy)
-    let view = radsym::ImageView::from_slice(gray.as_raw(), w as usize, h as usize)
-        .expect("GrayImage dimensions always valid");
-
-    // Compute Scharr gradient (matches the old internal code's operator)
-    let gradient = match radsym::scharr_gradient(&view) {
-        Ok(g) => g,
-        Err(_) => {
-            let heatmap = keep_heatmap.then(|| vec![0.0; w as usize * h as usize]);
-            return (Vec::new(), heatmap);
+impl ImageGradient {
+    pub(crate) fn new(gray: &GrayImage) -> Self {
+        let (width, height) = gray.dimensions();
+        let field = (width >= 4 && height >= 4)
+            .then(|| {
+                // Convert GrayImage → radsym::ImageView (zero-copy)
+                let view =
+                    radsym::ImageView::from_slice(gray.as_raw(), width as usize, height as usize)
+                        .expect("GrayImage dimensions always valid");
+                // Scharr gradient (matches the old internal code's operator)
+                radsym::scharr_gradient(&view).ok()
+            })
+            .flatten()
+            .map(|gradient| {
+                let max_mag = gradient.max_magnitude();
+                (gradient, max_mag)
+            })
+            .filter(|&(_, max_mag)| max_mag >= 1e-6);
+        Self {
+            width,
+            height,
+            field,
         }
-    };
-
-    // Note: radsym 0.4.1 offers `thin_gradient` (Canny-style gradient-direction
-    // NMS before voting). Measured on this fused-RSD path it is a net ~14 %
-    // proposal-stage *regression* with no accuracy gain — the fused single-blur
-    // voting is no longer pixel-count-dominated, so the extra full-image thinning
-    // pass costs more than the voting pixels it removes. Deliberately not used;
-    // see docs/proposal-performance-analysis.md for the A/B evidence.
-
-    // Translate relative gradient threshold to absolute
-    let max_mag = gradient.max_magnitude();
-    if max_mag < 1e-6 {
-        let heatmap = keep_heatmap.then(|| vec![0.0; w as usize * h as usize]);
-        return (Vec::new(), heatmap);
     }
-    let abs_threshold = config.grad_threshold * max_mag;
 
-    // radsym's `RsdConfig` is `#[non_exhaustive]`, so it cannot be built with
-    // a struct literal from outside the crate. Start from the defaults and
-    // override the fields the proposal stage drives.
-    let mut rsd_config = radsym::RsdConfig::default();
-    rsd_config.radii = radii;
-    rsd_config.gradient_threshold = abs_threshold;
-    rsd_config.polarity = radsym::Polarity::Both;
-    rsd_config.smoothing_factor = 0.5;
+    /// Image dimensions `(width, height)`.
+    pub(crate) fn dimensions(&self) -> (u32, u32) {
+        (self.width, self.height)
+    }
 
-    let response = match radsym::rsd_response_fused(&gradient, &rsd_config) {
-        Ok(r) => r,
-        Err(_) => {
-            let heatmap = keep_heatmap.then(|| vec![0.0; w as usize * h as usize]);
-            return (Vec::new(), heatmap);
+    /// Proposals for `config` (see [`find_ellipse_centers`]).
+    pub(crate) fn proposals(&self, config: &ProposalConfig) -> Vec<Proposal> {
+        self.compute(config, false).0
+    }
+
+    /// Proposals and vote heatmap for `config` (see
+    /// [`find_ellipse_centers_with_heatmap`]).
+    pub(crate) fn proposals_with_heatmap(&self, config: &ProposalConfig) -> ProposalResult {
+        let n = self.width as usize * self.height as usize;
+        let (proposals, heatmap) = self.compute(config, true);
+        ProposalResult {
+            image_size: [self.width, self.height],
+            heatmap: heatmap.unwrap_or_else(|| vec![0.0; n]),
+            proposals,
         }
-    };
+    }
 
-    // Translate min_vote_frac to absolute NMS threshold
-    let response_max = response
-        .response()
-        .data()
-        .iter()
-        .copied()
-        .fold(0.0f32, f32::max);
-    let nms_threshold = config.min_vote_frac * response_max;
+    /// Core implementation: run radsym RSD and convert results.
+    fn compute(
+        &self,
+        config: &ProposalConfig,
+        keep_heatmap: bool,
+    ) -> (Vec<Proposal>, Option<Vec<f32>>) {
+        let empty = || {
+            let heatmap =
+                keep_heatmap.then(|| vec![0.0; self.width as usize * self.height as usize]);
+            (Vec::new(), heatmap)
+        };
+        let Some((gradient, max_mag)) = &self.field else {
+            return empty();
+        };
+        if config.r_max < config.r_min {
+            return empty();
+        }
+        let radii = build_radii(config.r_min, config.r_max, config.radius_step);
+        if radii.is_empty() {
+            return empty();
+        }
 
-    // NMS radius: cap at 10 for efficiency
-    let nms_radius = (config.min_distance as usize).clamp(1, 10);
+        // Note: radsym 0.4.1 offers `thin_gradient` (Canny-style gradient-direction
+        // NMS before voting). Measured on this fused-RSD path it is a net ~14 %
+        // proposal-stage *regression* with no accuracy gain — the fused single-blur
+        // voting is no longer pixel-count-dominated, so the extra full-image thinning
+        // pass costs more than the voting pixels it removes. Deliberately not used;
+        // see docs/proposal-performance-analysis.md for the A/B evidence.
 
-    // Initial budget: generous to allow distance suppression to work properly
-    let initial_budget = config.max_candidates.unwrap_or(4096).max(512);
+        // Translate relative gradient threshold to absolute
+        let abs_threshold = config.grad_threshold * max_mag;
 
-    // radsym's `NmsConfig` is `#[non_exhaustive]`; override post-default.
-    let mut nms_config = radsym::NmsConfig::default();
-    nms_config.radius = nms_radius;
-    nms_config.threshold = nms_threshold;
-    nms_config.max_detections = initial_budget;
+        // radsym's `RsdConfig` is `#[non_exhaustive]`, so it cannot be built with
+        // a struct literal from outside the crate. Start from the defaults and
+        // override the fields the proposal stage drives.
+        let mut rsd_config = radsym::RsdConfig::default();
+        rsd_config.radii = radii;
+        rsd_config.gradient_threshold = abs_threshold;
+        rsd_config.polarity = radsym::Polarity::Both;
+        rsd_config.smoothing_factor = 0.5;
 
-    let radsym_proposals =
-        radsym::extract_proposals(&response, &nms_config, radsym::Polarity::Both);
+        let response = match radsym::rsd_response_fused(gradient, &rsd_config) {
+            Ok(r) => r,
+            Err(_) => return empty(),
+        };
 
-    // Apply greedy distance suppression
-    let max_detections = config.max_candidates.unwrap_or(initial_budget);
-    let suppressed = radsym::suppress_proposals_by_distance(
-        &radsym_proposals,
-        config.min_distance,
-        max_detections,
-    );
+        // Translate min_vote_frac to absolute NMS threshold
+        let response_max = response
+            .response()
+            .data()
+            .iter()
+            .copied()
+            .fold(0.0f32, f32::max);
+        let nms_threshold = config.min_vote_frac * response_max;
 
-    // Convert radsym::Proposal → ringgrid::Proposal
-    let proposals: Vec<Proposal> = suppressed
-        .iter()
-        .map(|p| Proposal {
-            x: p.seed.position.x,
-            y: p.seed.position.y,
-            score: p.seed.score,
-        })
-        .collect();
+        // NMS radius: cap at 10 for efficiency
+        let nms_radius = (config.min_distance as usize).clamp(1, 10);
 
-    // Extract heatmap if requested
-    let heatmap = if keep_heatmap {
-        Some(response.into_response().into_data())
-    } else {
-        drop(response);
-        None
-    };
+        // Initial budget: generous to allow distance suppression to work properly
+        let initial_budget = config.max_candidates.unwrap_or(4096).max(512);
 
-    (proposals, heatmap)
+        // radsym's `NmsConfig` is `#[non_exhaustive]`; override post-default.
+        let mut nms_config = radsym::NmsConfig::default();
+        nms_config.radius = nms_radius;
+        nms_config.threshold = nms_threshold;
+        nms_config.max_detections = initial_budget;
+
+        let radsym_proposals =
+            radsym::extract_proposals(&response, &nms_config, radsym::Polarity::Both);
+
+        // Apply greedy distance suppression
+        let max_detections = config.max_candidates.unwrap_or(initial_budget);
+        let suppressed = radsym::suppress_proposals_by_distance(
+            &radsym_proposals,
+            config.min_distance,
+            max_detections,
+        );
+
+        // Convert radsym::Proposal → ringgrid::Proposal
+        let proposals: Vec<Proposal> = suppressed
+            .iter()
+            .map(|p| Proposal {
+                x: p.seed.position.x,
+                y: p.seed.position.y,
+                score: p.seed.score,
+            })
+            .collect();
+
+        // Extract heatmap if requested
+        let heatmap = if keep_heatmap {
+            Some(response.into_response().into_data())
+        } else {
+            drop(response);
+            None
+        };
+
+        (proposals, heatmap)
+    }
 }
 
 #[cfg(test)]

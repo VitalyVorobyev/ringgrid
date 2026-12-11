@@ -24,6 +24,7 @@ mod geometric_verify;
 mod lattice_basis;
 mod photometric;
 mod prelude;
+mod proposals;
 mod result;
 mod run;
 mod scale_probe;
@@ -43,10 +44,10 @@ pub(crate) use geometric_verify::{GridMap, build_grid_map, marker_cell_coord};
 pub(crate) use prelude::*;
 pub(crate) use result::{PipelineResult, seed_proposals};
 
+pub(crate) use proposals::{proposal_result_for_config, proposal_seeds_for_config};
 pub(crate) use run::{
     detect_adaptive, detect_adaptive_with_hint, detect_multiscale, detect_single_pass,
-    detect_with_mapper, detect_with_self_undistort, proposal_result_for_config,
-    proposal_seeds_for_config, select_adaptive_tiers,
+    detect_with_mapper, detect_with_self_undistort, select_adaptive_tiers,
 };
 #[cfg(feature = "study")]
 pub(crate) use run::{detect_adaptive_collecting_residuals, detect_collecting_residuals};

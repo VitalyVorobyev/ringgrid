@@ -80,6 +80,7 @@ mod conic;
 mod detector;
 mod homography;
 mod marker;
+mod parallel;
 mod pipeline;
 mod pixelmap;
 mod proposal;

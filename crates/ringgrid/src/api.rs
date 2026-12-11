@@ -673,7 +673,9 @@ mod tests {
 
     /// Multi-scale and adaptive detection surface timings too: stages summed
     /// over tiers/candidates, wall-clock total, and a photometric stage that
-    /// is exactly zero unless the method asks for it.
+    /// is exactly zero unless the method asks for it. The summed stages are
+    /// not compared with the wall-clock total: with the `parallel` feature
+    /// tiers and candidates overlap, so their sum may exceed it.
     #[test]
     fn multiscale_and_adaptive_populate_timings() {
         let mut detector = Detector::new(TargetLayout::default_hex());
@@ -718,7 +720,7 @@ mod tests {
                     "{t:?}"
                 );
                 assert!(t.total_ms.is_finite() && t.total_ms > 0.0, "{t:?}");
-                assert!(t.total_ms + 1e-6 >= stages.iter().sum::<f64>(), "{t:?}");
+                assert!(t.total_ms + 1e-6 >= t.photometric_ms, "{t:?}");
                 if !photometric {
                     assert_eq!(t.photometric_ms, 0.0, "{t:?}");
                 }

@@ -58,6 +58,11 @@
 //! is blessed for a platform you are not on by copying that set over
 //! `tests/fixtures/golden/<platform>/` after reviewing the diff.
 //!
+//! **Feature `parallel`.** It must not change any result (the photometric
+//! fits run in parallel but are collected in order), so the snapshots are the
+//! same for both builds and CI runs this test with the feature on
+//! (`--all-features`) and off (`-p ringgrid` alone).
+//!
 //! Coverage restrictions, chosen to bound runtime: the photometric refinement
 //! is slow, so the four-tier multiscale entry point is run with it only on the
 //! synthetic coded scene, and the plain scene is not run through the mapper or

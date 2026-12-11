@@ -21,8 +21,9 @@ default = ["std"]
 std = []
 # Build the `ringgrid` command-line tool (target generation + detection).
 # Off by default so library users get a clean dependency graph; enable with
-# `cargo install ringgrid --features cli`.
-cli = ["std", "dep:clap", "dep:toml", "dep:tracing-subscriber"]
+# `cargo install ringgrid --features cli`. An application, so it runs the
+# photometric fits in parallel.
+cli = ["std", "parallel", "dep:clap", "dep:toml", "dep:tracing-subscriber"]
 # Derive `schemars::JsonSchema` for the detector config, target spec and
 # render-options types, and expose `target_spec_schema()`. Off by default; the
 # JSON Schemas shipped in `schemas/` (and in the npm package) are generated
@@ -32,6 +33,12 @@ schemars = ["dep:schemars"]
 # residuals, covariance diagnostics). Not part of the stable API; off by
 # default and not exposed by the bindings.
 study = []
+# Run the photometric refinement's independent per-marker fits on rayon's
+# global thread pool (sized by `RAYON_NUM_THREADS`, default: one thread per
+# core). Results are bit-identical to the sequential build. Off by default so a
+# library never starts a thread pool unasked and wasm32 stays thread-free; the
+# CLI and the Python and C bindings turn it on.
+parallel = ["dep:rayon"]
 
 [dependencies]
 nalgebra = { workspace = true }
@@ -50,6 +57,7 @@ clap = { workspace = true, optional = true }
 toml = { workspace = true, optional = true }
 tracing-subscriber = { workspace = true, optional = true }
 schemars = { workspace = true, optional = true }
+rayon = { workspace = true, optional = true }
 
 [[bin]]
 name = "ringgrid"

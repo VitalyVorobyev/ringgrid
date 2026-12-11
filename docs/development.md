@@ -134,6 +134,8 @@ artifact of the failing CI job (see the test's module docs).
 
 The `ringgrid` crate's non-default `study` feature exposes research-only API for the photometric fit (per-pixel residuals, covariance diagnostics; used by the photometric study tests and `ringgrid-cli` examples); `--all-features` covers it.
 
+The non-default `parallel` feature runs the photometric fits on rayon's thread pool. `--all-features` and every workspace build turn it on (`ringgrid-cli` enables it), so the sequential path is only built by `-p ringgrid` alone: `cargo test --release -p ringgrid --test golden_entry_points` checks it against the same snapshots, as CI does.
+
 ## More References
 
 - [User Guide](https://vitalyvorobyev.github.io/ringgrid/book/) for end-user workflows, theory, and detailed configuration notes

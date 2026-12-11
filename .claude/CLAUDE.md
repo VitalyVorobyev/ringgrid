@@ -333,7 +333,8 @@ list them at all.
 
 - `std` (default) — file I/O only: `from_json_file`, `write_json_file`, `write_target_svg`/`_png`/`_dxf`. Disable for WASM targets.
 - WASM crate uses `default-features = false` to exclude `std`. Rendering is unaffected: `render_target_svg`/`_png`/`_dxf` and `render_target_artifacts` (PNG bytes included) work with the feature off, because `png` is a plain dependency — `image`'s png codec links it anyway, so it costs nothing.
-- `cli` — the published `ringgrid` binary (`gen` + `detect`). Off by default.
+- `cli` — the published `ringgrid` binary (`gen` + `detect`). Off by default; implies `parallel`.
+- `parallel` — runs the photometric stage's independent per-marker fits on rayon's global pool (`RAYON_NUM_THREADS` sizes it; no config knob). Off by default (a library does not start a thread pool unasked; wasm stays thread-free); `ringgrid-cli`, `ringgrid-py` and `ringgrid-c` enable it. Results are bit-identical to the sequential build: the fits go through one ordered map (`map_ordered` in `detector/photometric_refine.rs`) and everything folded over them is folded afterwards in marker order. CI checks it by running the golden snapshots (blessed sequentially) with the feature on (`--all-features`) and off (`-p ringgrid`). The `PixelMapper` trait is not `Sync`, so mapper-dependent task preparation stays sequential; only the fits run in parallel.
 - `study` — research-only photometric study API (`photometric_residuals`, `Detector::detect_*_with_photometric_residuals`). Off by default, not exposed by the bindings or schemas; `ringgrid-cli` enables it for its examples through a dev-dependency only, so `ringgrid-dev` is built without it.
 
 ## Decision-Making Rules

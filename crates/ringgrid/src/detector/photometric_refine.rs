@@ -414,6 +414,24 @@ fn build_tasks(
     tasks
 }
 
+/// `f` over `items`, results in input order: on rayon's global thread pool
+/// with the `parallel` feature, sequentially without.
+///
+/// Every call must be independent of the others (here: one marker's fit,
+/// reading only shared inputs), so both builds return bit-identical results;
+/// anything folded over the results is folded afterwards, in input order.
+fn map_ordered<T: Sync, R: Send>(items: &[T], f: impl Fn(&T) -> R + Sync + Send) -> Vec<R> {
+    #[cfg(feature = "parallel")]
+    {
+        use rayon::iter::{IntoParallelRefIterator, ParallelIterator};
+        items.par_iter().map(f).collect()
+    }
+    #[cfg(not(feature = "parallel"))]
+    {
+        items.iter().map(f).collect()
+    }
+}
+
 /// How a marker is fitted.
 #[derive(Clone, Copy)]
 struct FitMode {
@@ -487,18 +505,17 @@ impl Stage<'_> {
             fit_radii: true,
             cubic_background: false,
         };
-        let samples: Vec<RadiiSample> = self
-            .tasks
-            .iter()
-            .step_by(stride)
-            .filter_map(|t| {
-                let fit = self.fit(t, markers[t.index].center, nominal, mode).ok()?;
-                fit.converged.then(|| RadiiSample {
-                    radii: fit.radii,
-                    blur_measured: blur_is_measured(fit.blur.sigma_px, nominal[3] * t.px_per_mm),
-                })
+        let subset: Vec<&Task> = self.tasks.iter().step_by(stride).collect();
+        let samples: Vec<RadiiSample> = map_ordered(&subset, |&t| {
+            let fit = self.fit(t, markers[t.index].center, nominal, mode).ok()?;
+            fit.converged.then(|| RadiiSample {
+                radii: fit.radii,
+                blur_measured: blur_is_measured(fit.blur.sigma_px, nominal[3] * t.px_per_mm),
             })
-            .collect();
+        })
+        .into_iter()
+        .flatten()
+        .collect();
         let n_free = if self.coded { 3 } else { 1 };
         let estimated = radii_consensus(&samples, nominal, n_free);
         tracing::debug!(
@@ -523,11 +540,9 @@ impl Stage<'_> {
             fit_radii: false,
             cubic_background,
         };
-        let mut fits: Vec<_> = self
-            .tasks
-            .iter()
-            .map(|t| self.fit(t, markers[t.index].center, radii, mode(false)))
-            .collect();
+        let mut fits = map_ordered(&self.tasks, |t| {
+            self.fit(t, markers[t.index].center, radii, mode(false))
+        });
         let mut residuals: Vec<f64> = fits
             .iter()
             .filter_map(|f| f.as_ref().ok())
@@ -539,18 +554,25 @@ impl Stage<'_> {
             .get(residuals.len() / 2)
             .copied()
             .unwrap_or(f64::INFINITY);
-        for (t, fit) in self.tasks.iter().zip(fits.iter_mut()) {
-            let Ok(first) = fit.as_ref() else {
-                continue;
-            };
-            if first.residual_sigma <= CUBIC_RETRY_RATIO * typical {
-                continue;
-            }
-            if let Ok(cubic) = self.fit(t, markers[t.index].center, radii, mode(true))
+        // Markers to retry: decided on the collected first fits, in order. A
+        // NaN residual is retried too.
+        let retry: Vec<usize> = (0..fits.len())
+            .filter(|&k| match &fits[k] {
+                Ok(first) if first.residual_sigma <= CUBIC_RETRY_RATIO * typical => false,
+                Ok(_) => true,
+                Err(_) => false,
+            })
+            .collect();
+        let cubic_fits = map_ordered(&retry, |&k| {
+            let t = &self.tasks[k];
+            self.fit(t, markers[t.index].center, radii, mode(true))
+        });
+        for (k, cubic) in retry.into_iter().zip(cubic_fits) {
+            if let (Ok(first), Ok(cubic)) = (&fits[k], cubic)
                 && cubic.converged
                 && cubic.residual_sigma < CUBIC_ADOPT_RATIO * first.residual_sigma
             {
-                *fit = Ok(cubic);
+                fits[k] = Ok(cubic);
             }
         }
         (fits, typical)

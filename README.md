@@ -147,7 +147,10 @@ truth.
 
 **Cost.** About 6–15 ms per marker fit in release (two passes when print radii
 are estimated), which is why it is opt-in and `ProjectiveCenter` stays the
-default.
+default. The fits are independent: the `ringgrid` crate's `parallel` feature
+(on in the CLI and the Python and C bindings) runs them on rayon's thread pool
+(`RAYON_NUM_THREADS` sets its size), with results identical to the sequential
+build.
 
 **When to use it.** When the centers feed a calibration and their accuracy
 matters more than detection time, and whenever the optics blur the markers:

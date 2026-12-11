@@ -30,6 +30,12 @@ proposal -> local fit/decode -> dedup -> projective center -> `id_correction` ->
 ringgrid = "0.19"
 ```
 
+Optional features: `parallel` runs the photometric centre refinement's
+per-marker fits on rayon's thread pool (results identical to the sequential
+build; `RAYON_NUM_THREADS` sets the pool size), `cli` builds the `ringgrid`
+command-line tool, `schemars` derives JSON Schemas for the config and target
+types.
+
 ## Rust Target Generation
 
 The library can generate canonical target JSON plus printable SVG/PNG directly:

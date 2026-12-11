@@ -1252,9 +1252,16 @@ fn huber_weight(r: f64, k_huber: f64) -> f64 {
     if ar <= k_huber { 1.0 } else { k_huber / ar }
 }
 
-/// Robust normal equations over the patch at one parameter point.
+/// The model's residuals and Jacobian over the patch at one parameter point,
+/// and the robust normal equations at one residual scale.
+///
+/// The rows are kept, so a new scale re-weights them ([`Self::weigh`])
+/// without evaluating the model again, and the covariance reads them; the
+/// buffers are reused from one evaluation to the next.
 struct Accumulated {
     residuals: Vec<f64>,
+    /// Jacobian rows, `n` per pixel in patch order.
+    rows: Vec<f64>,
     /// `J^T W J` (no noise scaling).
     jtwj: DMatrix<f64>,
     /// `J^T W r`.
@@ -1266,42 +1273,65 @@ struct Accumulated {
     wsum: f64,
 }
 
-/// Evaluate the model over the patch and accumulate the Huber-weighted normal
-/// equations in one pass (no per-pixel Jacobian storage).
-fn accumulate(
-    model: &Model,
-    pixels: &[PatchPixel],
-    prm: &Params,
-    layout: &Layout,
-    scale: f64,
-) -> Option<Accumulated> {
-    let n = layout.n();
-    let k_huber = HUBER_K * scale;
-    let mut residuals = Vec::with_capacity(pixels.len());
-    let mut normal = NormalEquations::new(n);
-    let mut robust_cost = 0.0;
-    let mut wrss = 0.0;
-    let mut wsum = 0.0;
-    let mut row = [0.0f64; N_MAX];
-    let pat = model.at(prm);
-    for px in pixels {
-        let r = pixel_row(&pat, px, layout, &mut row)?;
-        residuals.push(r);
-        let w = huber_weight(r, k_huber);
-        robust_cost += huber_cost(r, k_huber);
-        wrss += w * r * r;
-        wsum += w;
-        normal.add(&row, w, r);
+impl Accumulated {
+    fn new() -> Self {
+        Self {
+            residuals: Vec::new(),
+            rows: Vec::new(),
+            jtwj: DMatrix::zeros(0, 0),
+            jtwr: DVector::zeros(0),
+            robust_cost: 0.0,
+            wrss: 0.0,
+            wsum: 0.0,
+        }
     }
-    let (jtwj, jtwr) = normal.finish();
-    Some(Accumulated {
-        residuals,
-        jtwj,
-        jtwr,
-        robust_cost,
-        wrss,
-        wsum,
-    })
+
+    /// Evaluate the model over the patch at `prm` (residuals and Jacobian
+    /// rows; the normal equations are left to [`Self::weigh`]); `None` where
+    /// the map is degenerate.
+    fn evaluate(
+        &mut self,
+        model: &Model,
+        pixels: &[PatchPixel],
+        prm: &Params,
+        layout: &Layout,
+    ) -> Option<()> {
+        let n = layout.n();
+        self.residuals.clear();
+        self.rows.clear();
+        let mut row = [0.0f64; N_MAX];
+        let pat = model.at(prm);
+        for px in pixels {
+            self.residuals.push(pixel_row(&pat, px, layout, &mut row)?);
+            self.rows.extend_from_slice(&row[..n]);
+        }
+        Some(())
+    }
+
+    /// The Huber-weighted normal equations of the stored rows at `scale`.
+    fn weigh(&mut self, n: usize, scale: f64) {
+        let k_huber = HUBER_K * scale;
+        let mut normal = NormalEquations::new(n);
+        let (mut robust_cost, mut wrss, mut wsum) = (0.0, 0.0, 0.0);
+        let mut row = [0.0f64; N_MAX];
+        for (&r, jac) in self.residuals.iter().zip(self.rows.chunks_exact(n)) {
+            let w = huber_weight(r, k_huber);
+            robust_cost += huber_cost(r, k_huber);
+            wrss += w * r * r;
+            wsum += w;
+            row[..n].copy_from_slice(jac);
+            normal.add(&row, w, r);
+        }
+        (self.jtwj, self.jtwr) = normal.finish();
+        self.robust_cost = robust_cost;
+        self.wrss = wrss;
+        self.wsum = wsum;
+    }
+
+    /// Residual and Jacobian row of patch pixel `k`.
+    fn pixel(&self, k: usize, n: usize) -> (f64, &[f64]) {
+        (self.residuals[k], &self.rows[k * n..(k + 1) * n])
+    }
 }
 
 /// Lane width of the tiles of [`NormalEquations`].
@@ -1391,7 +1421,7 @@ impl NormalEquations {
     }
 }
 
-/// The robust cost `sum huber(r)` of [`accumulate`] (to the bit), from the
+/// The robust cost `sum huber(r)` of [`Accumulated::evaluate`] (to the bit), from the
 /// model value alone: what a Levenberg–Marquardt trial step needs to be
 /// accepted or rejected. Not used by the solver: a value-only pass costs
 /// 0.31–0.58 of a full one (`value_pass_cost_ratio`), more than the share of
@@ -1499,9 +1529,23 @@ struct Solution {
 }
 
 impl Fitting {
-    fn accumulate(&self, prm: &Params, scale: f64) -> Result<Accumulated, PhotometricFailure> {
-        accumulate(&self.model, &self.pixels, prm, &self.layout, scale)
+    /// Evaluate the model at `prm` into `acc`.
+    fn evaluate(&self, acc: &mut Accumulated, prm: &Params) -> Result<(), PhotometricFailure> {
+        acc.evaluate(&self.model, &self.pixels, prm, &self.layout)
             .ok_or(PhotometricFailure::DegenerateMap)
+    }
+
+    /// Evaluate the model at `prm` into `acc` and its normal equations at
+    /// `scale`.
+    fn accumulate(
+        &self,
+        acc: &mut Accumulated,
+        prm: &Params,
+        scale: f64,
+    ) -> Result<(), PhotometricFailure> {
+        self.evaluate(acc, prm)?;
+        acc.weigh(self.layout.n(), scale);
+        Ok(())
     }
 
     fn prior_cost(&self, v: &DVector<f64>) -> f64 {
@@ -1539,9 +1583,12 @@ impl Fitting {
         max_iterations: usize,
     ) -> Result<Solution, PhotometricFailure> {
         let n = self.layout.n();
-        let initial = self.accumulate(&prm, 1.0)?;
-        let mut scale = (MAD_TO_SIGMA * median_abs(&initial.residuals)).max(0.5);
-        let mut acc = self.accumulate(&prm, scale)?;
+        let mut acc = Accumulated::new();
+        self.evaluate(&mut acc, &prm)?;
+        let mut scale = (MAD_TO_SIGMA * median_abs(&acc.residuals)).max(0.5);
+        acc.weigh(n, scale);
+        // The trial point's evaluation; swapped with `acc` on acceptance.
+        let mut trial = Accumulated::new();
         let mut x = self.layout.pack(&prm);
         let mut cost = acc.robust_cost / (scale * scale) + self.prior_cost(&x);
         let mut lambda = 1e-3;
@@ -1570,18 +1617,18 @@ impl Fitting {
                 let delta = chol.solve(&grad);
                 let x_new = &x + &delta;
                 let prm_new = self.layout.unpack(&x_new, &prm);
-                let Ok(acc_new) = self.accumulate(&prm_new, scale) else {
+                if self.accumulate(&mut trial, &prm_new, scale).is_err() {
                     lambda *= 10.0;
                     continue;
-                };
-                let cost_new = acc_new.robust_cost * inv_s2 + self.prior_cost(&x_new);
+                }
+                let cost_new = trial.robust_cost * inv_s2 + self.prior_cost(&x_new);
                 if cost_new.is_finite() && cost_new <= cost {
                     converged = delta[0].abs().max(delta[1].abs()) < 1e-4
                         && delta[self.layout.sigma_index()].abs() < 1e-4
                         && (cost - cost_new) <= 1e-9 * cost.max(1.0);
                     x = x_new;
                     prm = prm_new;
-                    acc = acc_new;
+                    std::mem::swap(&mut acc, &mut trial);
                     cost = cost_new;
                     lambda = (lambda * 0.3).max(1e-7);
                     accepted = true;
@@ -1596,7 +1643,7 @@ impl Fitting {
             let new_scale = (MAD_TO_SIGMA * median_abs(&acc.residuals)).max(0.5);
             if iterations <= SCALE_UPDATE_ITERATIONS && (new_scale - scale).abs() > 0.02 * scale {
                 scale = new_scale;
-                acc = self.accumulate(&prm, scale)?;
+                acc.weigh(n, scale);
                 cost = acc.robust_cost / (scale * scale) + self.prior_cost(&x);
                 converged = false;
             }
@@ -1796,7 +1843,8 @@ mod tests {
                     pat.eval(px.x).map(|e| e.p.to_bits())
                 );
             }
-            let acc = f.accumulate(&prm, 1.7).unwrap();
+            let mut acc = Accumulated::new();
+            f.accumulate(&mut acc, &prm, 1.7).unwrap();
             let cost = robust_cost(&f.model, &f.pixels, &prm, 1.7).unwrap();
             assert_eq!(cost.to_bits(), acc.robust_cost.to_bits());
         }
@@ -2390,9 +2438,11 @@ mod timing {
             let (f, seed, _) = Fitting::new(&pb).unwrap();
             let prm = f.initial_params(&seed).unwrap();
             let (mut full, mut value) = (f64::MAX, f64::MAX);
+            let mut acc = Accumulated::new();
             for _ in 0..60 {
                 let t = std::time::Instant::now();
-                black_box(f.accumulate(&prm, 1.0).unwrap());
+                f.accumulate(&mut acc, &prm, 1.0).unwrap();
+                black_box(&acc);
                 full = full.min(t.elapsed().as_secs_f64());
                 let t = std::time::Instant::now();
                 black_box(robust_cost(&f.model, &f.pixels, &prm, 1.0).unwrap());

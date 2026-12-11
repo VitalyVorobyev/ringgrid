@@ -1,9 +1,6 @@
 //! Fit uncertainty from the final weighted residuals and Jacobian.
 
-use super::{
-    Accumulated, Fitting, HUBER_K, Layout, N_MAX, PhotometricFailure, Solution, huber_weight,
-    pixel_row,
-};
+use super::{Accumulated, Fitting, HUBER_K, Layout, PhotometricFailure, Solution, huber_weight};
 use nalgebra::DMatrix;
 
 /// Lags (px) of the reported residual autocorrelation diagnostic.
@@ -157,11 +154,10 @@ impl ResidualGrid {
             q_odd: vec![0.0; width * height * n],
             inside_odd: vec![false; width * height],
         };
+        // The solution's own residuals and Jacobian rows (at `sol.prm`).
         let k_huber = HUBER_K * sol.scale;
-        let mut row = [0.0f64; N_MAX];
-        let pat = fitting.model.at(&sol.prm);
-        for px in &fitting.pixels {
-            let r = pixel_row(&pat, px, &fitting.layout, &mut row)?;
+        for (k, px) in fitting.pixels.iter().enumerate() {
+            let (r, row) = sol.acc.pixel(k, n);
             let sw = huber_weight(r, k_huber).sqrt();
             let idx = (px.x[1] as i64 - y0) as usize * width + (px.x[0] as i64 - x0) as usize;
             let z = &mut grid.z[idx * n_reported..(idx + 1) * n_reported];

@@ -70,7 +70,7 @@ crates/ringgrid/src/
 ├── target/             # Compositional target model (lattice × ring × coding × fiducials)
 │   ├── layout.rs       # TargetLayout + presets (default_hex, coded_hex, rect_24x24)
 │   ├── lattice.rs      # LatticeGeometry (Hex | Rect) + cell generation
-│   ├── ring.rs         # RingGeometry, MarkerCoding (Coded16 | Plain), CodebookProfile
+│   ├── ring.rs         # RingGeometry, MarkerCoding (Coded16 | Plain), CodedRingSpec (code_period), filled_footprint
 │   ├── page.rs         # PageSpec/PageSize/PageOrientation (printed sheet)
 │   ├── fiducials.rs    # OriginFiducials (validation: rotation-asymmetry, clearance)
 │   ├── schema.rs       # JSON v6 (the only supported schema)
@@ -191,6 +191,7 @@ Key public types (root tier):
 - `TargetLayout` + `LatticeGeometry`/`RingGeometry`/`MarkerCoding`/`OriginFiducials` — target geometry (JSON is `ringgrid.target.v6` only: v4/v5 files are rejected with an "unsupported schema" error, convert them by loading with 0.15 and re-saving; the `BoardLayout`/`BoardMarker` types were removed in 0.9). `TARGET_SCHEMA_VERSION` is the one definition of the emitted schema string.
 - `TargetRenderOptions`, `TargetArtifacts`, `PageSpec`/`PageSize`/`PageOrientation`, `TargetGenerationError` — target rendering. `render_target_artifacts` returns all four formats in memory and works without the `std` feature, so every binding shares one contract.
 - `CodebookProfile` — `Base` (893) or `Extended` (2180). Lives on `CodedRingSpec`, i.e. on the **target**: rendering draws from it and decoding matches only the target's own codewords from it (`TargetCodes`), so a printed target can never be decoded against a different table.
+- `CodedRingSpec::code_period` (`k`, `NonZeroU32`, default 1) — sparse coded targets (ADR-030): a cell is coded iff both lattice coords differ from the first generated cell's by multiples of `k` (`CodedRingSpec::codes_cell`, the one rule; preserved by every lattice symmetry about a coded cell). Other cells have `id: None` and are plain rings filling the coded footprint `[r − h, R + h]` (`ring::filled_footprint` / `MarkerCoding::plain_cell_ink_radii_mm_f64` — the one definition; never recompute it). IDs and `id_assignment` index coded cells in generation order; capacity checks use `TargetLayout::n_coded_cells()`. A coded target therefore does **not** imply every cell has an ID. Detection of the plain cells is not implemented yet (B3).
 - `CameraModel`, `CameraIntrinsics`, `PixelMapper` — camera/distortion
 - `Ellipse` — conic geometry
 - `Proposal`, `ProposalConfig`, `ProposalResult` — proposal types

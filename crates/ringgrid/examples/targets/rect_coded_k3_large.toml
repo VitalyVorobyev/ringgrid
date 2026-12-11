@@ -1,0 +1,31 @@
+# Large sparse coded rect target: 10 000 markers, 1 156 of them coded.
+#
+# 100 x 100 cells at 7 mm pitch (a ~700 mm board). A fully coded board this size
+# is impossible: even the extended codebook has only 2 180 codewords. With
+# `code_period = 3` only every third row and column is coded (34 x 34 = 1 156
+# cells); the rest are plain rings with the coded marker's footprint.
+name = "rect_coded_k3_large"
+fiducials = "none"
+
+[coding]
+kind = "coded"
+codebook_profile = "extended"   # 1 156 coded cells exceed the 893-word base table
+code_period = 3
+
+[lattice]
+kind = "rect"
+rows = 100
+cols = 100
+pitch_mm = 7.0
+
+[marker]
+outer_radius_mm = 2.4
+inner_radius_mm = 1.6
+ring_width_mm = 0.576
+
+[render]
+dpi = 150               # ~4 200 px square; raise for a print run
+formats = ["json", "svg", "png", "dxf"]
+
+[render.page]
+margin_mm = 5.0

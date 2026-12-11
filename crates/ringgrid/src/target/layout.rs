@@ -7,7 +7,7 @@ use projective_grid::{Coord, LatticeKind};
 use super::error::TargetValidationError;
 use super::fiducials::{OriginFiducials, origin_dot_positions_mm};
 use super::lattice::{HexGeometry, LatticeGeometry, RectGeometry};
-use super::ring::{CodedRingSpec, MarkerCoding, RingGeometry};
+use super::ring::{CodedRingSpec, MarkerCoding, RingGeometry, default_code_period};
 use crate::marker::CodebookProfile;
 
 const DEFAULT_HEX_NAME: &str = "ringgrid_200mm_hex";
@@ -19,14 +19,17 @@ const DEFAULT_INNER_RADIUS_MM: f32 = 3.2;
 const DEFAULT_RING_WIDTH_MM: f32 = 1.152;
 
 /// One marker cell of a target: lattice coordinate, board position, and
-/// (for coded targets) the assigned codebook ID.
+/// (for coded cells) the assigned codebook ID.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct TargetCell {
     /// Lattice coordinate (axial `(q, r)` for hex, `(col, row)` for rect).
     pub coord: Coord,
     /// Cell center in board-frame millimeters.
     pub xy_mm: [f32; 2],
-    /// Codebook ID for coded targets; `None` for plain targets.
+    /// Codebook ID of a cell that carries a code; `None` for a plain ring
+    /// (every cell of a plain target, and the non-coded cells of a coded
+    /// target whose [`code_period`](crate::CodedRingSpec::code_period) is
+    /// above 1).
     pub id: Option<usize>,
 }
 
@@ -79,7 +82,8 @@ pub struct TargetLayout {
     /// fiducials. Cached alongside `cells` because detection projects these
     /// once per anchoring candidate.
     fiducial_dots_mm: Vec<[f32; 2]>,
-    /// Fast lookup: codebook ID -> index into `cells` (empty for plain).
+    /// Fast lookup: codebook ID -> index into `cells`, one entry per coded
+    /// cell (empty for plain).
     id_to_idx: HashMap<usize, usize>,
     /// Fast lookup: lattice coordinate -> index into `cells`.
     coord_to_idx: HashMap<Coord, usize>,
@@ -102,7 +106,9 @@ impl TargetLayout {
         marker.validate()?;
 
         let raw_cells = lattice.generate_cells()?;
-        coding.validate(&marker, raw_cells.len())?;
+        let coded = coded_cell_mask(&coding, &raw_cells);
+        let n_coded_cells = coded.iter().filter(|&&is_coded| is_coded).count();
+        coding.validate(&marker, n_coded_cells)?;
 
         let min_center_spacing = lattice.min_center_spacing_mm();
         if marker.outer_radius_mm * 2.0 >= min_center_spacing {
@@ -142,16 +148,19 @@ impl TargetLayout {
             MarkerCoding::Coded16(spec) => spec.id_assignment.as_deref(),
             MarkerCoding::Plain => None,
         };
+        // `id_assignment` and sequential IDs both index the coded cells in
+        // generation order.
+        let mut coded_ids = (0..n_coded_cells).map(|rank| match assignment {
+            Some(ids) => ids[rank],
+            None => rank,
+        });
         let cells: Vec<TargetCell> = raw_cells
             .into_iter()
-            .enumerate()
-            .map(|(idx, (coord, xy_mm))| TargetCell {
+            .zip(coded)
+            .map(|((coord, xy_mm), is_coded)| TargetCell {
                 coord,
                 xy_mm,
-                id: coding.is_coded().then(|| match assignment {
-                    Some(ids) => ids[idx],
-                    None => idx,
-                }),
+                id: if is_coded { coded_ids.next() } else { None },
             })
             .collect();
 
@@ -244,6 +253,7 @@ impl TargetLayout {
             MarkerCoding::Coded16(CodedRingSpec {
                 ring_width_mm,
                 codebook_profile: CodebookProfile::Base,
+                code_period: default_code_period(),
                 id_assignment: None,
             }),
             None,
@@ -281,6 +291,7 @@ impl TargetLayout {
         let coding = MarkerCoding::Coded16(CodedRingSpec {
             ring_width_mm,
             codebook_profile: CodebookProfile::Base,
+            code_period: default_code_period(),
             id_assignment: None,
         });
         Self::new(
@@ -428,6 +439,7 @@ impl TargetLayout {
             MarkerCoding::Coded16(CodedRingSpec {
                 ring_width_mm: DEFAULT_RING_WIDTH_MM,
                 codebook_profile: CodebookProfile::Base,
+                code_period: default_code_period(),
                 id_assignment: None,
             }),
             None,
@@ -533,12 +545,21 @@ impl TargetLayout {
         self.cells.len()
     }
 
+    /// Number of cells that carry a code: [`n_cells`](Self::n_cells) for a
+    /// fully coded target, fewer with a
+    /// [`code_period`](crate::CodedRingSpec::code_period) above 1, and 0 for a
+    /// plain target. The codebook capacity and an `id_assignment` are checked
+    /// against this count.
+    pub fn n_coded_cells(&self) -> usize {
+        self.id_to_idx.len()
+    }
+
     /// Cell center in board millimeters for a lattice coordinate.
     pub fn cell_xy_mm(&self, coord: Coord) -> Option<[f32; 2]> {
         self.coord_to_idx.get(&coord).map(|&i| self.cells[i].xy_mm)
     }
 
-    /// Codebook ID assigned to a lattice coordinate (coded targets only).
+    /// Codebook ID assigned to a lattice coordinate (coded cells only).
     pub fn id_of(&self, coord: Coord) -> Option<usize> {
         self.coord_to_idx
             .get(&coord)
@@ -560,7 +581,8 @@ impl TargetLayout {
         self.id_to_idx.get(&id).map(|&i| &self.cells[i])
     }
 
-    /// Iterator over all codebook IDs present on the target.
+    /// Iterator over all codebook IDs present on the target, one per coded
+    /// cell, in generation order.
     pub fn marker_ids(&self) -> impl Iterator<Item = usize> + '_ {
         self.cells.iter().filter_map(|cell| cell.id)
     }
@@ -588,6 +610,18 @@ impl TargetLayout {
     pub fn marker_span_mm(&self) -> Option<[f32; 2]> {
         self.marker_bounds_mm()
             .map(|(min_xy, max_xy)| [max_xy[0] - min_xy[0], max_xy[1] - min_xy[1]])
+    }
+}
+
+/// Which generated cells carry a code, in generation order: the
+/// [`CodedRingSpec::codes_cell`] rule anchored at the first generated cell.
+fn coded_cell_mask(coding: &MarkerCoding, cells: &[(Coord, [f32; 2])]) -> Vec<bool> {
+    match (coding, cells.first()) {
+        (MarkerCoding::Coded16(spec), Some(&(first, _))) => cells
+            .iter()
+            .map(|&(coord, _)| spec.codes_cell(first, coord))
+            .collect(),
+        _ => vec![false; cells.len()],
     }
 }
 
@@ -653,6 +687,7 @@ fn generated_name(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::num::NonZeroU32;
 
     fn hex_lattice(rows: usize, long_row_cols: usize, pitch_mm: f32) -> LatticeGeometry {
         LatticeGeometry::Hex(HexGeometry {
@@ -666,8 +701,301 @@ mod tests {
         MarkerCoding::Coded16(CodedRingSpec {
             ring_width_mm,
             codebook_profile: CodebookProfile::Base,
+            code_period: NonZeroU32::MIN,
             id_assignment: None,
         })
+    }
+
+    fn sparse(period: u32, profile: CodebookProfile, ids: Option<Vec<usize>>) -> MarkerCoding {
+        MarkerCoding::Coded16(CodedRingSpec {
+            ring_width_mm: 1.152,
+            codebook_profile: profile,
+            code_period: NonZeroU32::new(period).expect("non-zero period"),
+            id_assignment: ids,
+        })
+    }
+
+    fn rect_lattice(rows: usize, cols: usize) -> LatticeGeometry {
+        LatticeGeometry::Rect(RectGeometry {
+            rows,
+            cols,
+            pitch_mm: 14.0,
+        })
+    }
+
+    fn sparse_target(lattice: LatticeGeometry, coding: MarkerCoding) -> TargetLayout {
+        TargetLayout::new(
+            "sparse",
+            lattice,
+            RingGeometry {
+                outer_radius_mm: 4.8,
+                inner_radius_mm: 3.2,
+            },
+            coding,
+            None,
+        )
+        .expect("valid sparse target")
+    }
+
+    /// On a rect board the coded cells are exactly the rows and columns that
+    /// are multiples of `k` from the top-left (first generated) cell, and IDs
+    /// run sequentially over them in generation order.
+    #[test]
+    fn rect_code_period_codes_every_kth_row_and_column() {
+        let (rows, cols) = (7, 8);
+        for k in 1..=3usize {
+            let target = sparse_target(
+                rect_lattice(rows, cols),
+                sparse(k as u32, CodebookProfile::Base, None),
+            );
+            assert_eq!(target.n_cells(), rows * cols);
+            assert_eq!(
+                target.n_coded_cells(),
+                rows.div_ceil(k) * cols.div_ceil(k),
+                "k={k}"
+            );
+            let mut next_id = 0;
+            for (idx, cell) in target.cells().iter().enumerate() {
+                let (row, col) = (idx / cols, idx % cols);
+                if row % k == 0 && col % k == 0 {
+                    assert_eq!(cell.id, Some(next_id), "k={k} row={row} col={col}");
+                    assert_eq!(target.coord_of_id(next_id), Some(cell.coord));
+                    next_id += 1;
+                } else {
+                    assert_eq!(cell.id, None, "k={k} row={row} col={col}");
+                    assert_eq!(target.id_of(cell.coord), None);
+                }
+            }
+            assert_eq!(next_id, target.n_coded_cells());
+            assert_eq!(target.marker_ids().count(), target.n_coded_cells());
+            assert_eq!(target.max_marker_id(), target.n_coded_cells() - 1);
+        }
+    }
+
+    /// On a hex board the coded cells are those whose axial `(q, r)` differ
+    /// from the first generated cell's by multiples of `k`, IDs in generation
+    /// order; `k = 1` is today's fully coded board.
+    #[test]
+    fn hex_code_period_codes_an_axial_sublattice() {
+        let lattice = hex_lattice(15, 14, 8.0);
+        let full = TargetLayout::default_hex();
+        for (k, expected_coded) in [(1, 203), (2, 56), (3, 23)] {
+            let target = sparse_target(lattice, sparse(k, CodebookProfile::Base, None));
+            assert_eq!(target.n_cells(), 203);
+            assert_eq!(target.n_coded_cells(), expected_coded, "k={k}");
+            let first = target.cells()[0].coord;
+            let k = k as i32;
+            let mut next_id = 0;
+            for cell in target.cells() {
+                let coded = (cell.coord.u - first.u).rem_euclid(k) == 0
+                    && (cell.coord.v - first.v).rem_euclid(k) == 0;
+                assert_eq!(cell.id, coded.then_some(next_id), "{:?}", cell.coord);
+                next_id += usize::from(coded);
+            }
+            if k == 1 {
+                assert_eq!(target.cells(), full.cells(), "k = 1 is the full board");
+            }
+        }
+    }
+
+    /// The anchoring stage maps lattice coordinates through the symmetry
+    /// group of the lattice. About any coded cell, every symmetry must map
+    /// coded cells to coded cells (and plain to plain) wherever both cells
+    /// are on the board — otherwise a correctly decoded marker could imply a
+    /// placement whose coded cells disagree with the printed ones.
+    #[test]
+    fn code_period_sublattice_is_preserved_by_every_lattice_symmetry() {
+        use crate::pipeline::symmetry::symmetry_table;
+
+        let lattices = [hex_lattice(15, 14, 8.0), rect_lattice(13, 11)];
+        for lattice in lattices {
+            for k in [2, 3] {
+                let target = sparse_target(lattice, sparse(k, CodebookProfile::Base, None));
+                let is_coded = |c: Coord| {
+                    let idx = target.coord_to_idx.get(&c)?;
+                    Some(target.cells[*idx].id.is_some())
+                };
+                let mut checked = 0usize;
+                for g in symmetry_table(target.lattice_kind()).iter() {
+                    let shift = g.apply(Coord::new(0, 0));
+                    for pivot in target.cells().iter().filter(|c| c.id.is_some()) {
+                        let p = pivot.coord;
+                        for cell in target.cells() {
+                            let image = g.apply(Coord::new(cell.coord.u - p.u, cell.coord.v - p.v));
+                            let image =
+                                Coord::new(p.u + image.u - shift.u, p.v + image.v - shift.v);
+                            if let Some(image_coded) = is_coded(image) {
+                                assert_eq!(
+                                    image_coded,
+                                    cell.id.is_some(),
+                                    "{lattice:?} k={k} g={g:?} pivot={p:?} cell={:?}",
+                                    cell.coord
+                                );
+                                checked += 1;
+                            }
+                        }
+                    }
+                }
+                assert!(checked > 10_000, "{lattice:?} k={k}: {checked} pairs");
+            }
+        }
+    }
+
+    /// The coded cells of a sparse hex board are a hex lattice themselves:
+    /// an interior coded cell has exactly six coded neighbours, all at `k`
+    /// times the board's centre spacing, and none closer.
+    #[test]
+    fn hex_coded_cells_form_a_scaled_hex_lattice() {
+        let target = sparse_target(
+            hex_lattice(21, 20, 8.0),
+            sparse(3, CodebookProfile::Base, None),
+        );
+        let spacing = 3.0 * target.min_center_spacing_mm();
+        let coded: Vec<[f32; 2]> = target
+            .cells()
+            .iter()
+            .filter(|c| c.id.is_some())
+            .map(|c| c.xy_mm)
+            .collect();
+        let dist = |a: [f32; 2], b: [f32; 2]| (a[0] - b[0]).hypot(a[1] - b[1]);
+        let mut interior = 0;
+        for &a in &coded {
+            let near: Vec<f32> = coded
+                .iter()
+                .map(|&b| dist(a, b))
+                .filter(|&d| d > 0.0 && d < 1.5 * spacing)
+                .collect();
+            assert!(near.iter().all(|&d| (d - spacing).abs() < 1e-3), "{near:?}");
+            if near.len() == 6 {
+                interior += 1;
+            }
+            assert!(near.len() <= 6);
+        }
+        assert!(interior >= 10, "{interior} interior coded cells");
+    }
+
+    /// Capacity is checked against the coded cells, not every cell.
+    #[test]
+    fn codebook_capacity_counts_coded_cells() {
+        // 60×60 = 3600 cells. k = 2 codes 30×30 = 900 > 893 base codewords.
+        let err = TargetLayout::new(
+            "t",
+            rect_lattice(60, 60),
+            RingGeometry {
+                outer_radius_mm: 4.8,
+                inner_radius_mm: 3.2,
+            },
+            sparse(2, CodebookProfile::Base, None),
+            None,
+        )
+        .expect_err("900 coded cells exceed the base codebook");
+        assert!(matches!(
+            err,
+            TargetValidationError::CodebookCapacityExceeded {
+                n_coded_cells: 900,
+                codebook_len: 893,
+            }
+        ));
+        // k = 3 codes 20×20 = 400.
+        let target = sparse_target(rect_lattice(60, 60), sparse(3, CodebookProfile::Base, None));
+        assert_eq!((target.n_cells(), target.n_coded_cells()), (3600, 400));
+
+        // A board no fully coded target can reach: 10 000 markers, 34² coded.
+        let large = sparse_target(
+            rect_lattice(100, 100),
+            sparse(3, CodebookProfile::Extended, None),
+        );
+        assert_eq!((large.n_cells(), large.n_coded_cells()), (10_000, 1156));
+    }
+
+    /// `id_assignment` indexes the coded cells: its length is the coded-cell
+    /// count, entry `i` goes to the i-th coded cell, and duplicate and
+    /// out-of-range IDs are rejected at their position in that order.
+    #[test]
+    fn id_assignment_indexes_coded_cells() {
+        let make = |ids: Vec<usize>| {
+            TargetLayout::new(
+                "t",
+                rect_lattice(5, 5),
+                RingGeometry {
+                    outer_radius_mm: 4.8,
+                    inner_radius_mm: 3.2,
+                },
+                sparse(2, CodebookProfile::Base, Some(ids)),
+                None,
+            )
+        };
+        // 5×5 at k = 2: rows/cols 0, 2, 4 -> 9 coded cells.
+        let ids: Vec<usize> = (0..9).map(|i| 100 + 7 * i).collect();
+        let target = make(ids.clone()).expect("nine IDs for nine coded cells");
+        let assigned: Vec<usize> = target.marker_ids().collect();
+        assert_eq!(assigned, ids);
+        assert_eq!(target.cells()[0].id, Some(100));
+        assert_eq!(target.cells()[1].id, None);
+        assert_eq!(target.cells()[2].id, Some(107));
+
+        assert!(matches!(
+            make((0..25).collect()),
+            Err(TargetValidationError::IdAssignmentLength {
+                expected: 9,
+                got: 25
+            })
+        ));
+        assert!(matches!(
+            make(vec![0, 1, 2, 3, 4, 5, 6, 7, 3]),
+            Err(TargetValidationError::IdAssignmentDuplicate { id: 3, position: 8 })
+        ));
+        assert!(matches!(
+            make(vec![0, 1, 2, 3, 893, 5, 6, 7, 8]),
+            Err(TargetValidationError::IdAssignmentOutOfRange {
+                id: 893,
+                position: 4,
+                codebook_len: 893
+            })
+        ));
+    }
+
+    /// Coded targets take no dots, sparse ones included: a sparse board's
+    /// coded cells anchor it.
+    #[test]
+    fn sparse_coded_targets_reject_fiducials() {
+        let marker = RingGeometry {
+            outer_radius_mm: 4.8,
+            inner_radius_mm: 3.2,
+        };
+        assert!(matches!(
+            TargetLayout::new(
+                "t",
+                rect_lattice(8, 8),
+                marker,
+                sparse(2, CodebookProfile::Base, None),
+                Some(OriginFiducials { dot_radius_mm: 0.8 }),
+            ),
+            Err(TargetValidationError::CodedWithFiducials)
+        ));
+    }
+
+    /// A plain cell of a sparse coded target is the coded marker with the gap
+    /// inked in: the same hole edge and outer edge, so the drawn extent and
+    /// the spacing check are unchanged.
+    #[test]
+    fn plain_cells_of_a_coded_target_fill_the_coded_footprint() {
+        let target = sparse_target(rect_lattice(4, 4), sparse(2, CodebookProfile::Base, None));
+        let ring = target.ring();
+        let coded = target.coding().ink_radii_mm_f64(&ring);
+        let plain = target.coding().plain_cell_ink_radii_mm_f64(&ring);
+        assert_eq!(plain, [coded[0], coded[3], coded[3], coded[3]]);
+        assert!((plain[0] - (3.2 - 0.576)).abs() < 1e-6);
+        assert!((plain[3] - (4.8 + 0.576)).abs() < 1e-6);
+        assert_eq!(target.outer_draw_radius_mm(), 4.8 + 0.576);
+
+        // A plain target's cells are its own annulus.
+        let plain_target = TargetLayout::rect_24x24();
+        let ring = plain_target.ring();
+        assert_eq!(
+            plain_target.coding().plain_cell_ink_radii_mm_f64(&ring),
+            plain_target.coding().ink_radii_mm_f64(&ring)
+        );
     }
 
     /// The scalar constructors cover the whole target matrix. Locks the shape
@@ -862,7 +1190,10 @@ mod tests {
         .expect_err("capacity exceeded");
         assert!(matches!(
             err,
-            TargetValidationError::CodebookCapacityExceeded { n_cells: 1600, .. }
+            TargetValidationError::CodebookCapacityExceeded {
+                n_coded_cells: 1600,
+                ..
+            }
         ));
 
         // The same board as plain is fine: no identity coding needed.

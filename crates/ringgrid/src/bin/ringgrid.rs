@@ -292,7 +292,12 @@ fn print_target_summary(target: &ringgrid::TargetLayout, render: &cli::RenderRec
         target.name(),
         target.pitch_mm()
     );
-    eprintln!("markers: {}", target.n_cells());
+    let (n_cells, n_coded) = (target.n_cells(), target.n_coded_cells());
+    if target.is_coded() && n_coded < n_cells {
+        eprintln!("markers: {n_cells} ({n_coded} coded)");
+    } else {
+        eprintln!("markers: {n_cells}");
+    }
 
     let [width_mm, height_mm] = match target.page_size_mm(&render.to_render_options()) {
         Ok(size) => size,

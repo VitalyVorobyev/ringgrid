@@ -92,16 +92,19 @@ pub enum TargetValidationError {
         /// Column count for the longest row.
         long_row_cols: usize,
     },
-    /// Validation failed: coded target has more cells than the embedded codebook.
+    /// Validation failed: a coded target has more coded cells than its
+    /// codebook profile has codewords. A larger
+    /// [`code_period`](crate::CodedRingSpec::code_period) codes fewer cells.
     CodebookCapacityExceeded {
-        /// Number of cells requiring distinct codes.
-        n_cells: usize,
-        /// Number of codewords in the embedded base codebook.
+        /// Number of coded cells, each requiring a distinct codeword.
+        n_coded_cells: usize,
+        /// Number of codewords in the target's codebook profile.
         codebook_len: usize,
     },
-    /// Validation failed: `id_assignment` length does not match marker count.
+    /// Validation failed: `id_assignment` length does not match the number of
+    /// coded cells.
     IdAssignmentLength {
-        /// Expected length (marker count).
+        /// Expected length (coded-cell count).
         expected: usize,
         /// Actual length.
         got: usize,
@@ -119,7 +122,7 @@ pub enum TargetValidationError {
         id: usize,
         /// Position index where it was found.
         position: usize,
-        /// Number of codewords in the embedded base codebook.
+        /// Number of codewords in the target's codebook profile.
         codebook_len: usize,
     },
     /// Validation failed: fiducial dot radius is non-positive or non-finite.
@@ -249,15 +252,15 @@ impl std::fmt::Display for TargetValidationError {
                 row_index, rows, long_row_cols
             ),
             Self::CodebookCapacityExceeded {
-                n_cells,
+                n_coded_cells,
                 codebook_len,
             } => write!(
                 f,
-                "coded target has {n_cells} cells but the embedded codebook holds only {codebook_len} codewords"
+                "coded target has {n_coded_cells} coded cells but the embedded codebook holds only {codebook_len} codewords (a larger code_period codes fewer cells)"
             ),
             Self::IdAssignmentLength { expected, got } => write!(
                 f,
-                "id_assignment length ({got}) does not match marker count ({expected})"
+                "id_assignment length ({got}) does not match the coded-cell count ({expected})"
             ),
             Self::IdAssignmentDuplicate { id, position } => write!(
                 f,

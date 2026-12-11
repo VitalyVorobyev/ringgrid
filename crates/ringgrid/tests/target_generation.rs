@@ -31,6 +31,7 @@ fn fixture_target() -> TargetLayout {
         MarkerCoding::Coded16(CodedRingSpec {
             ring_width_mm: 1.152,
             codebook_profile: CodebookProfile::Base,
+            code_period: std::num::NonZeroU32::MIN,
             id_assignment: None,
         }),
         None,
@@ -367,6 +368,7 @@ fn coded_hex_with_profile(
         MarkerCoding::Coded16(CodedRingSpec {
             ring_width_mm: 1.152,
             codebook_profile,
+            code_period: std::num::NonZeroU32::MIN,
             id_assignment: None,
         }),
         None,

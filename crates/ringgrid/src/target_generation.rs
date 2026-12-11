@@ -197,14 +197,23 @@ impl From<EncodingError> for TargetGenerationError {
     }
 }
 
+/// Per-target drawing geometry. Coded cells are stroked rings around a code
+/// band; every other cell is the filled annulus `plain_annulus_mm`. Both
+/// share `outer_draw_extent_mm`.
 #[derive(Debug, Clone, Copy)]
 struct RenderGeometry {
+    /// Centerline radius of a coded cell's outer ring.
     outer_radius_mm: f64,
+    /// Centerline radius of a coded cell's inner ring.
     inner_radius_mm: f64,
-    /// Code band bounds; `None` for plain (uncoded) markers.
+    /// Code band bounds; `None` for plain targets.
     code_band_mm: Option<(f64, f64)>,
-    /// Half of the ring stroke width; 0 for plain markers.
+    /// Half of the coded ring stroke width; 0 for plain targets.
     ring_half_thickness_mm: f64,
+    /// `(hole edge, outer edge)` of a cell without a code: the plain ring of
+    /// a plain target, the filled footprint of a coded marker on a sparse
+    /// coded one.
+    plain_annulus_mm: (f64, f64),
     outer_draw_extent_mm: f64,
 }
 
@@ -306,15 +315,11 @@ impl TargetLayout {
                     lines.push("</g>".to_string());
                 }
                 None => {
+                    let (hole_mm, outer_mm) = geometry.plain_annulus_mm;
                     lines.push(format!("<g id=\"m{idx}\">"));
                     lines.push(format!(
                         "<path d=\"{}\" fill=\"black\" fill-rule=\"evenodd\"/>",
-                        svg_annulus_path(
-                            cx,
-                            cy,
-                            geometry.outer_radius_mm,
-                            geometry.inner_radius_mm
-                        )
+                        svg_annulus_path(cx, cy, outer_mm, hole_mm)
                     ));
                     lines.push("</g>".to_string());
                 }
@@ -392,6 +397,10 @@ impl TargetLayout {
                 square(outer_mm * pixels_per_mm),
             )
         });
+        let (plain_min_sq, plain_max_sq) = (
+            square(geometry.plain_annulus_mm.0 * pixels_per_mm),
+            square(geometry.plain_annulus_mm.1 * pixels_per_mm),
+        );
         let bound = outer_draw_extent_px + 2.0;
 
         for cell in self.cells() {
@@ -433,8 +442,8 @@ impl TargetLayout {
                             }
                         }
                         None => {
-                            // Plain marker: filled annulus between the radii.
-                            if (inner_min_sq..=outer_max_sq).contains(&dist_sq) {
+                            // Plain cell: filled annulus.
+                            if (plain_min_sq..=plain_max_sq).contains(&dist_sq) {
                                 pixel.0[0] = 0;
                             }
                         }
@@ -496,8 +505,9 @@ impl TargetLayout {
     /// exactly (same handedness — the 16-sector codes are not mirror-symmetric,
     /// so a reflected target would decode to different IDs). Geometry is split
     /// across layers for cut/engrave workflows:
-    /// - `rings` — outer and inner ring-boundary circles (both target kinds),
-    /// - `code` — one closed polyline per dark code-band sector (coded only),
+    /// - `rings` — two circles per marker: the ring centerlines of a coded
+    ///   cell, the ink boundaries of a plain cell's filled annulus,
+    /// - `code` — one closed polyline per dark code-band sector (coded cells),
     /// - `fiducials` — one circle per origin dot.
     pub fn render_target_dxf(&self) -> String {
         let geometry = render_geometry(self);
@@ -517,20 +527,9 @@ impl TargetLayout {
                     codeword_of(&codebook, id).into(),
                 ),
                 None => {
-                    dxf_circle(
-                        &mut lines,
-                        DXF_LAYER_RINGS,
-                        cx,
-                        cy,
-                        geometry.outer_radius_mm,
-                    );
-                    dxf_circle(
-                        &mut lines,
-                        DXF_LAYER_RINGS,
-                        cx,
-                        cy,
-                        geometry.inner_radius_mm,
-                    );
+                    let (hole_mm, outer_mm) = geometry.plain_annulus_mm;
+                    dxf_circle(&mut lines, DXF_LAYER_RINGS, cx, cy, outer_mm);
+                    dxf_circle(&mut lines, DXF_LAYER_RINGS, cx, cy, hole_mm);
                 }
             }
         }
@@ -901,6 +900,7 @@ fn codeword_of(codebook: &Codebook, id: usize) -> u16 {
 
 fn render_geometry(target: &TargetLayout) -> RenderGeometry {
     let ring = target.ring();
+    let [hole_mm, _, _, outer_mm] = target.coding().plain_cell_ink_radii_mm_f64(&ring);
     let is_coded = matches!(target.coding(), MarkerCoding::Coded16(_));
     // Match the renderer's historical f32 drawn extent and subtraction.
     let ring_half_thickness_mm = if is_coded {
@@ -916,6 +916,7 @@ fn render_geometry(target: &TargetLayout) -> RenderGeometry {
             .code_band_bounds_mm()
             .map(|(inner, outer)| (f64::from(inner), f64::from(outer))),
         ring_half_thickness_mm,
+        plain_annulus_mm: (hole_mm, outer_mm),
         outer_draw_extent_mm: f64::from(target.outer_draw_radius_mm()),
     }
 }
@@ -1382,6 +1383,7 @@ mod tests {
             MarkerCoding::Coded16(CodedRingSpec {
                 ring_width_mm: 1.152,
                 codebook_profile: CodebookProfile::Base,
+                code_period: std::num::NonZeroU32::MIN,
                 id_assignment: Some(ids),
             }),
             None,
@@ -1394,6 +1396,101 @@ mod tests {
         assert!(
             svg.contains(&format!("<g id=\"m0\" data-id=\"{}\">", n - 1)),
             "first cell must carry the assigned (reversed) ID"
+        );
+    }
+
+    /// A 6×6 rect board coding every second row and column.
+    fn sparse_rect() -> TargetLayout {
+        TargetLayout::new(
+            "sparse_rect",
+            crate::LatticeGeometry::Rect(crate::RectGeometry {
+                rows: 6,
+                cols: 6,
+                pitch_mm: 14.0,
+            }),
+            crate::RingGeometry {
+                outer_radius_mm: 4.8,
+                inner_radius_mm: 3.2,
+            },
+            MarkerCoding::Coded16(CodedRingSpec {
+                ring_width_mm: 1.152,
+                codebook_profile: CodebookProfile::Base,
+                code_period: std::num::NonZeroU32::new(2).expect("non-zero"),
+                id_assignment: None,
+            }),
+            None,
+        )
+        .expect("valid sparse target")
+    }
+
+    /// Coded markers sit exactly on the coded cells; every other cell is a
+    /// solid annulus from the coded hole edge (r − h = 2.624 mm) to the coded
+    /// outer edge (R + h = 5.376 mm), so its code-band radius is all ink.
+    #[test]
+    fn sparse_png_draws_codes_on_coded_cells_and_filled_footprints_elsewhere() {
+        let target = sparse_rect();
+        assert_eq!(target.n_coded_cells(), 9);
+        let png = target
+            .render_target_png(
+                &TargetRenderOptions::default()
+                    .with_png_dpi(254.0) // 10 px per mm
+                    .with_scale_bar(false),
+            )
+            .expect("render png");
+        // FitContent, no margin: board mm map to page mm by the draw extent.
+        let offset_mm = f64::from(target.outer_draw_radius_mm());
+        let sample = |cell: &crate::TargetCell, radius_mm: f64, angle: f64| {
+            let x = (f64::from(cell.xy_mm[0]) + offset_mm + radius_mm * angle.cos()) * 10.0;
+            let y = (f64::from(cell.xy_mm[1]) + offset_mm + radius_mm * angle.sin()) * 10.0;
+            // Off the page counts as paper.
+            png.get_pixel_checked(x.round() as u32, y.round() as u32)
+                .map_or(255, |p| p.0[0])
+        };
+        let angles: Vec<f64> = (0..64).map(|i| f64::from(i) * PI / 32.0 + 0.01).collect();
+        for cell in target.cells() {
+            // Shared by both kinds: white hole, inked hole edge, white outside.
+            for &a in &angles {
+                assert_eq!(sample(cell, 2.3, a), 255, "{:?} hole", cell.coord);
+                assert_eq!(sample(cell, 2.9, a), 0, "{:?} inner ink", cell.coord);
+                assert_eq!(sample(cell, 5.1, a), 0, "{:?} outer ink", cell.coord);
+                assert_eq!(sample(cell, 5.7, a), 255, "{:?} outside", cell.coord);
+            }
+            // Code-band midline (4.0 mm): plain cells are solid, coded cells
+            // show their codeword's bright sectors.
+            let band: Vec<u8> = angles.iter().map(|&a| sample(cell, 4.0, a)).collect();
+            match cell.id {
+                Some(_) => assert!(band.contains(&255), "{:?} coded band", cell.coord),
+                None => assert!(band.iter().all(|&v| v == 0), "{:?} filled", cell.coord),
+            }
+        }
+    }
+
+    #[test]
+    fn sparse_svg_and_dxf_mark_coded_cells_and_fill_the_rest() {
+        let target = sparse_rect();
+        let n_plain = target.n_cells() - target.n_coded_cells();
+
+        let svg = target
+            .render_target_svg(&TargetRenderOptions::default())
+            .expect("render svg");
+        assert_eq!(svg.matches("data-id=").count(), target.n_coded_cells());
+        assert_eq!(svg.matches("<g id=\"m").count(), target.n_cells());
+        // Two stroked rings per coded cell; plain cells are one filled path
+        // whose arcs run at the coded footprint's edges.
+        assert_eq!(
+            svg.matches("stroke=\"black\"").count(),
+            2 * target.n_coded_cells()
+        );
+        assert_eq!(svg.matches("A 5.376 5.376 ").count(), 2 * n_plain);
+        assert_eq!(svg.matches("A 2.624 2.624 ").count(), 2 * n_plain);
+
+        let dxf = target.render_target_dxf();
+        assert_eq!(dxf.matches("\nCIRCLE\n").count(), 2 * target.n_cells());
+        assert_eq!(dxf.matches("\n40\n5.376000\n").count(), n_plain);
+        assert_eq!(dxf.matches("\n40\n2.624000\n").count(), n_plain);
+        assert_eq!(
+            dxf.matches("\n40\n4.800000\n").count(),
+            target.n_coded_cells()
         );
     }
 

@@ -23,7 +23,9 @@ pub use recipe::{
 };
 
 /// Built-in example recipes, embedded so `cargo install`ed users get them
-/// without a repository checkout. Ordered as the 6 valid target combinations.
+/// without a repository checkout. The 6 valid target combinations first, then
+/// sparse coded variants (`code_period` 2 and 3) and a board too large for a
+/// fully coded target.
 pub const EXAMPLE_RECIPES: &[(&str, &str)] = &[
     (
         "hex_coded",
@@ -48,6 +50,26 @@ pub const EXAMPLE_RECIPES: &[(&str, &str)] = &[
     (
         "rect_plain_nodots",
         include_str!("../../examples/targets/rect_plain_nodots.toml"),
+    ),
+    (
+        "hex_coded_k2",
+        include_str!("../../examples/targets/hex_coded_k2.toml"),
+    ),
+    (
+        "hex_coded_k3",
+        include_str!("../../examples/targets/hex_coded_k3.toml"),
+    ),
+    (
+        "rect_coded_k2",
+        include_str!("../../examples/targets/rect_coded_k2.toml"),
+    ),
+    (
+        "rect_coded_k3",
+        include_str!("../../examples/targets/rect_coded_k3.toml"),
+    ),
+    (
+        "rect_coded_k3_large",
+        include_str!("../../examples/targets/rect_coded_k3_large.toml"),
     ),
 ];
 

@@ -18,12 +18,17 @@
     "CodedRingSpec": {
       "description": "Parameters of the 16-sector coded ring style.",
       "properties": {
+        "code_period": {
+          "description": "Code period `k`, at least 1: which cells carry a code.\n\nA cell is coded when both of its lattice coordinates differ from the\nfirst generated cell's by a multiple of `k` (axial `(q, r)` on hex,\n`(col, row)` on rect). The coded cells form the same lattice scaled by\n`k` — `1/k²` of the cells — so every lattice symmetry about a coded cell\nmaps coded cells to coded cells. Every other cell is a plain ring with\nthe coded marker's footprint: the gap between the two rings, code band\nincluded, is inked in, so all markers share one hole edge and one outer\nedge.\n\n`1` (the default) codes every cell. Omitted from serialized specs when\nit is `1`, so targets written before this field existed keep their\nexact JSON.",
+          "minimum": 1,
+          "type": "integer"
+        },
         "codebook_profile": {
           "$ref": "#/$defs/CodebookProfile",
           "description": "Embedded codeword table these markers are drawn from.\n\nA property of the printed target, not of a rendering or a detector run:\na target printed from one profile can only be decoded against the same\none. Detection derives its profile from here, so the two cannot drift.\n\nDefaults to `CodebookProfile::Base`, the 893-word table, which is what\nevery target predating this field used. Omitted from serialized specs\nwhen it is `Base`, so targets written before this field existed keep\ntheir exact JSON."
         },
         "id_assignment": {
-          "description": "Optional optimized codebook-ID assignment. When present,\n`id_assignment[i]` is the codebook ID for the i-th cell (in generation\norder). When absent, IDs are assigned sequentially (0, 1, 2, ...).",
+          "description": "Optional optimized codebook-ID assignment. When present,\n`id_assignment[i]` is the codebook ID of the i-th **coded** cell in\ngeneration order (with the default `code_period` of 1, every cell).\nWhen absent, IDs are assigned sequentially (0, 1, 2, ...) in the same\norder.",
           "items": {
             "minimum": 0,
             "type": "integer"
@@ -110,7 +115,7 @@
       "oneOf": [
         {
           "$ref": "#/$defs/CodedRingSpec",
-          "description": "Two stroked rings with a 16-sector code band between them.",
+          "description": "Two stroked rings with a 16-sector code band between them, on every\ncell or — with `CodedRingSpec::code_period` above 1 — on a periodic\nsublattice, the remaining cells being plain rings of the same footprint.",
           "properties": {
             "kind": {
               "const": "coded16",

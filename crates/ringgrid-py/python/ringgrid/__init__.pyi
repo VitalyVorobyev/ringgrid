@@ -48,12 +48,14 @@ class Coded16:
     ring_width_mm: float
     id_assignment: list[int] | None
     codebook_profile: str
+    code_period: int
     kind: ClassVar[str]
     def __init__(
         self,
         ring_width_mm: float,
         id_assignment: list[int] | None = ...,
         codebook_profile: str = ...,
+        code_period: int = ...,
     ) -> None: ...
     @classmethod
     def from_dict(cls, data: Mapping[str, Any]) -> Coded16: ...

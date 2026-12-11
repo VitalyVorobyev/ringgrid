@@ -28,7 +28,7 @@ mod result;
 mod run;
 mod scale_probe;
 pub(crate) mod stats;
-mod symmetry;
+pub(crate) mod symmetry;
 #[cfg(test)]
 mod symmetry_order_e2e;
 mod time_compat;

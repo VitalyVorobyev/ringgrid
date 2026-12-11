@@ -1451,222 +1451,13 @@ pub use residuals::PhotometricResidualSample;
 #[cfg(feature = "study")]
 pub(crate) use residuals::residual_samples;
 
+#[cfg(any(test, feature = "study"))]
+pub(crate) mod fixtures;
+
 #[cfg(test)]
-pub(super) mod tests {
+mod tests {
+    use super::fixtures::*;
     use super::*;
-    use image::Luma;
-    use rand::{RngExt, SeedableRng};
-
-    /// Nominal default-board print: centerline radii 3.2 / 4.8 mm, 1.152 mm strokes.
-    pub(super) const RADII: PrintRadii = [2.624, 3.776, 4.224, 5.376];
-    pub(super) const CODEWORD: u16 = 0b1011_0010_1110_0100;
-    pub(super) const PITCH_SPACING_MM: f64 = 13.856_406;
-
-    pub(super) fn neighbors() -> Vec<InkDisc> {
-        (0..6)
-            .map(|k| {
-                let a = k as f64 * std::f64::consts::PI / 3.0;
-                InkDisc {
-                    center: [PITCH_SPACING_MM * a.cos(), PITCH_SPACING_MM * a.sin()],
-                    radius: RADII[3],
-                }
-            })
-            .collect()
-    }
-
-    /// Board-local mm → image px for a board tilted by `tilt_deg`, ≈3.45 px/mm,
-    /// marker imaged near (40, 40) of the patch.
-    pub(super) fn true_map(tilt_deg: f64, center: [f64; 2]) -> Mat3 {
-        let f = 1400.0;
-        let z = f / 3.45;
-        let (st, ct) = tilt_deg.to_radians().sin_cos();
-        // Rotation about the axis (cos 30°, sin 30°, 0), then a 10° roll.
-        let (ax, ay) = (30f64.to_radians().cos(), 30f64.to_radians().sin());
-        let t = [
-            [ct + ax * ax * (1.0 - ct), ax * ay * (1.0 - ct), ay * st],
-            [ax * ay * (1.0 - ct), ct + ay * ay * (1.0 - ct), -ax * st],
-            [-ay * st, ax * st, ct],
-        ];
-        let (sr, cr) = 10f64.to_radians().sin_cos();
-        let r = [
-            [cr * t[0][0] - sr * t[1][0], cr * t[0][1] - sr * t[1][1]],
-            [sr * t[0][0] + cr * t[1][0], sr * t[0][1] + cr * t[1][1]],
-            [t[2][0], t[2][1]],
-        ];
-        // The marker sits 60 mm off-axis so the projective terms are not zero.
-        let off = [60.0, -40.0];
-        let tx = r[0][0] * off[0] + r[0][1] * off[1];
-        let ty = r[1][0] * off[0] + r[1][1] * off[1];
-        let tz = z + r[2][0] * off[0] + r[2][1] * off[1];
-        // Image of the marker centre: (f tx / tz, f ty / tz); shift it to `center`.
-        let sx = center[0] - f * tx / tz;
-        let sy = center[1] - f * ty / tz;
-        [
-            [
-                f * r[0][0] + sx * r[2][0],
-                f * r[0][1] + sx * r[2][1],
-                f * tx + sx * tz,
-            ],
-            [
-                f * r[1][0] + sy * r[2][0],
-                f * r[1][1] + sy * r[2][1],
-                f * ty + sy * tz,
-            ],
-            [r[2][0], r[2][1], tz],
-        ]
-    }
-
-    /// Printed ink at board point `u`; `code = None` is a plain annulus.
-    fn ink(u: [f64; 2], code: Option<u16>) -> f64 {
-        let rho = u[0].hypot(u[1]);
-        for nb in neighbors() {
-            if (u[0] - nb.center[0]).hypot(u[1] - nb.center[1]) <= nb.radius {
-                return 1.0;
-            }
-        }
-        if rho < RADII[0] || rho > RADII[3] {
-            return 0.0;
-        }
-        if let Some(code) = code
-            && rho > RADII[1]
-            && rho < RADII[2]
-        {
-            let a = u[1].atan2(u[0]);
-            let s =
-                (((a + std::f64::consts::PI) / (2.0 * std::f64::consts::PI)) * 16.0).floor() as i64;
-            let s = s.rem_euclid(16) as u16;
-            return if (code >> s) & 1 == 1 { 0.0 } else { 1.0 };
-        }
-        1.0
-    }
-
-    /// Exact-geometry render: 8×8 supersampled coverage, Gaussian blur,
-    /// affine illumination, noise, 8-bit quantization.
-    fn render(
-        map: &Mat3,
-        size: u32,
-        blur: f64,
-        noise: f64,
-        seed: u64,
-        code: Option<u16>,
-    ) -> GrayImage {
-        quantize(&radiance(map, size, blur, code), size, noise, seed)
-    }
-
-    /// Noise-free radiance of the patch, row-major.
-    pub(super) fn radiance(map: &Mat3, size: u32, blur: f64, code: Option<u16>) -> Vec<f64> {
-        let inv = mat3_inverse(map).unwrap();
-        let pad = (5.0 * blur).ceil() as i64 + 2;
-        let n = size as i64 + 2 * pad;
-        let mut cov = vec![0.0f64; (n * n) as usize];
-        let ss = 8;
-        for y in 0..n {
-            for x in 0..n {
-                let mut acc = 0.0;
-                for sy in 0..ss {
-                    for sx in 0..ss {
-                        let px = (x - pad) as f64 + (sx as f64 + 0.5) / ss as f64 - 0.5;
-                        let py = (y - pad) as f64 + (sy as f64 + 0.5) / ss as f64 - 0.5;
-                        acc += ink(homography_project_rows(&inv, [px, py]).unwrap(), code);
-                    }
-                }
-                cov[(y * n + x) as usize] = acc / (ss * ss) as f64;
-            }
-        }
-        if blur > 0.0 {
-            let r = (4.0 * blur).ceil() as i64;
-            let k: Vec<f64> = (-r..=r)
-                .map(|i| (-((i * i) as f64) / (2.0 * blur * blur)).exp())
-                .collect();
-            let ks: f64 = k.iter().sum();
-            let mut tmp = vec![0.0; cov.len()];
-            for y in 0..n {
-                for x in 0..n {
-                    let mut a = 0.0;
-                    for (j, kv) in k.iter().enumerate() {
-                        let xx = (x + j as i64 - r).clamp(0, n - 1);
-                        a += kv * cov[(y * n + xx) as usize];
-                    }
-                    tmp[(y * n + x) as usize] = a / ks;
-                }
-            }
-            for y in 0..n {
-                for x in 0..n {
-                    let mut a = 0.0;
-                    for (j, kv) in k.iter().enumerate() {
-                        let yy = (y + j as i64 - r).clamp(0, n - 1);
-                        a += kv * tmp[(yy * n + x) as usize];
-                    }
-                    cov[(y * n + x) as usize] = a / ks;
-                }
-            }
-        }
-        let mut out = Vec::with_capacity((size * size) as usize);
-        for y in 0..size as i64 {
-            for x in 0..size as i64 {
-                let c = cov[((y + pad) * n + x + pad) as usize];
-                let illum = 1.0 + 0.004 * (x as f64 - 40.0);
-                out.push(105.0 * illum - 40.0 * illum * c);
-            }
-        }
-        out
-    }
-
-    /// Add Gaussian noise and quantize to 8 bits.
-    pub(super) fn quantize(radiance: &[f64], size: u32, noise: f64, seed: u64) -> GrayImage {
-        let mut rng = rand::rngs::StdRng::seed_from_u64(seed);
-        let mut img = GrayImage::new(size, size);
-        for y in 0..size {
-            for x in 0..size {
-                let v0 = radiance[(y * size + x) as usize];
-                let u1: f64 = rng.random_range(f64::EPSILON..1.0);
-                let u2: f64 = rng.random_range(0.0..1.0);
-                let g = (-2.0 * u1.ln()).sqrt() * (2.0 * std::f64::consts::PI * u2).cos();
-                let v = (v0 + noise * g).round().clamp(0.0, 255.0);
-                img.put_pixel(x, y, Luma([v as u8]));
-            }
-        }
-        img
-    }
-
-    /// A seed map with a 2 % scale and 2° rotation error, as a board
-    /// homography fitted over the whole image would carry locally.
-    pub(super) fn perturbed(map: &Mat3) -> Mat3 {
-        let (s, c) = (
-            2f64.to_radians().sin() * 1.02,
-            2f64.to_radians().cos() * 1.02,
-        );
-        let a = [[c, -s, 0.0], [s, c, 0.0], [0.0, 0.0, 1.0]];
-        let mut out = [[0.0; 3]; 3];
-        for i in 0..3 {
-            for j in 0..3 {
-                out[i][j] = (0..3).map(|k| map[i][k] * a[k][j]).sum();
-            }
-        }
-        out
-    }
-
-    pub(super) fn problem<'a>(
-        gray: &'a GrayImage,
-        map: Mat3,
-        seed: [f64; 2],
-        nbs: &'a [InkDisc],
-    ) -> PhotometricProblem<'a> {
-        PhotometricProblem {
-            gray,
-            local_map: map,
-            center_seed: seed,
-            codeword: Some(CODEWORD),
-            radii: RADII,
-            fit_radii: false,
-            cubic_background: false,
-            ink_discs: nbs,
-            anisotropic_blur: true,
-            patch_margin_mm: 1.5,
-            saturation_level: 250,
-            max_iterations: 30,
-        }
-    }
 
     #[test]
     fn step_curved_derivatives_match_finite_differences() {
@@ -1786,23 +1577,6 @@ pub(super) mod tests {
         }
     }
 
-    /// `map` magnified `k` times about the image point `c`: the same marker
-    /// imaged `k` times larger.
-    fn magnified(map: &Mat3, k: f64, c: [f64; 2]) -> Mat3 {
-        let s = [
-            [k, 0.0, c[0] * (1.0 - k)],
-            [0.0, k, c[1] * (1.0 - k)],
-            [0.0, 0.0, 1.0],
-        ];
-        let mut out = [[0.0; 3]; 3];
-        for (i, row) in out.iter_mut().enumerate() {
-            for (j, v) in row.iter_mut().enumerate() {
-                *v = (0..3).map(|m| s[i][m] * map[m][j]).sum();
-            }
-        }
-        out
-    }
-
     /// A tilted plain annulus at every size from 20 to 111 px across: the
     /// fit converges within a few iterations and lands within the noise of
     /// the truth. Its rotation about the centre is fixed by the seed map
@@ -1859,7 +1633,7 @@ pub(super) mod tests {
 
 #[cfg(test)]
 mod monte_carlo {
-    use super::tests::*;
+    use super::fixtures::*;
     use super::*;
     use rand::{RngExt, SeedableRng};
 
@@ -2155,9 +1929,132 @@ mod monte_carlo {
     }
 }
 
+/// Pins the fit's numerical output on fixed synthetic problems, so that
+/// performance work on the model and the optimizer can show it leaves the
+/// result unchanged.
+#[cfg(test)]
+mod regression {
+    use super::fixtures::SyntheticFit;
+    use super::*;
+
+    /// `(coded, blur px, free radii, cubic background, magnification)`.
+    const CASES: [(bool, f64, bool, bool, f64); 18] = [
+        (true, 1.0, false, false, 1.1),
+        (true, 1.0, true, false, 1.1),
+        (true, 3.0, false, false, 1.1),
+        (true, 3.0, true, false, 1.1),
+        (false, 1.0, false, false, 1.1),
+        (false, 1.0, true, false, 1.1),
+        (false, 3.0, false, false, 1.1),
+        (false, 3.0, true, false, 1.1),
+        (true, 1.5, false, true, 1.1),
+        (true, 1.0, false, false, 2.45),
+        (true, 1.0, true, false, 2.45),
+        (true, 3.0, false, false, 2.45),
+        (true, 3.0, true, false, 2.45),
+        (false, 1.0, false, false, 2.45),
+        (false, 1.0, true, false, 2.45),
+        (false, 3.0, false, false, 2.45),
+        (false, 3.0, true, false, 2.45),
+        (false, 1.5, false, true, 2.45),
+    ];
+
+    /// What is pinned of one fit: centre x, y (px), sigma (px), anisotropy
+    /// a, b, radii r0, r1, r2 (mm), centre covariance xx, xy, yy (px²), its
+    /// white-residual counterpart xx, yy, the sigma variance (px²), and the
+    /// iteration count.
+    const N_OUT: usize = 15;
+
+    fn outputs(fit: &PhotometricFit) -> [f64; N_OUT] {
+        [
+            fit.center[0],
+            fit.center[1],
+            fit.blur.sigma_px,
+            fit.blur.anisotropy[0],
+            fit.blur.anisotropy[1],
+            fit.radii[0],
+            fit.radii[1],
+            fit.radii[2],
+            fit.center_cov[0][0],
+            fit.center_cov[0][1],
+            fit.center_cov[1][1],
+            fit.center_cov_white[0][0],
+            fit.center_cov_white[1][1],
+            fit.blur.cov[0][0],
+            fit.iterations as f64,
+        ]
+    }
+
+    /// Reference outputs, recorded on aarch64-apple-darwin before the A2
+    /// performance work (`PHOTOMETRIC_REGRESSION_PRINT=1` prints a fresh
+    /// table).
+    #[rustfmt::skip]
+    const REFERENCE: [[f64; N_OUT]; 18] = [
+        [44.310431572439285, 43.60241564422752, 1.036468679792307, -0.02198594807010741, -0.017567521999242455, 2.624, 3.776, 4.224, 7.065400433824391e-5, 3.2621960995938398e-6, 7.183650595340696e-5, 7.351652282722103e-5, 7.474693301838558e-5, 6.604693301019446e-5, 6.0],
+        [44.310606263534254, 43.602410587580955, 1.0415446513701683, -0.021365761298212514, -0.01796782530734167, 2.627416715002799, 3.7728249636688016, 4.225895317999177, 7.125890280083856e-5, 3.4064386766800504e-6, 7.193458498593012e-5, 7.412973035624915e-5, 7.483263394048408e-5, 9.393026329713914e-5, 7.0],
+        [44.28435153965655, 43.61014741011623, 3.020064910966959, -0.0015020046589086689, -0.0015137223711273137, 2.624, 3.776, 4.224, 0.0004827124868608025, -2.8828309755190016e-5, 0.00042443392684915737, 0.0005030084847587804, 0.0004422795602678865, 0.0011928850549211157, 7.0],
+        [44.28042176984371, 43.6091101555905, 3.039114293407327, -0.004224388076164866, 0.002078635368323672, 2.6284856693678265, 3.7530763250991512, 4.216183441014221, 0.0004939667879339668, -2.6417357101861066e-5, 0.0004257413016737334, 0.0005145010988301782, 0.00044343946370298883, 0.0018143432574471337, 7.0],
+        [44.29678486868635, 43.60184684940982, 1.0343036766499483, -0.03133621000678353, -0.04046594502663094, 2.624, 5.376, 5.376, 9.433958396617065e-5, -9.837501613039414e-7, 9.169021098700942e-5, 9.80949427166042e-5, 9.534010662660264e-5, 0.00010753291176439769, 6.0],
+        [44.29684987527698, 43.60187207372189, 1.034792253638033, -0.031521337614254075, -0.04040450595200367, 2.6259810727189974, 5.376, 5.376, 9.439555649689557e-5, -9.913931602381155e-7, 9.175547975860996e-5, 9.815636085318455e-5, 9.541110106956557e-5, 0.0001085432409545928, 6.0],
+        [44.28996853208966, 43.605221300210594, 3.0210551706160915, -0.0026061919017145822, -0.0054019021733535035, 2.624, 5.376, 5.376, 0.0003593273451989516, -6.166055878443223e-7, 0.0003469408119607131, 0.00037354164583415175, 0.0003606651250966909, 0.0013189597528136124, 7.0],
+        [44.28999552991523, 43.605142201967816, 3.0289561789477495, -0.0023910540562957464, -0.005437105031602022, 2.627044713695878, 5.376, 5.376, 0.0003590887669098791, -6.330932510481662e-7, 0.00034668814992542375, 0.0003734854149015034, 0.0003605876302692253, 0.0030892715754776505, 7.0],
+        [44.307433663561156, 43.609203971609936, 1.5147915129621714, -0.0076415601233920305, 0.00022163184836027365, 2.624, 3.776, 4.224, 0.00014823875269165857, 3.4622223314985796e-6, 0.00014583526987917869, 0.00015517329718833008, 0.00015265738049329594, 0.00011573415468851597, 6.0],
+        [98.30169627919338, 97.60821230547154, 1.0370233400273146, 0.0037523530490468473, -0.023515089379718756, 2.624, 3.776, 4.224, 1.831666772804859e-5, 1.2683482024038265e-6, 1.825351122502695e-5, 1.8491340680777473e-5, 1.8427581899381265e-5, 1.817869625876841e-5, 6.0],
+        [98.30205763671583, 97.60834376596986, 1.0369345784647908, 0.0037560627108534834, -0.02342456250381757, 2.6244316506273195, 3.775528406428804, 4.223173400757712, 1.842623839663301e-5, 1.3086738773862875e-6, 1.827290578525571e-5, 1.860280036592529e-5, 1.8447998506878513e-5, 1.8483227100316358e-5, 6.0],
+        [98.29779306656879, 97.6130872281456, 3.018218914951837, -0.0028455804651835817, -0.014590944255415994, 2.624, 3.776, 4.224, 7.747736856320729e-5, 1.9538510302917394e-6, 7.451313377037204e-5, 7.831554621915786e-5, 7.5319243282858e-5, 6.307010342870633e-5, 6.0],
+        [98.29905223048567, 97.61329128081175, 3.0242800813051174, -0.002889885056222888, -0.014596254469399432, 2.6273294660558904, 3.77159305128957, 4.221876440597619, 7.800951797472307e-5, 2.037817618646881e-6, 7.450605508334692e-5, 7.882439923563301e-5, 7.528433944771662e-5, 9.873765471735688e-5, 5.0],
+        [98.29553557265594, 97.60124834584735, 1.036576488285673, 0.008232119722041673, -0.018481338668689364, 2.624, 5.376, 5.376, 2.9051349996671426e-5, -1.1475698860524936e-7, 2.6925235373286204e-5, 2.9264102031697056e-5, 2.7122417212335577e-5, 2.8390958197047163e-5, 6.0],
+        [98.29554999066278, 97.60127730500574, 1.0366869343195717, 0.008215004955281241, -0.018491309252109848, 2.6244829907404994, 5.376, 5.376, 2.90478060086822e-5, -1.1476565400839436e-7, 2.6921259464956267e-5, 2.9262128796671664e-5, 2.7119892001368574e-5, 2.8417695885310746e-5, 6.0],
+        [98.296467826388, 97.60673472161535, 3.0160554680732234, -0.006858165442134246, -0.014799227731515041, 2.624, 5.376, 5.376, 9.155637616407109e-5, -3.283544983988474e-7, 8.580811434551175e-5, 9.255917499718685e-5, 8.674795360677021e-5, 0.0001098383995078222, 6.0],
+        [98.29660035135836, 97.6068018838901, 3.0183446533843323, -0.0067383793532330444, -0.014850235672023312, 2.6268405802071997, 5.376, 5.376, 9.151327122279123e-5, -3.330924832782487e-7, 8.575495638041954e-5, 9.250305642999366e-5, 8.668246105963693e-5, 0.00011207822575393312, 6.0],
+        [98.29937800966339, 97.60125013628377, 1.5274596310230468, -0.0017340591181116778, -0.018197787099412454, 2.624, 5.376, 5.376, 4.630687040335383e-5, -2.0556248250593347e-7, 4.309643042389531e-5, 4.662183521354198e-5, 4.338955882816912e-5, 4.576989218222437e-5, 6.0],
+    ];
+
+    #[test]
+    fn fit_outputs_match_the_recorded_reference() {
+        let print = std::env::var_os("PHOTOMETRIC_REGRESSION_PRINT").is_some();
+        let mut worst = [0.0f64; N_OUT];
+        for (case, &(coded, blur, fit_radii, cubic, k)) in CASES.iter().enumerate() {
+            let scene = SyntheticFit::new(coded, blur, fit_radii, cubic, k);
+            let fit = fit_marker(&scene.problem()).expect("synthetic fit");
+            let out = outputs(&fit);
+            if print {
+                println!("        {out:?},");
+                continue;
+            }
+            let want = &REFERENCE[case];
+            for (i, (got, want)) in out.iter().zip(want).enumerate() {
+                // Covariances relative, the rest absolute.
+                let dev = if (8..14).contains(&i) {
+                    (got / want - 1.0).abs()
+                } else {
+                    (got - want).abs()
+                };
+                worst[i] = worst[i].max(dev);
+            }
+        }
+        if print {
+            return;
+        }
+        eprintln!("largest deviation per output: {worst:?}");
+        // The iteration count is exact; geometry within 1e-6 px / mm and
+        // the covariances within 1e-4 relative. Changes that only reorder
+        // floating-point operations (or another platform's libm) move the
+        // fit by rounding, ~1e-12 px; a change of the optimizer's path or of
+        // the model moves it by far more.
+        assert_eq!(worst[14], 0.0, "iteration count changed");
+        for (i, &w) in worst[..8].iter().enumerate() {
+            assert!(w <= 1e-6, "output {i} deviates by {w}");
+        }
+        for (i, &w) in worst[8..14].iter().enumerate() {
+            assert!(w <= 1e-4, "covariance output {} deviates by {w}", i + 8);
+        }
+    }
+}
+
 #[cfg(test)]
 mod timing {
-    use super::tests::*;
+    use super::fixtures::*;
     use super::*;
 
     #[test]

@@ -1481,24 +1481,28 @@ fn solve_linear(
     prm: &Params,
     layout: &Layout,
 ) -> Option<(Params, f64)> {
-    let mut ata = nalgebra::SMatrix::<f64, N_LIN, N_LIN>::zeros();
-    let mut atb = nalgebra::SVector::<f64, N_LIN>::zeros();
+    // The normal equations of the active coefficients only.
+    let active = layout.lin;
+    let mut normal = NormalEquations::new(active.len());
+    let mut row = [0.0f64; N_MAX];
     let mut btb = 0.0;
     let pat = model.at(prm);
     for px in pixels {
-        let p = pat.value(px.x)?;
-        let row = nalgebra::SVector::<f64, N_LIN>::from(lin_row(px.xi, p));
-        ata += row * row.transpose();
-        atb += row * px.value;
+        let full = lin_row(px.xi, pat.value(px.x)?);
+        for (r, &k) in row.iter_mut().zip(active) {
+            *r = full[k];
+        }
+        normal.add(&row, 1.0, px.value);
         btb += px.value * px.value;
     }
+    let (ata_active, atb_active) = normal.finish();
     // Inactive coefficients are pinned to zero.
-    for k in 0..N_LIN {
-        if !layout.lin.contains(&k) {
-            ata.row_mut(k).fill(0.0);
-            ata.column_mut(k).fill(0.0);
-            ata[(k, k)] = 1.0;
-            atb[k] = 0.0;
+    let mut ata = nalgebra::SMatrix::<f64, N_LIN, N_LIN>::identity();
+    let mut atb = nalgebra::SVector::<f64, N_LIN>::zeros();
+    for (a, &ka) in active.iter().enumerate() {
+        atb[ka] = atb_active[a];
+        for (b, &kb) in active.iter().enumerate() {
+            ata[(ka, kb)] = ata_active[(a, b)];
         }
     }
     let sol = ata.cholesky()?.solve(&atb);
@@ -2453,6 +2457,52 @@ mod timing {
                 full * 1e3,
                 value * 1e3,
                 value / full
+            );
+        }
+    }
+
+    /// Split of one fit's time: setup (patch), initial blur search,
+    /// Levenberg–Marquardt, uncertainty; min of interleaved repetitions.
+    #[test]
+    #[ignore = "timing probe"]
+    fn fit_stage_split() {
+        use super::fixtures::SyntheticFit;
+        use std::hint::black_box;
+        use std::time::Instant;
+        for (coded, blur, fit_radii, cubic, k) in [
+            (true, 1.0, false, false, 1.1),
+            (true, 3.0, false, false, 1.1),
+            (false, 1.0, false, false, 1.1),
+            (false, 3.0, true, false, 1.1),
+            (true, 1.5, false, true, 1.1),
+            (true, 1.0, false, false, 2.45),
+            (false, 3.0, false, false, 2.45),
+        ] {
+            let scene = SyntheticFit::new(coded, blur, fit_radii, cubic, k);
+            let pb = scene.problem();
+            let mut best = [f64::MAX; 4];
+            for _ in 0..30 {
+                let t = Instant::now();
+                let (f, seed, _) = Fitting::new(&pb).unwrap();
+                best[0] = best[0].min(t.elapsed().as_secs_f64());
+                let t = Instant::now();
+                let start = f.initial_params(&seed).unwrap();
+                best[1] = best[1].min(t.elapsed().as_secs_f64());
+                let t = Instant::now();
+                let sol = f.solve(start, pb.max_iterations).unwrap();
+                best[2] = best[2].min(t.elapsed().as_secs_f64());
+                let t = Instant::now();
+                black_box(FitUncertainty::estimate(&f, &sol, 1.0).ok());
+                best[3] = best[3].min(t.elapsed().as_secs_f64());
+            }
+            let total: f64 = best.iter().sum();
+            eprintln!(
+                "coded {coded} blur {blur} free radii {fit_radii} cubic {cubic} k {k}: {:.2} ms = setup {:.1} % + initial {:.1} % + solve {:.1} % + uncertainty {:.1} %",
+                total * 1e3,
+                100.0 * best[0] / total,
+                100.0 * best[1] / total,
+                100.0 * best[2] / total,
+                100.0 * best[3] / total
             );
         }
     }

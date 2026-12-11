@@ -224,12 +224,19 @@ fn reanchor_completed(
 /// Coordinate-keyed completion plus projective-center correction for the newly
 /// refitted markers only (adopted rings were corrected before labeling).
 ///
-/// An anchored board grows the identified patch outward first, adopting the
-/// rings the labeler dropped before refitting, then sweeps the rest of the
-/// board once (a growth stall — a lattice ring with nothing fittable — must
-/// not hide the cells beyond it). Every board cell is a target; one that
-/// carries an ID gives it to its refit. An unanchored (plain) labeling grows
-/// in its relative frame, without the pool.
+/// A board anchored by decoded IDs (a target with coded cells, dense or
+/// sparse) grows the identified patch outward first, adopting the rings the
+/// labeler dropped before refitting, then sweeps the rest of the board once
+/// (a growth stall — a lattice ring with nothing fittable — must not hide the
+/// cells beyond it). Every board cell is a target; one that carries an ID
+/// gives it to its refit.
+///
+/// A plain target keeps its own completion, deliberately: an anchored one
+/// (origin dots) only grows, without the pool and without the sweep; an
+/// unanchored one grows in its relative frame. Pool and sweep would change
+/// its detections (more cells on partial and oblique views, centres of
+/// re-adopted rings moved by up to 0.6 px) without evidence that they are
+/// better for precision; that study is ALGO-030 (`docs/backlog.md`).
 ///
 /// A labeled ring the output contract would drop ([`meets_output_contract`]:
 /// its projective centre correction failed, its confidence is below
@@ -258,11 +265,18 @@ fn phase_grid_completion(
     let mut complete = |scope, pool: &mut Vec<MarkerRecord>| {
         complete_with_h(gray, h_current, markers, pool, config, scope, mapper)
     };
-    if anchored {
-        complete(CompletionScope::BoardPatch, &mut unlabeled);
-        complete(CompletionScope::Board, &mut unlabeled);
-    } else {
-        complete(CompletionScope::Relative, &mut Vec::new());
+    match (anchored, config.target.is_coded()) {
+        (true, true) => {
+            complete(CompletionScope::BoardPatch, &mut unlabeled);
+            complete(CompletionScope::Board, &mut unlabeled);
+        }
+        // Plain, origin dots: growth only (ALGO-030).
+        (true, false) => {
+            complete(CompletionScope::BoardPatch, &mut Vec::new());
+        }
+        (false, _) => {
+            complete(CompletionScope::Relative, &mut Vec::new());
+        }
     }
     // Refits first (stable: a pool-less run keeps its order), then correct them.
     let added = &mut markers[n_before..];

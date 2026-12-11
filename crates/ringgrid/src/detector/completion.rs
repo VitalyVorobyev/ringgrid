@@ -183,7 +183,9 @@ const MAX_GROWTH_ROUNDS: usize = 32;
 pub(crate) enum CompletionScope {
     /// Anchored board: every board cell, board frame, one pass. Seeds far
     /// from the labeled patch come from the homography's extrapolation, so
-    /// every refit here needs local support ([`has_local_support`]).
+    /// every refit here needs local support ([`has_local_support`]). Finalize
+    /// sweeps only boards anchored by decoded IDs; an anchored plain target
+    /// stops at [`BoardPatch`](Self::BoardPatch) growth (ALGO-030).
     Board,
     /// Anchored board: board cells in the labeled patch's bounding box
     /// expanded by one lattice ring per round, board frame. Growing outward

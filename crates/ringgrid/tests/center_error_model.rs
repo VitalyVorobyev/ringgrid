@@ -61,6 +61,11 @@ enum Kind {
     CodedHex,
     PlainRect,
     PlainHex,
+    /// A plain hex board whose annulus is the filled footprint of the sparse
+    /// coded board's marker (ADR-030: the cells without a code), from the
+    /// hole edge `r − h` to the outer edge `R + h` of a 4.8 / 3.2 mm marker
+    /// with a 1.152 mm stroke. Not in the default matrix (`CEM_KINDS`).
+    PlainHexFootprint,
 }
 
 impl Kind {
@@ -69,6 +74,7 @@ impl Kind {
             Kind::CodedHex => "coded_hex",
             Kind::PlainRect => "plain_rect",
             Kind::PlainHex => "plain_hex",
+            Kind::PlainHexFootprint => "plain_hex_footprint",
         }
     }
 
@@ -77,6 +83,9 @@ impl Kind {
             Kind::CodedHex => TargetLayout::coded_hex(8.0, 15, 14, 4.9565, 2.966, 0.839),
             Kind::PlainRect => TargetLayout::plain_rect(14.0, 12, 12, 5.6, 2.8, OriginDots::Auto),
             Kind::PlainHex => TargetLayout::plain_hex(8.0, 13, 12, 4.8, 2.4, OriginDots::Auto),
+            Kind::PlainHexFootprint => {
+                TargetLayout::plain_hex(8.0, 13, 12, 5.376, 2.624, OriginDots::Auto)
+            }
         }
         .expect("valid target")
     }
@@ -84,7 +93,7 @@ impl Kind {
     fn radii(self) -> &'static [f64] {
         match self {
             Kind::CodedHex => &[12.0, 17.0, 33.0],
-            Kind::PlainRect | Kind::PlainHex => &[8.5, 12.0, 17.0],
+            Kind::PlainRect | Kind::PlainHex | Kind::PlainHexFootprint => &[8.5, 12.0, 17.0],
         }
     }
 }
@@ -545,6 +554,7 @@ fn center_error_model_matrix() {
     let kinds: Vec<Kind> = match env_names("CEM_KINDS") {
         Some(names) => KINDS
             .into_iter()
+            .chain([Kind::PlainHexFootprint])
             .filter(|k| names.iter().any(|n| n == k.name()))
             .collect(),
         None => KINDS.to_vec(),

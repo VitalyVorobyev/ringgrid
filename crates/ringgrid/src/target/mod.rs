@@ -26,6 +26,7 @@ pub use fiducials::OriginFiducials;
 pub use lattice::{HexGeometry, LatticeGeometry, RectGeometry};
 pub use layout::{OriginDots, TargetCell, TargetLayout};
 pub use page::{PageOrientation, PageSize, PageSpec};
+pub(crate) use ring::filled_footprint;
 pub use ring::{CodedRingSpec, MarkerCoding, RingGeometry};
 // The CLI recipe schema shares `code_period`'s serde default with the target.
 #[cfg(feature = "cli")]

@@ -37,7 +37,15 @@
 //! (mm, plain kinds) detects with that nominal inner radius while the scene
 //! keeps the printed one, so the per-image print-radii estimate must recover
 //! the print rather than the nominal value (radii and blur are still scored
-//! against the print).
+//! against the print), `MATRIX_FLOOR` sets `center_floor_rel` (the default
+//! otherwise; `0` compares the fit's own covariance with the scatter).
+//!
+//! `photometric_sparse_matrix` (ignored) runs the sparse coded board's coded
+//! and plain cells as two kinds, with the fully coded and the plain
+//! (filled-footprint) board of its geometry; `MATRIX_SPARSE_K` sets its code
+//! period (default 3) and `MATRIX_PRINT_GAIN_MM` prints every ink edge of the
+//! sparse family that far into the paper while the detector keeps the
+//! nominal target.
 
 mod support;
 
@@ -46,9 +54,12 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use ringgrid::diagnostics::{DetectionDiagnostics, PhotometricStatus};
+use std::num::NonZeroU32;
+
 use ringgrid::{
-    BoardFrame, CenterSource, CircleRefinementMethod, DetectConfig, DetectedMarker,
-    DetectionResult, Detector, OriginDots, TargetLayout,
+    BoardFrame, CenterSource, CircleRefinementMethod, CodebookProfile, CodedRingSpec, DetectConfig,
+    DetectedMarker, DetectionResult, Detector, HexGeometry, LatticeGeometry, MarkerCoding,
+    OriginDots, RingGeometry, TargetLayout,
 };
 use support::blur_scene::{BoardRaster, Psf, Radiance, SceneSpec, apply_h, expose, radiance};
 
@@ -64,6 +75,18 @@ enum Kind {
     PlainRectNoDots,
     /// Plain rect with a thin annulus (1 mm ring on a 5.6 mm marker).
     PlainRectThin,
+    /// The coded cells of a sparse coded hex board (ADR-030): the default
+    /// hex board coding every `MATRIX_SPARSE_K`-th cell (default 3, 23 of
+    /// 203 cells); only these cells are scored.
+    SparseHexCoded,
+    /// The cells without a code of the same board, printed as the coded
+    /// marker's filled footprint; only these cells are scored.
+    SparseHexPlain,
+    /// The same board with every cell coded.
+    SparseGeomCoded,
+    /// A plain board of the same geometry whose annulus is the filled
+    /// footprint (origin dots, so the frame is absolute like the sparse one).
+    SparseGeomPlain,
 }
 
 const KINDS: [Kind; 7] = [
@@ -76,6 +99,24 @@ const KINDS: [Kind; 7] = [
     Kind::PlainRectThin,
 ];
 
+/// The sparse coded board split by marker kind, with the fully coded and the
+/// plain board of its geometry for comparison. Not in the default matrices;
+/// select them with `MATRIX_KINDS`.
+const SPARSE_KINDS: [Kind; 4] = [
+    Kind::SparseHexCoded,
+    Kind::SparseHexPlain,
+    Kind::SparseGeomCoded,
+    Kind::SparseGeomPlain,
+];
+
+/// Ring of the sparse family: the default hex board's marker.
+const SPARSE_RING: RingGeometry = RingGeometry {
+    outer_radius_mm: 4.8,
+    inner_radius_mm: 3.2,
+};
+/// Code-band ring width of the sparse family (mm).
+const SPARSE_RING_WIDTH_MM: f32 = 1.152;
+
 impl Kind {
     fn name(self) -> &'static str {
         match self {
@@ -86,10 +127,68 @@ impl Kind {
             Kind::PlainRectDots => "plain_rect_dots",
             Kind::PlainRectNoDots => "plain_rect_nodots",
             Kind::PlainRectThin => "plain_rect_thin",
+            Kind::SparseHexCoded => "sparse_hex_coded",
+            Kind::SparseHexPlain => "sparse_hex_plain",
+            Kind::SparseGeomCoded => "sparse_geom_coded",
+            Kind::SparseGeomPlain => "sparse_geom_plain",
         }
     }
 
+    /// Whether markers on a cell carrying `id` are scored: the sparse kinds
+    /// score one marker kind each, every other kind every marker.
+    fn scores(self, id: Option<usize>) -> bool {
+        match self {
+            Kind::SparseHexCoded => id.is_some(),
+            Kind::SparseHexPlain => id.is_none(),
+            _ => true,
+        }
+    }
+
+    /// The target as printed, with every ink edge moved `gain_mm` into the
+    /// paper (dot gain; negative: thinner strokes). Only the sparse family
+    /// supports a gain; the others are always printed as specified.
+    fn printed_target(self, gain_mm: f32) -> TargetLayout {
+        let sparse = |k: u32, ring: RingGeometry, width: f32| {
+            let coding = MarkerCoding::Coded16(CodedRingSpec {
+                ring_width_mm: width,
+                codebook_profile: CodebookProfile::Base,
+                code_period: NonZeroU32::new(k).expect("non-zero period"),
+                id_assignment: None,
+            });
+            let lattice = LatticeGeometry::Hex(HexGeometry {
+                rows: 15,
+                long_row_cols: 14,
+                pitch_mm: 8.0,
+            });
+            TargetLayout::new(format!("sparse_hex_k{k}"), lattice, ring, coding, None)
+        };
+        let width = SPARSE_RING_WIDTH_MM + 2.0 * gain_mm;
+        let half = 0.5 * SPARSE_RING_WIDTH_MM + gain_mm;
+        let t = match self {
+            Kind::SparseHexCoded | Kind::SparseHexPlain => {
+                sparse(env_or("MATRIX_SPARSE_K", 3u32), SPARSE_RING, width)
+            }
+            Kind::SparseGeomCoded => sparse(1, SPARSE_RING, width),
+            Kind::SparseGeomPlain => TargetLayout::plain_hex(
+                8.0,
+                15,
+                14,
+                SPARSE_RING.outer_radius_mm + half,
+                SPARSE_RING.inner_radius_mm - half,
+                OriginDots::Auto,
+            ),
+            _ => {
+                assert_eq!(gain_mm, 0.0, "{}: no print gain", self.name());
+                return self.target();
+            }
+        };
+        t.expect("valid sparse-family target")
+    }
+
     fn target(self) -> TargetLayout {
+        if SPARSE_KINDS.contains(&self) {
+            return self.printed_target(0.0);
+        }
         self.target_with_inner(None)
     }
 
@@ -112,6 +211,7 @@ impl Kind {
             Kind::PlainRectDots => plain(14.0, 5.6, 2.8, OriginDots::Auto),
             Kind::PlainRectNoDots => plain(14.0, 5.6, 2.8, OriginDots::None),
             Kind::PlainRectThin => plain(14.0, 5.6, 4.6, OriginDots::Auto),
+            _ => unreachable!("the sparse family is built by `printed_target`"),
         };
         t.expect("valid matrix target")
     }
@@ -370,6 +470,9 @@ fn detector(
     if std::env::var("MATRIX_FIXED_RADII").is_ok() {
         config.advanced.photometric.estimate_print_radii = false;
     }
+    if let Ok(floor) = std::env::var("MATRIX_FLOOR") {
+        config.advanced.photometric.center_floor_rel = floor.parse().expect("MATRIX_FLOOR");
+    }
     Detector::with_config(config)
 }
 
@@ -455,13 +558,22 @@ fn homography_rms(
     Some(rms(&errs))
 }
 
-/// Projective-centre RMS of one exposure.
-fn projective_rms(res: &DetectionResult, truth: &Truth, h: &[[f64; 3]; 3]) -> f64 {
+/// Projective-centre RMS of one exposure, over the markers `kind` scores.
+fn projective_rms(
+    res: &DetectionResult,
+    truth: &Truth,
+    h: &[[f64; 3]; 3],
+    target: &TargetLayout,
+    kind: Kind,
+) -> f64 {
     let errs: Vec<f64> = res
         .detected_markers
         .iter()
         .filter_map(|m| {
             let i = truth.cell_of(m, h).ok()?;
+            if !kind.scores(target.cells()[i].id) {
+                return None;
+            }
             let t = truth.centers[i];
             Some((m.center[0] - t[0]).hypot(m.center[1] - t[1]))
         })
@@ -470,8 +582,12 @@ fn projective_rms(res: &DetectionResult, truth: &Truth, h: &[[f64; 3]; 3]) -> f6
 }
 
 /// Run one cell: `n_seeds` photometric exposures plus a projective baseline.
+///
+/// `board` is the target as printed; the detector is given the nominal one
+/// (they differ by `MATRIX_PRINT_GAIN_MM`).
 fn run_cell(board: &BoardRaster, cell: &Cell, n_seeds: u64, size: [u32; 2]) -> CellResult {
-    let target = &board.target;
+    let nominal = cell.kind.target();
+    let target = &nominal;
     let spec = spec_for(cell, target, size);
     let rad: Radiance = radiance(board, &spec);
     let truth = Truth::new(target, &rad.h, size, spec.px_per_mm);
@@ -524,13 +640,17 @@ fn run_cell(board: &BoardRaster, cell: &Cell, n_seeds: u64, size: [u32; 2]) -> C
         let (res, diag, inflations_of) = detect_photometric(&photometric, &scene.image);
         if seed == 0 {
             let res_p = projective.detect(&scene.image).expect("detect");
-            out.rms_projective = projective_rms(&res_p, &truth, &rad.h);
+            out.rms_projective = projective_rms(&res_p, &truth, &rad.h, target, cell.kind);
             out.h_rms_projective = homography_rms(&res_p, target, &truth, size);
             out.h_rms_photometric = homography_rms(&res, target, &truth, size);
         }
         out.n_detected += res.detected_markers.len() as f64;
         out.radii_by_seed.push(diag.photometric_print_radii_mm);
         for (index, (m, d)) in res.detected_markers.iter().zip(&diag.markers).enumerate() {
+            let cell_of = truth.cell_of(m, &rad.h);
+            if cell_of.is_ok_and(|i| !cell.kind.scores(target.cells()[i].id)) {
+                continue;
+            }
             let status = d
                 .photometric
                 .as_ref()
@@ -544,7 +664,7 @@ fn run_cell(board: &BoardRaster, cell: &Cell, n_seeds: u64, size: [u32; 2]) -> C
                 out.n_located += 1.0;
             }
             *out.statuses.entry(status).or_default() += 1;
-            let Ok(idx) = truth.cell_of(m, &rad.h) else {
+            let Ok(idx) = cell_of else {
                 out.n_wrong += 1;
                 continue;
             };
@@ -589,7 +709,7 @@ fn run_cell(board: &BoardRaster, cell: &Cell, n_seeds: u64, size: [u32; 2]) -> C
     out.exposure = exposure_stats(
         &samples,
         &out.radii_by_seed,
-        true_print_radii(target),
+        true_print_radii(&board.target),
         if target.is_coded() { 3 } else { 1 },
         psf_moments(spec.psf, true)[0],
         n_seeds,
@@ -1112,6 +1232,7 @@ fn selected_kinds() -> Vec<Kind> {
     match std::env::var("MATRIX_KINDS") {
         Ok(list) => KINDS
             .into_iter()
+            .chain(SPARSE_KINDS)
             .filter(|k| list.split(',').any(|n| n.trim() == k.name()))
             .collect(),
         Err(_) => KINDS.to_vec(),
@@ -1156,20 +1277,23 @@ fn parallel_map<T: Sync, R: Send>(items: &[T], f: impl Fn(&T) -> R + Sync) -> Ve
 /// Run `cells` in parallel (they share one raster per kind and scale) and
 /// print them in order.
 fn run_cells(cells: &[Cell], n_seeds: u64, size: [u32; 2]) -> Vec<CellResult> {
-    let mut rasters: BTreeMap<(usize, u64), BoardRaster> = BTreeMap::new();
+    let gain: f32 = env_or("MATRIX_PRINT_GAIN_MM", 0.0);
+    let mut rasters: BTreeMap<(&str, u64), BoardRaster> = BTreeMap::new();
     for c in cells {
-        let k = KINDS.iter().position(|k| *k == c.kind).unwrap();
         rasters
-            .entry((k, c.outer_radius_px.to_bits()))
+            .entry((c.kind.name(), c.outer_radius_px.to_bits()))
             .or_insert_with(|| {
-                let target = c.kind.target();
-                let dpi = raster_dpi(&target, c.outer_radius_px);
-                BoardRaster::with_dpi(target, dpi)
+                let dpi = raster_dpi(&c.kind.target(), c.outer_radius_px);
+                let printed = if gain == 0.0 {
+                    c.kind.target()
+                } else {
+                    c.kind.printed_target(gain)
+                };
+                BoardRaster::with_dpi(printed, dpi)
             });
     }
     let results = parallel_map(cells, |c| {
-        let k = KINDS.iter().position(|k| *k == c.kind).unwrap();
-        let board = &rasters[&(k, c.outer_radius_px.to_bits())];
+        let board = &rasters[&(c.kind.name(), c.outer_radius_px.to_bits())];
         run_cell(board, c, n_seeds, size)
     });
     print_header();
@@ -1377,6 +1501,39 @@ fn photometric_scale_matrix() {
             );
         }
     }
+}
+
+/// The sparse coded board's coded and plain cells against the fully coded and
+/// the plain board of its geometry: outer radius {17, 25} px × blur {1, 2.5}
+/// × tilt {0, 30°}, contrast 80. `MATRIX_PRINT_GAIN_MM` prints every ink edge
+/// that far into the paper (the detector keeps the nominal target), so the
+/// per-image print-radii estimate has something to recover.
+#[test]
+#[ignore = "benchmark; run in release with --ignored --nocapture"]
+fn photometric_sparse_matrix() {
+    let n_seeds = env_or("MATRIX_SEEDS", 6u64);
+    let kinds = match std::env::var("MATRIX_KINDS") {
+        Ok(_) => selected_kinds(),
+        Err(_) => SPARSE_KINDS.to_vec(),
+    };
+    let mut cells = Vec::new();
+    for kind in kinds {
+        for outer_radius_px in [17.0, 25.0] {
+            for blur in [1.0, 2.5] {
+                for tilt in [0.0, 30.0] {
+                    cells.push(Cell {
+                        kind,
+                        outer_radius_px,
+                        blur,
+                        contrast: 80.0,
+                        tilt,
+                        effect: Effect::None,
+                    });
+                }
+            }
+        }
+    }
+    run_cells(&cells, n_seeds, [720, 540]);
 }
 
 /// Model misfit: PSFs and responses the photometric model cannot represent,

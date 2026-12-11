@@ -29,7 +29,7 @@ proposal-diagnostics fields, see [Detection Output Format](../output-format.md).
 | `homography_frame` | `DetectionFrame` | Coordinate frame of the `homography` matrix (`Image` or `Working`). |
 | `image_size` | `[u32; 2]` | Image dimensions as `[width, height]`. |
 | `homography` | `Option<[[f64; 3]; 3]>` | 3x3 row-major board-to-output-frame homography. Present when 4 or more markers were decoded. |
-| `board_frame` | `Option<BoardFrame>` | Reference frame of `grid_coord` / `board_xy_mm` / `homography` outputs: `Absolute` or `RelativeCanonical`. `None` when no grid assignment took place (no markers labeled). Coded targets are always `Absolute`; plain targets are `Absolute` only when origin fiducials resolved the board origin. See [Origin Fiducials](../targets/origin-fiducials.md). |
+| `board_frame` | `Option<BoardFrame>` | Reference frame of `grid_coord` / `board_xy_mm` / `homography` outputs: `Absolute` or `RelativeCanonical`. `None` when no grid assignment took place (no markers labeled). Targets with codes (fully or sparsely coded) are always `Absolute` -- a view their codes cannot anchor is reported without labels; plain targets are `Absolute` only when origin fiducials resolved the board origin. See [Origin Fiducials](../targets/origin-fiducials.md). |
 | `self_undistort` | `Option<SelfUndistortResult>` | Estimated division-model distortion correction, present when self-undistort mode was used. |
 
 `DetectionResult` no longer carries a `ransac` field — the RANSAC homography
@@ -74,9 +74,11 @@ if let Some(stats) = &diagnostics.ransac {
 grid-labeled outputs (`grid_coord`, `board_xy_mm`, and the homography's source
 plane) are available:
 
-- **`Absolute`** -- outputs are absolute board-frame values. Always the case
-  for coded targets (decoded IDs anchor markers to physical cells); for plain
-  targets, only when origin fiducials resolved the board origin.
+- **`Absolute`** -- outputs are absolute board-frame values: every labeled
+  marker is identified by its board cell, with the cell's ID when it carries
+  one. Always the case for targets with codes -- fully or sparsely coded
+  (decoded IDs anchor the board); for plain targets, only when origin
+  fiducials resolved the board origin.
 - **`RelativeCanonical`** -- origin unresolved: `grid_coord` is in a canonical
   relative frame (non-negative, `+u` roughly along image `+x`); `board_xy_mm`
   is absent on every labeled marker.

@@ -1,0 +1,665 @@
+//! Sparse coded targets end to end (ADR-030): only the cells on a period-`k`
+//! sublattice carry a code; every other cell prints the coded marker's filled
+//! footprint. Each scene is rendered by the crate's own PNG renderer, imaged
+//! through a perspective camera (tilt, in-plane rotation — never a flip),
+//! blurred and noised, and detected.
+//!
+//! What every scene must show (precision first): no marker labeled with a
+//! cell it is not the ring of, no ID on a cell that carries none, no wrong ID.
+//! What an anchored view must show: every reported marker identified by its
+//! cell — `grid_coord` and `board_xy_mm` — coded cells with their ID, plain
+//! cells without one, in the absolute frame. A view with too few codes to
+//! anchor comes back without labels (a target with codes defines its frame by
+//! them; there is no relative frame for it).
+//!
+//! The scene tests take seconds each in an optimized build and are skipped in
+//! an unoptimized one unless `RINGGRID_SLOW_TESTS` is set:
+//! `cargo test --release -p ringgrid --test sparse_target_e2e -- --nocapture`
+//! prints the per-scene table.
+
+mod support;
+
+use std::num::NonZeroU32;
+
+use ringgrid::{
+    BoardFrame, CodebookProfile, CodedRingSpec, DetectionResult, Detector, HexGeometry,
+    LatticeGeometry, MarkerCoding, MarkerScalePrior, RectGeometry, RingGeometry, TargetLayout,
+};
+use support::blur_scene::{BoardRaster, Psf, Scene, SceneSpec, expose, radiance_from_reflectance};
+
+fn run_slow() -> bool {
+    !cfg!(debug_assertions) || std::env::var_os("RINGGRID_SLOW_TESTS").is_some()
+}
+
+fn coding(k: u32) -> MarkerCoding {
+    MarkerCoding::Coded16(CodedRingSpec {
+        ring_width_mm: 1.152,
+        codebook_profile: CodebookProfile::Base,
+        code_period: NonZeroU32::new(k).expect("non-zero period"),
+        id_assignment: None,
+    })
+}
+
+const RING: RingGeometry = RingGeometry {
+    outer_radius_mm: 4.8,
+    inner_radius_mm: 3.2,
+};
+
+/// The default hex board (15 rows × 14, 203 cells) coding every `k`-th cell:
+/// 56 coded cells at `k = 2`, 23 at `k = 3`.
+fn sparse_hex(k: u32) -> TargetLayout {
+    let lattice = LatticeGeometry::Hex(HexGeometry {
+        rows: 15,
+        long_row_cols: 14,
+        pitch_mm: 8.0,
+    });
+    TargetLayout::new(format!("sparse_hex_k{k}"), lattice, RING, coding(k), None)
+        .expect("valid sparse hex")
+}
+
+/// A 20 × 20 rect board at 11 mm pitch coding every `k`-th cell: 100 coded
+/// cells at `k = 2`, 49 at `k = 3`.
+fn sparse_rect(k: u32) -> TargetLayout {
+    let lattice = LatticeGeometry::Rect(RectGeometry {
+        rows: 20,
+        cols: 20,
+        pitch_mm: 11.0,
+    });
+    TargetLayout::new(format!("sparse_rect_k{k}"), lattice, RING, coding(k), None)
+        .expect("valid sparse rect")
+}
+
+/// One synthetic view.
+#[derive(Clone, Copy)]
+struct View {
+    /// Drawn outer radius (px) at the image centre for a frontal view.
+    outer_radius_px: f64,
+    tilt_deg: f64,
+    roll_deg: f64,
+    blur_sigma_px: f64,
+    /// Board point (mm, from the board centre) imaged at the principal point.
+    look_mm: [f64; 2],
+    seed: u64,
+}
+
+impl View {
+    fn new(outer_radius_px: f64, tilt_deg: f64, roll_deg: f64, blur_sigma_px: f64) -> Self {
+        Self {
+            outer_radius_px,
+            tilt_deg,
+            roll_deg,
+            blur_sigma_px,
+            look_mm: [0.0, 0.0],
+            seed: 11,
+        }
+    }
+
+    fn looking_at(self, look_mm: [f64; 2]) -> Self {
+        Self { look_mm, ..self }
+    }
+}
+
+const IMAGE_SIZE: [u32; 2] = [1280, 960];
+
+fn spec(target: &TargetLayout, view: View) -> SceneSpec {
+    SceneSpec {
+        image_size: IMAGE_SIZE,
+        tilt_axis_deg: 25.0,
+        roll_deg: view.roll_deg,
+        board_center_mm: view.look_mm,
+        psf: Psf::Gaussian {
+            sigma: view.blur_sigma_px,
+        },
+        ..SceneSpec::for_target(
+            target,
+            view.outer_radius_px,
+            view.blur_sigma_px,
+            view.tilt_deg,
+            60.0,
+            view.seed,
+        )
+    }
+}
+
+/// Render `board` under `view`; `reflectance` may alter the printed board
+/// (an unreadable code band).
+fn render_with(board: &BoardRaster, view: View, reflectance: impl Fn([f64; 2]) -> f64) -> Scene {
+    let spec = spec(&board.target, view);
+    expose(
+        &radiance_from_reflectance(&board.target, &spec, [0.0; 2], reflectance),
+        &spec,
+        spec.seed,
+    )
+}
+
+fn render(board: &BoardRaster, view: View) -> Scene {
+    render_with(board, view, |xy| board.reflectance(xy))
+}
+
+fn detector(target: &TargetLayout, view: View) -> Detector {
+    let d = 2.0 * view.outer_radius_px as f32;
+    Detector::with_marker_scale(target.clone(), MarkerScalePrior::new(0.5 * d, 1.6 * d))
+}
+
+/// A board cell as imaged.
+struct TruthCell {
+    coord: [i32; 2],
+    id: Option<usize>,
+    /// Projected centre (px).
+    center: [f64; 2],
+    /// Distance (px) to the nearest neighbouring cell's projection.
+    pitch_px: f64,
+}
+
+/// Every board cell as imaged, and which are in view.
+struct Truth {
+    cells: Vec<TruthCell>,
+    /// Cells whose whole outer ring lies inside the image (and inside the
+    /// printed disc of an isolated board).
+    visible: Vec<[i32; 2]>,
+}
+
+impl Truth {
+    fn of(scene: &Scene, target: &TargetLayout, printed: Option<([f64; 2], f64)>) -> Self {
+        let spacing = f64::from(target.min_center_spacing_mm());
+        let r = f64::from(target.outer_draw_radius_mm());
+        let [w, h] = IMAGE_SIZE.map(f64::from);
+        let mut cells = Vec::new();
+        let mut visible = Vec::new();
+        for c in target.cells() {
+            let xy = [f64::from(c.xy_mm[0]), f64::from(c.xy_mm[1])];
+            let p = scene.project(xy);
+            let pitch = (0..6)
+                .map(|k| {
+                    let a = f64::from(k) * std::f64::consts::FRAC_PI_3;
+                    let q = scene.project([xy[0] + spacing * a.cos(), xy[1] + spacing * a.sin()]);
+                    (q[0] - p[0]).hypot(q[1] - p[1])
+                })
+                .fold(f64::INFINITY, f64::min);
+            cells.push(TruthCell {
+                coord: [c.coord.u, c.coord.v],
+                id: c.id,
+                center: p,
+                pitch_px: pitch,
+            });
+            let in_view = (0..32).all(|k| {
+                let a = f64::from(k) * std::f64::consts::TAU / 32.0;
+                let q = scene.project([xy[0] + r * a.cos(), xy[1] + r * a.sin()]);
+                q[0] >= 2.0 && q[1] >= 2.0 && q[0] <= w - 3.0 && q[1] <= h - 3.0
+            });
+            let printed = printed.is_none_or(|(centre, radius)| {
+                (xy[0] - centre[0]).hypot(xy[1] - centre[1]) + r <= radius
+            });
+            if in_view && printed {
+                visible.push([c.coord.u, c.coord.v]);
+            }
+        }
+        Self { cells, visible }
+    }
+
+    /// The cell whose ring a centre is (within half a pitch), with its ID.
+    fn cell_at(&self, center: [f64; 2]) -> Option<([i32; 2], Option<usize>)> {
+        let dist = |c: &TruthCell| (c.center[0] - center[0]).hypot(c.center[1] - center[1]);
+        self.cells
+            .iter()
+            .filter(|c| dist(c) < 0.5 * c.pitch_px)
+            .min_by(|a, b| dist(a).total_cmp(&dist(b)))
+            .map(|c| (c.coord, c.id))
+    }
+}
+
+/// Per-scene outcome.
+#[derive(Debug, Default)]
+struct Tally {
+    visible: usize,
+    visible_coded: usize,
+    reported: usize,
+    /// Labeled markers on their true cell, with the cell's ID (or none) and
+    /// board position.
+    correct: usize,
+    correct_coded: usize,
+    correct_plain: usize,
+    /// Labeled markers whose ring is another cell's (or no cell's).
+    wrong_cell: usize,
+    /// Markers carrying an ID their ring's cell does not carry, or a
+    /// correctly labeled marker without its cell's ID.
+    wrong_id: usize,
+    /// Correctly labeled markers whose `board_xy_mm` is not their cell's.
+    wrong_board_xy: usize,
+    /// Markers without a label.
+    unlabeled: usize,
+    frame: Option<BoardFrame>,
+    complete: Option<bool>,
+}
+
+fn tally(truth: &Truth, target: &TargetLayout, result: &DetectionResult) -> Tally {
+    let mut t = Tally {
+        visible: truth.visible.len(),
+        visible_coded: truth
+            .visible
+            .iter()
+            .filter(|c| {
+                target
+                    .id_of(projective_grid::Coord::new(c[0], c[1]))
+                    .is_some()
+            })
+            .count(),
+        reported: result.detected_markers.len(),
+        frame: result.board_frame,
+        complete: result.board_complete,
+        ..Tally::default()
+    };
+    for m in &result.detected_markers {
+        let truth_cell = truth.cell_at(m.center);
+        let expected_id = truth_cell.and_then(|(_, id)| id);
+        if m.id.is_some() && m.id != expected_id {
+            t.wrong_id += 1;
+        }
+        let Some(label) = m.grid_coord else {
+            t.unlabeled += 1;
+            continue;
+        };
+        match truth_cell {
+            Some((coord, id)) if coord == label => {
+                t.correct += 1;
+                if id.is_some() {
+                    t.correct_coded += 1;
+                } else {
+                    t.correct_plain += 1;
+                }
+                if m.id.is_none() && id.is_some() {
+                    t.wrong_id += 1;
+                }
+                let xy = target
+                    .cell_xy_mm(projective_grid::Coord::new(label[0], label[1]))
+                    .map(|xy| [f64::from(xy[0]), f64::from(xy[1])]);
+                if m.board_xy_mm != xy {
+                    t.wrong_board_xy += 1;
+                }
+            }
+            _ => t.wrong_cell += 1,
+        }
+    }
+    t
+}
+
+fn print_row(name: &str, t: &Tally) {
+    println!(
+        "| {name} | {} ({} coded) | {} | {} ({} coded / {} plain) | {} | {} | {} | {:?} | {:?} |",
+        t.visible,
+        t.visible_coded,
+        t.reported,
+        t.correct,
+        t.correct_coded,
+        t.correct_plain,
+        t.wrong_cell,
+        t.wrong_id,
+        t.unlabeled,
+        t.frame,
+        t.complete,
+    );
+}
+
+/// The precision contract every scene meets, anchored or not.
+fn assert_precise(name: &str, t: &Tally) {
+    assert_eq!(t.wrong_cell, 0, "{name}: markers labeled with a wrong cell");
+    assert_eq!(t.wrong_id, 0, "{name}: wrong or missing IDs");
+    assert_eq!(t.wrong_board_xy, 0, "{name}: wrong board positions");
+}
+
+/// An anchored view: absolute frame, every reported marker identified, at
+/// least `min_recall` of the visible cells, plain cells among them.
+fn assert_anchored(name: &str, t: &Tally, min_recall: f64) {
+    assert_precise(name, t);
+    assert_eq!(t.frame, Some(BoardFrame::Absolute), "{name}: not anchored");
+    assert_eq!(
+        t.unlabeled, 0,
+        "{name}: unlabeled markers on an anchored board"
+    );
+    assert!(
+        t.correct as f64 >= min_recall * t.visible as f64,
+        "{name}: identified {} of {} visible cells",
+        t.correct,
+        t.visible
+    );
+    assert!(t.correct_plain > 0, "{name}: no plain cell identified");
+}
+
+fn detect_scene(target: &TargetLayout, scene: &Scene, view: View) -> DetectionResult {
+    detector(target, view).detect(&scene.image).expect("detect")
+}
+
+/// Run a full-board view of `target` and return its tally.
+fn full_view(name: &str, target: &TargetLayout, view: View) -> Tally {
+    let board = BoardRaster::new(target.clone());
+    let scene = render(&board, view);
+    let result = detect_scene(target, &scene, view);
+    let t = tally(&Truth::of(&scene, target, None), target, &result);
+    print_row(name, &t);
+    t
+}
+
+fn targets() -> Vec<(&'static str, TargetLayout)> {
+    vec![
+        ("hex k2", sparse_hex(2)),
+        ("hex k3", sparse_hex(3)),
+        ("rect k2", sparse_rect(2)),
+        ("rect k3", sparse_rect(3)),
+    ]
+}
+
+/// Outer radius (px) that puts the whole board well inside the frame.
+fn fitting_radius(target: &TargetLayout) -> f64 {
+    let (lo, hi) = target.marker_bounds_mm().expect("non-empty board");
+    let r = f64::from(target.outer_draw_radius_mm());
+    let span = f64::from(hi[0] - lo[0]).max(f64::from(hi[1] - lo[1])) + 2.0 * r;
+    // The board's diagonal fits the shorter image side at any rotation.
+    0.8 * f64::from(IMAGE_SIZE[1]) / (span * std::f64::consts::SQRT_2) * r
+}
+
+#[test]
+fn full_views_identify_every_cell() {
+    if !run_slow() {
+        eprintln!("skipped in an unoptimized build (set RINGGRID_SLOW_TESTS=1)");
+        return;
+    }
+    println!(
+        "| scene | visible | reported | correct | wrong cell | wrong ID | unlabeled | frame | complete |"
+    );
+    println!("|---|---|---|---|---|---|---|---|---|");
+    for (name, target) in targets() {
+        let r = fitting_radius(&target);
+        // Near-frontal: the whole board in view, so the board is complete.
+        let t = full_view(
+            &format!("{name} frontal"),
+            &target,
+            View::new(r, 8.0, 0.0, 0.8),
+        );
+        assert_anchored(name, &t, 1.0);
+        assert_eq!(t.visible, target.n_cells(), "{name}: whole board in view");
+        assert_eq!(t.complete, Some(true), "{name}: complete board");
+        // Tilted, blurred, rotated by an arbitrary angle.
+        let view = View {
+            seed: 23,
+            ..View::new(r, 35.0, 37.0, 1.2)
+        };
+        let t = full_view(&format!("{name} tilt 35 roll 37 blur 1.2"), &target, view);
+        // Recall here is the view's (blur at ~13 px rings), not the
+        // sparsity's: a fully coded board identifies as many (rect: 359 of
+        // 400 at k = 1, 2 and 356 at k = 3).
+        assert_anchored(name, &t, 0.85);
+    }
+}
+
+#[test]
+fn lattice_rotations_anchor_the_true_placement() {
+    if !run_slow() {
+        eprintln!("skipped in an unoptimized build (set RINGGRID_SLOW_TESTS=1)");
+        return;
+    }
+    // Rotations by the lattice angle map the coded sublattice onto itself:
+    // only the codes tell the placements apart.
+    for (name, target, angles) in [
+        ("hex k2", sparse_hex(2), [60.0, 120.0, 180.0]),
+        ("hex k3", sparse_hex(3), [60.0, 240.0, 300.0]),
+        ("rect k2", sparse_rect(2), [90.0, 180.0, 270.0]),
+        ("rect k3", sparse_rect(3), [90.0, 180.0, 270.0]),
+    ] {
+        let r = fitting_radius(&target);
+        for angle in angles {
+            let t = full_view(
+                &format!("{name} roll {angle}"),
+                &target,
+                View::new(r, 20.0, angle, 1.0),
+            );
+            assert_anchored(name, &t, 0.95);
+        }
+    }
+}
+
+/// A crop around board point `look_mm`, at a scale showing about `cells`
+/// cells across the shorter image side.
+fn crop_view(target: &TargetLayout, look_mm: [f64; 2], cells: f64, roll_deg: f64) -> View {
+    let spacing = f64::from(target.min_center_spacing_mm());
+    let r = f64::from(target.outer_draw_radius_mm());
+    let px_per_mm = f64::from(IMAGE_SIZE[1]) / (cells * spacing);
+    View::new(px_per_mm * r, 15.0, roll_deg, 1.0).looking_at(look_mm)
+}
+
+/// Board point (mm from the board centre) of the cell nearest the board
+/// centre that carries an ID (`coded`), or that neither carries one nor has
+/// a lattice neighbour that does.
+fn board_point(target: &TargetLayout, coded: bool) -> [f64; 2] {
+    let (lo, hi) = target.marker_bounds_mm().expect("non-empty board");
+    let mid = [
+        0.5 * f64::from(lo[0] + hi[0]),
+        0.5 * f64::from(lo[1] + hi[1]),
+    ];
+    let reach = 1.05 * f64::from(target.min_center_spacing_mm());
+    let near_code = |c: &ringgrid::TargetCell| {
+        target.cells().iter().any(|o| {
+            o.id.is_some()
+                && f64::from(o.xy_mm[0] - c.xy_mm[0]).hypot(f64::from(o.xy_mm[1] - c.xy_mm[1]))
+                    <= reach
+        })
+    };
+    let c = target
+        .cells()
+        .iter()
+        .filter(|c| if coded { c.id.is_some() } else { !near_code(c) })
+        .min_by(|a, b| {
+            let da = (f64::from(a.xy_mm[0]) - mid[0]).hypot(f64::from(a.xy_mm[1]) - mid[1]);
+            let db = (f64::from(b.xy_mm[0]) - mid[0]).hypot(f64::from(b.xy_mm[1]) - mid[1]);
+            da.total_cmp(&db)
+        })
+        .expect("cell");
+    [
+        f64::from(c.xy_mm[0]) - mid[0],
+        f64::from(c.xy_mm[1]) - mid[1],
+    ]
+}
+
+#[test]
+fn partial_views_with_a_few_codes_anchor() {
+    if !run_slow() {
+        eprintln!("skipped in an unoptimized build (set RINGGRID_SLOW_TESTS=1)");
+        return;
+    }
+    // About 2k × 2k cells around a central coded cell: four or more codes in
+    // view (more where the crop's corners reach further).
+    for (name, target, k) in [
+        ("hex k2", sparse_hex(2), 2.0),
+        ("hex k3", sparse_hex(3), 3.0),
+        ("rect k2", sparse_rect(2), 2.0),
+        ("rect k3", sparse_rect(3), 3.0),
+    ] {
+        let look = board_point(&target, true);
+        let view = crop_view(&target, look, 2.0 * k + 1.0, 21.0);
+        let board = BoardRaster::new(target.clone());
+        let scene = render(&board, view);
+        let result = detect_scene(&target, &scene, view);
+        let t = tally(&Truth::of(&scene, &target, None), &target, &result);
+        print_row(
+            &format!("{name} crop {}x{}", 2.0 * k + 1.0, 2.0 * k + 1.0),
+            &t,
+        );
+        assert_precise(name, &t);
+        assert!(
+            t.visible_coded >= 4,
+            "{name}: crop shows {} codes",
+            t.visible_coded
+        );
+        assert_anchored(name, &t, 0.8);
+    }
+}
+
+#[test]
+fn views_with_too_few_codes_are_not_labeled() {
+    if !run_slow() {
+        eprintln!("skipped in an unoptimized build (set RINGGRID_SLOW_TESTS=1)");
+        return;
+    }
+    // Only a disc of the board is printed (k = 3): one lattice ring around a
+    // plain cell without coded neighbours — no code in view — or two lattice
+    // rings around a coded cell — exactly one code, the next ones are three
+    // steps away. One code is never evidence (ADR-027): the view comes back
+    // without IDs, labels or board positions — never with a guessed
+    // placement. An isolated patch has no lattice context for completion, so
+    // its rings come from proposals alone; a tight scale prior keeps enough of
+    // them for the labeling and anchor to run.
+    for (name, target) in [("hex k3", sparse_hex(3)), ("rect k3", sparse_rect(3))] {
+        for coded_centre in [false, true] {
+            let spacing = f64::from(target.min_center_spacing_mm());
+            let r = f64::from(target.outer_draw_radius_mm());
+            let (lo, hi) = target.marker_bounds_mm().expect("non-empty board");
+            let mid = [
+                0.5 * f64::from(lo[0] + hi[0]),
+                0.5 * f64::from(lo[1] + hi[1]),
+            ];
+            let look = board_point(&target, coded_centre);
+            let centre_mm = [look[0] + mid[0], look[1] + mid[1]];
+            let (rings, cells_across) = if coded_centre {
+                (2.1, 15.0)
+            } else {
+                (1.05, 12.0)
+            };
+            let keep = (centre_mm, rings * spacing + r);
+            let board = BoardRaster::new(target.clone()).isolated(keep.0, keep.1);
+            let view = crop_view(&target, look, cells_across, 33.0);
+            let scene = render(&board, view);
+            let d = 2.0 * view.outer_radius_px as f32;
+            let result = Detector::with_marker_scale(
+                target.clone(),
+                MarkerScalePrior::new(0.8 * d, 1.25 * d),
+            )
+            .detect(&scene.image)
+            .expect("detect");
+            let truth = Truth::of(&scene, &target, Some(keep));
+            let t = tally(&truth, &target, &result);
+            let n_codes = t.visible_coded;
+            print_row(&format!("{name} isolated, {n_codes} code(s)"), &t);
+            assert_eq!(n_codes, usize::from(coded_centre), "{name}: codes in view");
+            assert!(t.visible >= 5, "{name}: {} cells printed", t.visible);
+            // Enough rings fitted for the anchor to have had a chance.
+            assert!(t.reported >= 4, "{name}: {} rings fitted", t.reported);
+            assert_precise(name, &t);
+            assert!(
+                result
+                    .detected_markers
+                    .iter()
+                    .all(|m| m.id.is_none() && m.grid_coord.is_none() && m.board_xy_mm.is_none()),
+                "{name}: a view with {n_codes} code(s) must not be labeled"
+            );
+            assert_ne!(t.frame, Some(BoardFrame::Absolute), "{name}");
+            assert!(result.homography.is_none(), "{name}: no homography");
+        }
+    }
+}
+
+#[test]
+fn an_unreadable_coded_cell_takes_its_id_from_the_lattice() {
+    if !run_slow() {
+        eprintln!("skipped in an unoptimized build (set RINGGRID_SLOW_TESTS=1)");
+        return;
+    }
+    for (name, target) in [("hex k2", sparse_hex(2)), ("rect k3", sparse_rect(3))] {
+        let (lo, hi) = target.marker_bounds_mm().expect("non-empty board");
+        let mid = [
+            0.5 * f64::from(lo[0] + hi[0]),
+            0.5 * f64::from(lo[1] + hi[1]),
+        ];
+        let look = board_point(&target, true);
+        let centre_mm = [look[0] + mid[0], look[1] + mid[1]];
+        let (b0, b1) = target.code_band_bounds_mm().expect("coded target");
+        let board = BoardRaster::new(target.clone());
+        // The central coded cell's code band printed a uniform grey.
+        let smudge = |xy: [f64; 2]| {
+            let d = (xy[0] - centre_mm[0]).hypot(xy[1] - centre_mm[1]);
+            if d >= f64::from(b0) && d <= f64::from(b1) {
+                0.5
+            } else {
+                board.reflectance(xy)
+            }
+        };
+        let view = View::new(fitting_radius(&target), 20.0, 13.0, 0.8);
+        let scene = render_with(&board, view, smudge);
+        let result = detect_scene(&target, &scene, view);
+        let t = tally(&Truth::of(&scene, &target, None), &target, &result);
+        print_row(&format!("{name} one code band unreadable"), &t);
+        assert_anchored(name, &t, 0.95);
+        let cell = target
+            .cells()
+            .iter()
+            .find(|c| {
+                (f64::from(c.xy_mm[0]) - centre_mm[0]).hypot(f64::from(c.xy_mm[1]) - centre_mm[1])
+                    < 1e-3
+            })
+            .expect("centre cell");
+        let marker = result
+            .detected_markers
+            .iter()
+            .find(|m| m.grid_coord == Some([cell.coord.u, cell.coord.v]))
+            .expect("the unreadable coded cell is reported");
+        assert_eq!(marker.id, cell.id, "{name}: ID from the cell");
+    }
+}
+
+#[test]
+fn plain_cell_decodes_are_rare_and_never_reported() {
+    if !run_slow() {
+        eprintln!("skipped in an unoptimized build (set RINGGRID_SLOW_TESTS=1)");
+        return;
+    }
+    // Raw fit-decode output (`use_global_filter = false`: no grid, anchor or
+    // completion) against the full pipeline on the same scenes. A filled
+    // footprint has no code band and mostly reads as `LowContrast`, but not
+    // always: an ellipse fitted a little small or off-shape samples the hole
+    // edge on part of the band, and a random 16-bit word is one of the 893
+    // base codewords at some rotation about one time in five. Such a decode
+    // is a misread — the pipeline takes the ring out of the labeling — and
+    // must never reach the output.
+    let mut n_plain_fits = 0usize;
+    let mut n_plain_decodes = 0usize;
+    let mut n_coded_decodes = 0usize;
+    for (name, target) in targets() {
+        let r = fitting_radius(&target);
+        for (i, blur) in [0.6, 1.2, 2.0].into_iter().enumerate() {
+            let view = View {
+                seed: 40 + i as u64,
+                ..View::new(r, 30.0, 17.0 + 40.0 * i as f64, blur)
+            };
+            let board = BoardRaster::new(target.clone());
+            let scene = render(&board, view);
+            let truth = Truth::of(&scene, &target, None);
+            let detector = detector(&target, view);
+            let mut raw_config = detector.config().clone();
+            raw_config.advanced.use_global_filter = false;
+            let raw = Detector::with_config(raw_config)
+                .detect(&scene.image)
+                .expect("detect");
+            for m in &raw.detected_markers {
+                match truth.cell_at(m.center) {
+                    Some((_, None)) => {
+                        n_plain_fits += 1;
+                        n_plain_decodes += usize::from(m.id.is_some());
+                    }
+                    Some((_, Some(_))) => n_coded_decodes += usize::from(m.id.is_some()),
+                    None => {}
+                }
+            }
+            let result = detector.detect(&scene.image).expect("detect");
+            let t = tally(&truth, &target, &result);
+            print_row(&format!("{name} tilt 30 blur {blur}"), &t);
+            assert_precise(&format!("{name} blur {blur}"), &t);
+        }
+    }
+    println!(
+        "raw fit-decode: {n_plain_decodes} decodes on {n_plain_fits} plain-cell fits, \
+         {n_coded_decodes} on coded cells"
+    );
+    assert!(n_plain_fits > 1000, "plain-cell fits: {n_plain_fits}");
+    assert!(
+        n_plain_decodes * 200 <= n_plain_fits,
+        "plain-cell decodes: {n_plain_decodes} of {n_plain_fits}"
+    );
+}

@@ -631,6 +631,33 @@ impl Default for TargetLayout {
     }
 }
 
+/// The default hex board (15 rows × 14, 203 cells) coding every `k`-th cell
+/// along both lattice axes (ADR-030): 56 coded cells at `k = 2`, 23 at
+/// `k = 3`. Shared by the pipeline's unit tests.
+#[cfg(test)]
+pub(crate) fn sparse_coded_hex(k: u32) -> TargetLayout {
+    TargetLayout::new(
+        format!("sparse_hex_k{k}"),
+        LatticeGeometry::Hex(HexGeometry {
+            rows: 15,
+            long_row_cols: 14,
+            pitch_mm: 8.0,
+        }),
+        RingGeometry {
+            outer_radius_mm: 4.8,
+            inner_radius_mm: 3.2,
+        },
+        MarkerCoding::Coded16(CodedRingSpec {
+            ring_width_mm: 1.152,
+            codebook_profile: CodebookProfile::Base,
+            code_period: std::num::NonZeroU32::new(k).expect("non-zero period"),
+            id_assignment: None,
+        }),
+        None,
+    )
+    .expect("valid sparse hex")
+}
+
 /// Deterministic geometry-derived name for coded hex targets, matching the
 /// scheme legacy v4 boards used so v4 and v5 flows produce identical names for
 /// identical geometry.

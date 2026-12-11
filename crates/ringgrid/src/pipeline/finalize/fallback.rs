@@ -1,10 +1,11 @@
 //! Fallbacks for views the grid-first path cannot label or anchor.
 //!
-//! - [`finalize_decode_anchored_fallback`] (coded targets): ID correction
-//!   (hex lattices), then a global RANSAC homography over decoded markers that
-//!   the rings' own decodes must corroborate, completion grown from the
-//!   identified patch, final H refit and geometric verify. Without such a
-//!   homography it fails closed: markers without IDs.
+//! - [`finalize_decode_anchored_fallback`] (targets whose cells carry codes):
+//!   ID correction (fully coded hex lattices), then a global RANSAC homography
+//!   over decoded markers that the rings' own decodes must corroborate,
+//!   completion of every board cell grown from the identified patch, final H
+//!   refit and geometric verify. Without such a homography it fails closed:
+//!   markers without IDs or labels.
 //! - [`finalize_unlabeled_result`]: markers pass through with their decoded IDs
 //!   and no homography (plain targets without a grid, and the
 //!   `use_global_filter = false` opt-out).
@@ -22,8 +23,9 @@ use super::{annotate_radius_ratios, apply_marker_fixup};
 use crate::detector::MarkerRecord;
 use crate::homography::RansacStats;
 use crate::pipeline::{
-    CompletionScope, DetectConfig, DetectionFrame, PipelineResult, apply_projective_centers,
-    complete_with_h, global_filter, matrix3_to_array, verify_and_correct_ids,
+    BoardFrame, CompletionScope, DetectConfig, DetectionFrame, PipelineResult,
+    apply_projective_centers, complete_with_h, global_filter, matrix3_to_array,
+    verify_and_correct_ids,
 };
 use crate::pixelmap::PixelMapper;
 
@@ -99,7 +101,13 @@ pub(super) fn finalize_unlabeled_result(
     let markers_in = corrected_markers.len();
 
     let fixup_start = Instant::now();
-    apply_marker_fixup(gray, &mut corrected_markers, config, mapper);
+    apply_marker_fixup(
+        gray,
+        &mut corrected_markers,
+        config,
+        mapper,
+        BoardFrame::Absolute,
+    );
     let fixup_elapsed = fixup_start.elapsed();
 
     let map_to_image_start = Instant::now();
@@ -110,7 +118,11 @@ pub(super) fn finalize_unlabeled_result(
     let map_to_image_elapsed = map_to_image_start.elapsed();
 
     let sync_start = Instant::now();
-    sync_marker_board_correspondence_with_logging(&mut corrected_markers, &config.target);
+    sync_marker_board_correspondence_with_logging(
+        &mut corrected_markers,
+        &config.target,
+        BoardFrame::Absolute,
+    );
     let sync_elapsed = sync_start.elapsed();
     annotate_radius_ratios(&mut corrected_markers, config);
 
@@ -140,10 +152,10 @@ pub(super) fn finalize_unlabeled_result(
     result
 }
 
-/// Decode-anchored fallback for coded views without an anchored grid. ID
-/// correction runs here only: it is the one stage that can still recover IDs
-/// when the lattice labeler finds no grid (hex targets only — it is a
-/// hex-neighbor consensus).
+/// Decode-anchored fallback for views of a target with codes without an
+/// anchored grid. ID correction runs here only: it is the one stage that can
+/// still recover IDs when the lattice labeler finds no grid (fully coded hex
+/// targets only — it is a hex-neighbor consensus).
 pub(super) fn finalize_decode_anchored_fallback(
     gray: &GrayImage,
     mut corrected_markers: Vec<MarkerRecord>,
@@ -184,7 +196,7 @@ pub(super) fn finalize_decode_anchored_fallback(
         &mut final_markers,
         &mut Vec::new(),
         config,
-        CompletionScope::CodedPatch,
+        CompletionScope::BoardPatch,
         mapper,
     );
     let completion_elapsed = completion_start.elapsed();
@@ -193,7 +205,13 @@ pub(super) fn finalize_decode_anchored_fallback(
         apply_projective_centers(&mut final_markers[n_before_completion..], config);
     }
 
-    apply_marker_fixup(gray, &mut final_markers, config, mapper);
+    apply_marker_fixup(
+        gray,
+        &mut final_markers,
+        config,
+        mapper,
+        BoardFrame::Absolute,
+    );
     drop_unmappable_markers_with_warning(&mut final_markers, mapper);
 
     let (final_h_mat, final_ransac) = phase_final_h(
@@ -206,7 +224,11 @@ pub(super) fn finalize_decode_anchored_fallback(
     // Sync id → board_xy_mm before the gate. This is id-only (no center-frame
     // dependency), so it is safe ahead of the image remap and gives the global
     // reprojection test the board positions it needs.
-    sync_marker_board_correspondence_with_logging(&mut final_markers, &config.target);
+    sync_marker_board_correspondence_with_logging(
+        &mut final_markers,
+        &config.target,
+        BoardFrame::Absolute,
+    );
 
     // Final precision-first geometric verification, in the working frame (where
     // `final_h` was fit), over all markers including completed ones — before
@@ -256,15 +278,13 @@ fn phase_id_correction(markers: &mut Vec<MarkerRecord>, config: &DetectConfig) {
 }
 
 /// ID correction is a hex-neighbor BFS consensus over decoded IDs; it applies
-/// only to hex coded targets (rect coded fallbacks rely on the global filter +
-/// geometric verify alone, plain targets carry no IDs).
+/// only where the target has such neighbourhoods
+/// ([`crate::detector::id_correction::applies_to`]: fully coded hex targets).
+/// Elsewhere the fallback relies on the global filter + geometric verify
+/// alone.
 fn id_correction_applies(config: &DetectConfig) -> bool {
     config.advanced.id_correction.enable
-        && config.target.is_coded()
-        && matches!(
-            config.target.lattice_kind(),
-            projective_grid::LatticeKind::Hex
-        )
+        && crate::detector::id_correction::applies_to(&config.target)
 }
 
 fn log_id_correction_summary(stats: &crate::detector::id_correction::IdCorrectionStats) {

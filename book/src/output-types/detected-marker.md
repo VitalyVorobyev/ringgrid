@@ -19,12 +19,12 @@ fields, rather than with a struct literal.
 
 | Field | Type | Description |
 |-------|------|-------------|
-| `id` | `Option<usize>` | Codebook index in the active profile. `None` if decoding was rejected due to insufficient confidence or Hamming distance, or (always) for plain (uncoded) targets. |
-| `grid_coord` | `Option<[i32; 2]>` | Lattice cell coordinate `[u, v]` assigned to this marker, when grid assignment succeeded. **Both lattices are centered on cell `(0, 0)`** — hex uses axial coordinates, and rect runs `-(n-1)/2 ..= n-1-(n-1)/2` per axis (a 24-wide board is `-11..=12`). Coded targets: the board-frame cell of the decoded `id`. Plain targets: the frame is given by [`DetectionResult::board_frame`](detection-result.md) -- board-frame cell when `Absolute`, canonical relative-frame coordinate when `RelativeCanonical`. See [Origin Fiducials](../targets/origin-fiducials.md). |
+| `id` | `Option<usize>` | Codebook ID of the marker's cell, when the cell carries one. On an anchored board this is the cell's ID whether or not the ring's own code band decoded. `None` on a cell without an ID (every cell of a plain target, the uncoded cells of a sparse coded target) and on a marker that was not identified. |
+| `grid_coord` | `Option<[i32; 2]>` | Lattice cell coordinate `[u, v]` assigned to this marker, when grid assignment succeeded. **Both lattices are centered on cell `(0, 0)`** — hex uses axial coordinates, and rect runs `-(n-1)/2 ..= n-1-(n-1)/2` per axis (a 24-wide board is `-11..=12`). The frame is given by [`DetectionResult::board_frame`](detection-result.md): board-frame cell when `Absolute` (every identified marker, on a cell with an ID or without), canonical relative-frame coordinate when `RelativeCanonical` (plain targets whose origin was not resolved). See [Origin Fiducials](../targets/origin-fiducials.md). |
 | `confidence` | `f32` | How far the centre can be trusted, in `[0, 1]`: decode score (`1 − dist/6`, or arc coverage × RANSAC inlier ratio when undecoded) × outer RANSAC inlier ratio × `1/(1 + rms/2)` × centre support × border `min(1, d/2)` (`d` = distance to the image border in outer radii). For an edge-fitted centre (`center_source` outer ellipse or projective centre) the centre support is rim coverage `exp(−gap/(π/4))` × inner-edge ray agreement × sharpness `1/(1 + (w/3 px)²)` (`w` = outer edge width, `FitMetrics::outer_edge_width_px`); for an accepted photometric centre it is its precision `1/(1 + σ/0.03 px)` from its total centre error `σ = √(tr center_error_cov() / 2)` (the covariance plus the blur-gradient systematic `center_systematic_px`). Same formula for every `source`. `DetectConfig::min_confidence` (default 0.03) drops markers below it. |
 | `center` | `[f64; 2]` | Marker center in raw image pixel coordinates `[x, y]`. |
 | `center_mapped` | `Option<[f64; 2]>` | Marker center in working-frame coordinates. Present only when a `PixelMapper` is active. |
-| `board_xy_mm` | `Option<[f64; 2]>` | Board-space marker location in millimeters. Coded targets: present when `id` decodes to a valid `TargetLayout` cell. Plain targets: present only when [`DetectionResult::board_frame`](detection-result.md) is `Absolute` (origin resolved via fiducials); absent when `RelativeCanonical`. See [Origin Fiducials](../targets/origin-fiducials.md). |
+| `board_xy_mm` | `Option<[f64; 2]>` | Board-space location of the marker's cell in millimeters. Present for every marker identified in the absolute frame ([`DetectionResult::board_frame`](detection-result.md) `Absolute`), with or without an ID; absent when `RelativeCanonical`. See [Origin Fiducials](../targets/origin-fiducials.md). |
 | `ellipse_outer` | `Option<Ellipse>` | Fitted outer ring ellipse parameters. |
 | `ellipse_inner` | `Option<Ellipse>` | Fitted inner ring ellipse parameters. Present when inner fitting succeeded. |
 | `center_source` | `CenterSource` | Estimator that produced `center`: `outer_ellipse` (no correction applied or every correction rejected), `projective_center`, or `photometric`. |
@@ -78,48 +78,44 @@ The `ellipse_outer` and `ellipse_inner` fields use the `Ellipse` type with five 
 
 When no mapper is active, the ellipse coordinates are in image space. When a mapper is active, ellipses are in the **working frame** (undistorted pixel space), because edge sampling and fitting operate in that frame. This means that `ellipse_outer.cx` may differ from `center[0]` when a mapper is active.
 
-## Markers without decoded IDs
+## Markers without an ID
 
-Markers with `id: None` were detected (ellipse fitted successfully) but failed the codebook matching or structural verification stage. Possible reasons include:
+A marker with `id: None` is one of:
 
-- Hamming distance to the nearest codeword exceeded the threshold.
-- Decode confidence fell below the minimum.
-- ID contradicted board-local structural consistency in `id_correction`.
-- Insufficient contrast in the code band.
+- **identified, on a cell without an ID** -- every cell of a plain target, the
+  uncoded cells of a sparse coded target: `grid_coord` (and, in the absolute
+  frame, `board_xy_mm`) identify it;
+- **not identified** -- a ring detected (ellipse fitted) on a view the
+  detector could not anchor, or whose own decode contradicted its lattice
+  cell: `grid_coord` and `board_xy_mm` are omitted.
 
-These markers still have valid `center` and `ellipse_outer` fields, and their
-paired `MarkerDiagnostics` entry keeps the `fit` metrics. They can be useful for
-distortion estimation or as candidate positions, but they do not contribute to
-the homography fit.
+Unidentified markers still have valid `center` and `ellipse_outer` fields, and
+their paired `MarkerDiagnostics` entry keeps the `fit` metrics. They can be
+useful for distortion estimation or as candidate positions, but they do not
+contribute to the homography fit.
 
 ## ID / grid / board consistency contract
 
-Final emitted markers enforce strict identity/coordinate consistency, but the
-rule differs by target coding (see
-[the compositional target model](../targets/target-model.md)):
+On an anchored board a marker is identified by its **cell**; the ID is an
+attribute the cell may or may not carry (see
+[the compositional target model](../targets/target-model.md)). Final emitted
+markers enforce:
 
-**Coded targets** -- `id`-anchored, decoded IDs map directly to a physical
-board cell:
-
-- if `id` is `Some(i)`, then `grid_coord` and `board_xy_mm` are both present
-  and equal the active `TargetLayout`'s cell coordinate and millimeter
-  position for `i`
-- if `id` is `None`, then `grid_coord` and `board_xy_mm` are both omitted
-- if a decoded ID is not found in the active target layout, it is cleared
-  before output (`id = None`, `grid_coord = None`, `board_xy_mm = None`)
-
-**Plain targets** -- markers carry no identity, so `id` is always `None`;
-`grid_coord` is the only per-marker key:
-
-- `grid_coord` is present whenever grid assignment succeeded
-- `board_xy_mm` presence tracks [`DetectionResult::board_frame`](detection-result.md):
-  present (absolute board millimeters) when the origin resolved
-  (`board_frame == Absolute`); **absent** when it did not
-  (`board_frame == RelativeCanonical`) -- a wrong millimeter position is worse
-  than none
-
-See [Origin Fiducials](../targets/origin-fiducials.md) for the full origin
-resolution algorithm and the `board_frame` truth table.
+- **absolute frame** (`board_frame == Absolute`): every identified marker has
+  `grid_coord` and `board_xy_mm`, equal to the active `TargetLayout`'s cell
+  coordinate and millimeter position; its `id` is that cell's ID -- `Some`
+  exactly when the cell carries one. A fully coded target is the case where
+  every cell carries an ID, a plain target the case where none does, a sparse
+  coded target (`code_period` above 1) the case in between. A ring whose own
+  decode names a different cell -- including any decode on a cell without an
+  ID -- is not reported at that cell.
+- **relative frame** (`board_frame == RelativeCanonical`, plain targets whose
+  origin was not resolved): `grid_coord` is present, `id` and `board_xy_mm`
+  are absent -- a wrong millimeter position is worse than none.
+- **no frame** (`board_frame` absent): no marker carries `id`, `grid_coord` or
+  `board_xy_mm`. A target with codes whose view its codes cannot anchor (too
+  few decodes, e.g. a crop showing one code of a sparse target) is reported
+  this way -- never with a guessed placement.
 
 ## Serialization
 

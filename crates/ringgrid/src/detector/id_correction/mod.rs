@@ -27,5 +27,50 @@ mod vote;
 mod workspace;
 
 pub(crate) use engine::verify_and_correct_ids;
+
+use crate::target::TargetLayout;
+use projective_grid::{Coord, LatticeKind};
+
+/// Whether ID correction can apply to `target`: it is a consensus over the
+/// decoded IDs of each coded cell's six hex-lattice neighbours, so it needs a
+/// hex target whose coded cells have coded neighbours — every on-board
+/// neighbour of a coded cell carries an ID. A rect target has no hex
+/// neighbourhood; a target without codes has nothing to correct; on a sparse
+/// coded target (a [`code_period`](crate::CodedRingSpec::code_period) of 2 or
+/// more) no two coded cells are neighbours, and a consensus with no
+/// neighbours is no evidence.
+pub(crate) fn applies_to(target: &TargetLayout) -> bool {
+    target.lattice_kind() == LatticeKind::Hex
+        && target.n_coded_cells() > 0
+        && target
+            .cells()
+            .iter()
+            .filter(|cell| cell.id.is_some())
+            .all(|cell| {
+                index::HEX_NEIGHBORS.iter().all(|&(du, dv)| {
+                    let n = Coord::new(cell.coord.u + du, cell.coord.v + dv);
+                    target.cell_xy_mm(n).is_none() || target.id_of(n).is_some()
+                })
+            })
+}
 pub(crate) use math::{affine_to_image, fit_local_affine};
 pub(crate) use types::IdCorrectionStats;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn id_correction_needs_coded_hex_neighbourhoods() {
+        assert!(applies_to(&TargetLayout::default_hex()));
+        for k in [2, 3] {
+            assert!(
+                !applies_to(&crate::target::layout::sparse_coded_hex(k)),
+                "k = {k}"
+            );
+        }
+        let rect = TargetLayout::coded_rect(14.0, 20, 20, 4.8, 3.2, 1.152).expect("valid");
+        assert!(!applies_to(&rect));
+        assert!(!applies_to(&TargetLayout::rect_24x24()));
+    }
+}

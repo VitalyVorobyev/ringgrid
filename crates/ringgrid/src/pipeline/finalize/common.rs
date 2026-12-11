@@ -5,9 +5,12 @@ use crate::homography::RansacStats;
 use crate::pipeline::geometric_verify::{
     GeometricVerifyStats, annotate_h_reproj_err_px, geometric_verify_filter,
 };
-use crate::pipeline::{DetectConfig, compute_h_stats, mean_reproj_error_px, refit_homography};
+use crate::pipeline::{
+    BoardFrame, DetectConfig, compute_h_stats, mean_reproj_error_px, refit_homography,
+};
 use crate::pixelmap::PixelMapper;
 use crate::target::TargetLayout;
+use projective_grid::Coord;
 
 /// Run the geometric verification gate, or — when it is disabled — only annotate
 /// the reprojection diagnostic so opt-out callers can filter on it themselves.
@@ -116,47 +119,192 @@ pub(super) fn map_centers_to_image(markers: &mut [MarkerRecord], mapper: &dyn Pi
     }
 }
 
+/// Reconcile every marker's label (`grid_coord`, `board_xy_mm`) with its ID,
+/// cell by cell, in the labeling's `frame`. Returns the number of markers
+/// whose ID was cleared.
+///
+/// In the absolute frame (every target with codes; a plain target whose
+/// origin resolved):
+/// - A marker with an ID takes that ID's cell and board position (the
+///   decode-anchored paths label their markers this way). An ID naming no
+///   board cell, or a cell other than the one the marker is labeled with —
+///   another coded cell, or a cell that carries no ID — is a contradiction
+///   (ADR-023: nothing tells whether the decode or the label is wrong): the
+///   marker loses ID and label.
+/// - A marker without an ID keeps its label only on a board cell that carries
+///   no ID (a plain target's cell, a sparse coded target's uncoded one). A
+///   label off the board is a labeling error, and a cell that carries an ID
+///   always gives it to the marker labeled with it (`identify_cells`,
+///   completion), so an ID-less marker there is inconsistent: both lose the
+///   label.
+///
+/// In the relative frame (a plain target whose origin did not resolve)
+/// labels are lattice coordinates that may lie off the board and no cell
+/// carries an ID: labels are kept, and an ID — which no plain target has —
+/// is cleared with its label.
 pub(super) fn sync_marker_board_correspondence(
     markers: &mut [MarkerRecord],
     target: &TargetLayout,
+    frame: BoardFrame,
 ) -> usize {
-    // Plain targets are labeled by grid coordinate, not ID: their board/frame
-    // positions are owned by the assignment/anchor/completion stages and must
-    // not be cleared here.
-    if !target.is_coded() {
-        return 0;
-    }
-    let mut cleared_invalid_ids = 0usize;
+    let mut n_cleared_ids = 0usize;
     for marker in markers.iter_mut() {
-        match marker.id {
-            Some(id) => {
-                if let Some(board_xy) = target.xy_mm_of_id(id) {
-                    marker.board_xy_mm = Some([board_xy[0] as f64, board_xy[1] as f64]);
-                    marker.grid_coord = target.coord_of_id(id).map(|c| [c.u, c.v]);
-                } else {
-                    marker.id = None;
-                    marker.board_xy_mm = None;
-                    marker.grid_coord = None;
-                    cleared_invalid_ids += 1;
+        let label = marker.grid_coord.map(|c| Coord::new(c[0], c[1]));
+        let keep = match (frame, marker.id) {
+            (BoardFrame::Absolute, Some(id)) => {
+                match target.coord_of_id(id).zip(target.xy_mm_of_id(id)) {
+                    Some((c, xy)) if label.is_none_or(|l| l == c) => {
+                        marker.grid_coord = Some([c.u, c.v]);
+                        marker.board_xy_mm = Some([f64::from(xy[0]), f64::from(xy[1])]);
+                        true
+                    }
+                    _ => false,
                 }
             }
-            None => {
-                marker.board_xy_mm = None;
-                marker.grid_coord = None;
+            (BoardFrame::Absolute, None) => {
+                label.is_some_and(|c| target.cell_xy_mm(c).is_some() && target.id_of(c).is_none())
             }
+            (BoardFrame::RelativeCanonical, id) => id.is_none() && label.is_some(),
+        };
+        if !keep {
+            n_cleared_ids += usize::from(marker.id.is_some());
+            marker.id = None;
+            marker.grid_coord = None;
+            marker.board_xy_mm = None;
         }
     }
-    cleared_invalid_ids
+    n_cleared_ids
 }
 
 pub(super) fn sync_marker_board_correspondence_with_logging(
     markers: &mut [MarkerRecord],
     target: &TargetLayout,
+    frame: BoardFrame,
 ) {
-    let cleared_invalid_ids = sync_marker_board_correspondence(markers, target);
+    let n_cleared_ids = sync_marker_board_correspondence(markers, target, frame);
     tracing::debug!(
-        cleared_invalid_ids,
+        n_cleared_ids,
         n_markers = markers.len(),
         "synchronized marker id/board correspondence"
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::target::layout::sparse_coded_hex;
+
+    fn labeled(target: &TargetLayout, coord: Coord, id: Option<usize>) -> MarkerRecord {
+        let xy = target.cell_xy_mm(coord).expect("on board");
+        MarkerRecord {
+            id,
+            grid_coord: Some([coord.u, coord.v]),
+            board_xy_mm: Some([f64::from(xy[0]), f64::from(xy[1])]),
+            ..MarkerRecord::default()
+        }
+    }
+
+    fn cells(target: &TargetLayout) -> (Coord, usize, Coord) {
+        let coded = target.cells().iter().find(|c| c.id.is_some()).unwrap();
+        let plain = target.cells().iter().find(|c| c.id.is_none()).unwrap();
+        (coded.coord, coded.id.unwrap(), plain.coord)
+    }
+
+    #[test]
+    fn sync_keeps_an_id_less_label_on_a_cell_without_an_id() {
+        let target = sparse_coded_hex(2);
+        let (coded, id, plain) = cells(&target);
+        let mut markers = vec![
+            labeled(&target, plain, None),
+            labeled(&target, coded, Some(id)),
+        ];
+        let before = markers.clone();
+        assert_eq!(
+            sync_marker_board_correspondence(&mut markers, &target, BoardFrame::Absolute),
+            0
+        );
+        for (m, b) in markers.iter().zip(&before) {
+            assert_eq!(
+                (m.id, m.grid_coord, m.board_xy_mm),
+                (b.id, b.grid_coord, b.board_xy_mm)
+            );
+        }
+    }
+
+    #[test]
+    fn sync_clears_labels_that_contradict_the_cell() {
+        let target = sparse_coded_hex(2);
+        let (coded, id, plain) = cells(&target);
+        let mut markers = vec![
+            // An ID on a cell that carries none.
+            labeled(&target, plain, Some(id)),
+            // No ID on a cell that carries one.
+            labeled(&target, coded, None),
+        ];
+        assert_eq!(
+            sync_marker_board_correspondence(&mut markers, &target, BoardFrame::Absolute),
+            1
+        );
+        for m in &markers {
+            assert_eq!((m.id, m.grid_coord, m.board_xy_mm), (None, None, None));
+        }
+    }
+
+    #[test]
+    fn sync_places_an_unlabeled_decode_at_its_cell() {
+        let target = sparse_coded_hex(3);
+        let (coded, id, _) = cells(&target);
+        let mut markers = vec![MarkerRecord {
+            id: Some(id),
+            ..MarkerRecord::default()
+        }];
+        sync_marker_board_correspondence(&mut markers, &target, BoardFrame::Absolute);
+        assert_eq!(markers[0].grid_coord, Some([coded.u, coded.v]));
+        assert!(markers[0].board_xy_mm.is_some());
+    }
+
+    #[test]
+    fn sync_clears_an_id_less_label_off_the_board() {
+        // The absolute frame: a label off the board is a labeling error.
+        let target = sparse_coded_hex(2);
+        let mut markers = vec![MarkerRecord {
+            grid_coord: Some([400, -400]),
+            board_xy_mm: Some([1.0, 2.0]),
+            ..MarkerRecord::default()
+        }];
+        assert!(target.cell_xy_mm(Coord::new(400, -400)).is_none());
+        assert_eq!(
+            sync_marker_board_correspondence(&mut markers, &target, BoardFrame::Absolute),
+            0
+        );
+        let m = &markers[0];
+        assert_eq!((m.id, m.grid_coord, m.board_xy_mm), (None, None, None));
+    }
+
+    #[test]
+    fn sync_leaves_relative_frame_labels_alone() {
+        // Unanchored plain labels are lattice coordinates, possibly off the
+        // board; they are kept. An ID cannot belong there and is cleared.
+        let target = TargetLayout::rect_24x24();
+        let mut markers = vec![
+            MarkerRecord {
+                grid_coord: Some([400, -400]),
+                board_xy_mm: Some([1.0, 2.0]),
+                ..MarkerRecord::default()
+            },
+            MarkerRecord {
+                id: Some(3),
+                grid_coord: Some([0, 0]),
+                ..MarkerRecord::default()
+            },
+        ];
+        assert_eq!(
+            sync_marker_board_correspondence(&mut markers, &target, BoardFrame::RelativeCanonical),
+            1
+        );
+        assert_eq!(markers[0].grid_coord, Some([400, -400]));
+        assert_eq!(markers[0].board_xy_mm, Some([1.0, 2.0]));
+        let m = &markers[1];
+        assert_eq!((m.id, m.grid_coord, m.board_xy_mm), (None, None, None));
+    }
 }

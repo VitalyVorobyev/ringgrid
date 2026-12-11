@@ -102,6 +102,10 @@ Minimum agreeing votes (`min_votes`) for `n` decoded labeled rings, hex boards:
 Two agreeing decodes now anchor only boards of 611 cells or more (rect
 boards: the same cut). The rtv3d board (203 cells) still needs three.
 
+Since ADR-030 the count is the target's **coded** cells (`n_coded_cells`), the
+cells a misread can name; on a fully coded board that is every cell, so the
+table above is unchanged. ADR-030 gives the table for sparse boards.
+
 ## Evidence
 
 Raw decodes, against the same truth (rtv3d: the old run's anchored final

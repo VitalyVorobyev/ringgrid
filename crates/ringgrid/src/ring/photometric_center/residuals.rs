@@ -76,8 +76,9 @@ pub(crate) fn residual_samples(
     let r_out = r[3];
     let c = &prm.c;
     let mut out = Vec::with_capacity(pixels.len());
+    let pat = model.at(prm);
     for px in &pixels {
-        let Some(pe) = model.pattern(px.x, prm) else {
+        let Some(pe) = pat.eval(px.x) else {
             continue;
         };
         let (value, _) = photometry(&prm.lin, px.xi, pe.p);

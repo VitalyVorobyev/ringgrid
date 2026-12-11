@@ -548,19 +548,42 @@ impl Model<'_> {
         Some((u, j))
     }
 
-    /// Ink coverage and derivatives at pixel `x`.
-    fn pattern(&self, x: [f64; 2], prm: &Params) -> Option<PatternEval> {
+    /// The pattern at parameters `prm`, ready to evaluate pixel by pixel.
+    fn at<'p>(&'p self, prm: &'p Params) -> PatternAt<'p> {
         let blur = Blur {
             sigma: prm.log_sigma.exp(),
             aniso: prm.aniso,
         };
+        PatternAt {
+            model: self,
+            prm,
+            blur,
+            reach_sigmas: EDGE_REACH_SIGMAS * blur.max_sigma(),
+        }
+    }
+}
+
+/// The pattern model at one parameter point, with everything that depends on
+/// the parameters alone computed once per pass over the patch.
+struct PatternAt<'p> {
+    model: &'p Model<'p>,
+    prm: &'p Params,
+    blur: Blur,
+    /// `EDGE_REACH_SIGMAS` times the largest PSF sigma over directions (px).
+    reach_sigmas: f64,
+}
+
+impl PatternAt<'_> {
+    /// Ink coverage and derivatives at pixel `x`.
+    fn eval(&self, x: [f64; 2]) -> Option<PatternEval> {
+        let (model, prm, blur) = (self.model, self.prm, self.blur);
         let dx = [x[0] - prm.p[0], x[1] - prm.p[1]];
         let c = &prm.c;
         let y = [
-            self.h0[0] + c[0][0] * dx[0] + c[0][1] * dx[1],
-            self.h0[1] + c[1][0] * dx[0] + c[1][1] * dx[1],
+            model.h0[0] + c[0][0] * dx[0] + c[0][1] * dx[1],
+            model.h0[1] + c[1][0] * dx[0] + c[1][1] * dx[1],
         ];
-        let (u, j) = self.unproject(y)?;
+        let (u, j) = model.unproject(y)?;
 
         // A board-space edge with unit normal `n` (board frame): its covector
         // `dq/dy`, its image-space gradient norm `|C^T J^T n|` and its blur.
@@ -615,10 +638,10 @@ impl Model<'_> {
 
         // Board-mm reach of a blurred edge (gnorm is mm per image px), with
         // slack for the anisotropy of the local map.
-        let reach_mm = EDGE_REACH_SIGMAS * blur.max_sigma() * er.gnorm * 1.5;
+        let reach_mm = self.reach_sigmas * er.gnorm * 1.5;
 
         // Code band [r1, r2] times the angular paper indicator.
-        if let Some(code) = &self.code {
+        if let Some(code) = &model.code {
             let s1 = s(1);
             let s2 = s(2);
             let band = s1.value - s2.value;
@@ -640,49 +663,49 @@ impl Model<'_> {
         out.grad_y[1] += radial_slope * rq[1];
         out.add_dlog_sigma(radial_dls, &er);
 
-        self.add_ink_discs(u, reach_mm, &edge, &mut out);
+        add_ink_discs(model.ink_discs, u, reach_mm, &edge, &mut out);
         Some(out)
     }
+}
 
-    /// Add the blurred coverage of the surrounding ink discs.
-    fn add_ink_discs(
-        &self,
-        u: [f64; 2],
-        reach_mm: f64,
-        edge: &dyn Fn([f64; 2]) -> Edge,
-        out: &mut PatternEval,
-    ) {
-        for disc in self.ink_discs {
-            let un = [u[0] - disc.center[0], u[1] - disc.center[1]];
-            let rho_sq = un[0] * un[0] + un[1] * un[1];
-            let outer = disc.radius + reach_mm;
-            if rho_sq > outer * outer {
-                continue;
-            }
-            let inner = disc.radius - reach_mm;
-            if inner > 0.0 && rho_sq < inner * inner {
-                // Deep inside the disc: solid ink.
-                out.p += 1.0;
-                continue;
-            }
-            if rho_sq < 1e-18 {
-                continue;
-            }
-            let rho_n = rho_sq.sqrt();
-            let e = edge([un[0] / rho_n, un[1] / rho_n]);
-            if e.gnorm < 1e-12 {
-                continue;
-            }
-            let sn = step_curved(
-                (rho_n - disc.radius) / e.gnorm,
-                e.sigma,
-                disc.radius / e.gnorm,
-            );
-            out.p += 1.0 - sn.value;
-            out.grad_y[0] -= sn.slope * e.v[0] / e.gnorm;
-            out.grad_y[1] -= sn.slope * e.v[1] / e.gnorm;
-            out.add_dlog_sigma(-sn.dlog_sigma, &e);
+/// Add the blurred coverage of the surrounding ink discs.
+fn add_ink_discs(
+    ink_discs: &[InkDisc],
+    u: [f64; 2],
+    reach_mm: f64,
+    edge: &dyn Fn([f64; 2]) -> Edge,
+    out: &mut PatternEval,
+) {
+    for disc in ink_discs {
+        let un = [u[0] - disc.center[0], u[1] - disc.center[1]];
+        let rho_sq = un[0] * un[0] + un[1] * un[1];
+        let outer = disc.radius + reach_mm;
+        if rho_sq > outer * outer {
+            continue;
         }
+        let inner = disc.radius - reach_mm;
+        if inner > 0.0 && rho_sq < inner * inner {
+            // Deep inside the disc: solid ink.
+            out.p += 1.0;
+            continue;
+        }
+        if rho_sq < 1e-18 {
+            continue;
+        }
+        let rho_n = rho_sq.sqrt();
+        let e = edge([un[0] / rho_n, un[1] / rho_n]);
+        if e.gnorm < 1e-12 {
+            continue;
+        }
+        let sn = step_curved(
+            (rho_n - disc.radius) / e.gnorm,
+            e.sigma,
+            disc.radius / e.gnorm,
+        );
+        out.p += 1.0 - sn.value;
+        out.grad_y[0] -= sn.slope * e.v[0] / e.gnorm;
+        out.grad_y[1] -= sn.slope * e.v[1] / e.gnorm;
+        out.add_dlog_sigma(-sn.dlog_sigma, &e);
     }
 }
 
@@ -1050,13 +1073,13 @@ const N_MAX: usize = N_GEOM + N_ANISO + N_LIN + 3;
 /// Residual and Jacobian row (`d model / d params`, active entries first) of
 /// one pixel.
 fn pixel_row(
-    model: &Model<'_>,
+    pat: &PatternAt<'_>,
     px: &PatchPixel,
-    prm: &Params,
     layout: &Layout,
     row: &mut [f64; N_MAX],
 ) -> Option<f64> {
-    let pe = model.pattern(px.x, prm)?;
+    let prm = pat.prm;
+    let pe = pat.eval(px.x)?;
     let (value, a) = photometry(&prm.lin, px.xi, pe.p);
     let c = &prm.c;
     let gy = pe.grad_y;
@@ -1128,8 +1151,9 @@ fn accumulate(
     let mut wrss = 0.0;
     let mut wsum = 0.0;
     let mut row = [0.0f64; N_MAX];
+    let pat = model.at(prm);
     for px in pixels {
-        let r = pixel_row(model, px, prm, layout, &mut row)?;
+        let r = pixel_row(&pat, px, layout, &mut row)?;
         residuals.push(r);
         let ar = r.abs();
         let w = huber_weight(r, k_huber);
@@ -1205,8 +1229,9 @@ fn solve_linear(
     let mut ata = nalgebra::SMatrix::<f64, N_LIN, N_LIN>::zeros();
     let mut atb = nalgebra::SVector::<f64, N_LIN>::zeros();
     let mut btb = 0.0;
+    let pat = model.at(prm);
     for px in pixels {
-        let pe = model.pattern(px.x, prm)?;
+        let pe = pat.eval(px.x)?;
         let row = nalgebra::SVector::<f64, N_LIN>::from(lin_row(px.xi, pe.p));
         ata += row * row.transpose();
         atb += row * px.value;

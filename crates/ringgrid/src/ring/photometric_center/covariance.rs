@@ -159,8 +159,9 @@ impl ResidualGrid {
         };
         let k_huber = HUBER_K * sol.scale;
         let mut row = [0.0f64; N_MAX];
+        let pat = fitting.model.at(&sol.prm);
         for px in &fitting.pixels {
-            let r = pixel_row(&fitting.model, px, &sol.prm, &fitting.layout, &mut row)?;
+            let r = pixel_row(&pat, px, &fitting.layout, &mut row)?;
             let sw = huber_weight(r, k_huber).sqrt();
             let idx = (px.x[1] as i64 - y0) as usize * width + (px.x[0] as i64 - x0) as usize;
             let z = &mut grid.z[idx * n_reported..(idx + 1) * n_reported];

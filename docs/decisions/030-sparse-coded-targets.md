@@ -262,8 +262,8 @@ The photometric centres do not show the gap.
 ## Follow-ups
 
 - The blur-gradient coefficient of the filled footprint (`κ` up to 12 %
-  beyond `BLUR_GRADIENT_COEFFICIENT`): widen the envelope or make it per
-  marker kind. Either changes `center_systematic_px` (and the golden
+  beyond `BLUR_GRADIENT_COEFFICIENT`, ALGO-033): widen the envelope or make
+  it per marker kind. Either changes `center_systematic_px` (and the golden
   snapshots) of existing targets, so it was left out of the per-cell model.
 
 - The projective-centre gap of plain cells on a sparse board (see Photometric

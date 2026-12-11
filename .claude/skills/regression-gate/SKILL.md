@@ -41,10 +41,14 @@ bash tools/run_target_matrix_benchmark.sh
 
 Each script writes results to `tools/out/`. If any script fails, report the error and continue with the remaining benchmarks.
 
-The target-matrix benchmark (~20 s) runs one case per target combination not
+The target-matrix benchmark (~40 s) runs one case per target combination not
 covered by the hex-coded benchmarks: `rect_plain_dots`, `rect_plain_nodots`,
 `rect_coded`, `hex_plain_dots`, `hex_plain_nodots`, and `hex_coded_extended`
-(1239-cell board on the Extended codebook, IDs up to 1238). Images are rendered
+(1239-cell board on the Extended codebook, IDs up to 1238), plus the sparse
+coded boards (`code_period` k, ADR-030) `rect_sparse_k2`, `rect_sparse_k3`,
+`hex_sparse_k3` and `rect_sparse_k3_extended` (60x60 = 3600 cells, k = 3, IDs
+from the extension; larger than any fully coded board). Sparse cases gate
+`total_id_wrong` and `total_plain_id_violations` at 0. Images are rendered
 like the library's printed target by `tools/gen_synth_target.py` and scored by
 `tools/score_detect_target.py`; `--cases <name>...` runs a subset.
 

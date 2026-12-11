@@ -10,6 +10,13 @@ reference/distortion/blur2 benchmarks:
 - hex_plain_dots / hex_plain_nodots: plain rings on the hex lattice.
 - hex_coded_extended: a coded hex board with more cells than the 893-word base
   codebook, so the Extended profile's extension IDs are decoded end to end.
+- rect_sparse_k2 / rect_sparse_k3 / hex_sparse_k3: sparse coded targets
+  (``code_period`` k, ADR-030): codes on the cells whose two lattice indices
+  are multiples of k, every other cell a plain filled-footprint ring with no ID.
+  Detection must name plain cells by coordinate only (no ID) and coded cells by
+  their ID.
+- rect_sparse_k3_extended: a 60x60 rect board (3600 cells), more than the
+  Extended codebook could code on every cell (2180), possible only sparse.
 
 Every case shares the scene parameters (blur, noise, seed, image count); a case
 fixes only its target and the image size that puts its markers at a sensible
@@ -72,6 +79,23 @@ def rect_plain(dots: bool) -> dict:
 
 CODED = {"kind": "coded16", "ring_width_mm": 1.152}
 
+
+def sparse(period: int, **extra) -> dict:
+    """The coded spec with ``code_period`` ``period`` (ADR-030)."""
+    return {**CODED, "code_period": period, **extra}
+
+
+def rect_coded_spec(name, side, coding) -> dict:
+    """A square rect board, pitch 14 mm, rings 4.8/3.2 mm."""
+    return {
+        "schema": TARGET_SCHEMA,
+        "name": name,
+        "lattice": {"kind": "rect", "rows": side, "cols": side, "pitch_mm": 14.0},
+        "marker": {"outer_radius_mm": 4.8, "inner_radius_mm": 3.2},
+        "coding": coding,
+    }
+
+
 # img: square image side (px). marker_diameter: nominal outer-ring diameter in
 # px for the detector's scale prior — the generator fills ~70% of the image
 # with the board span, so diameter ≈ 0.7 * img / span_mm * 2 * outer_radius_mm.
@@ -114,6 +138,44 @@ CASES = {
         ),
         "img": 2200,
         "marker_diameter": 32.0,
+    },
+    # The rect_coded board (20x20, same image scale) coding every 2nd / 3rd
+    # row and column: 100 / 49 coded cells of 400.
+    "rect_sparse_k2": {
+        "spec": rect_coded_spec("synth_rect_sparse_k2", 20, sparse(2)),
+        "img": 1280,
+        "marker_diameter": 31.0,
+    },
+    "rect_sparse_k3": {
+        "spec": rect_coded_spec("synth_rect_sparse_k3", 20, sparse(3)),
+        "img": 1280,
+        "marker_diameter": 31.0,
+    },
+    # The 15x14 hex board (203 cells, span 189.7 mm) with 23 coded cells.
+    "hex_sparse_k3": {
+        "spec": hex_spec("synth_hex_sparse_k3", 15, 14, sparse(3)),
+        "img": 900,
+        "marker_diameter": 32.0,
+    },
+    # 60x60 = 3600 cells, span 836.8 mm: past the 2180 words of the Extended
+    # profile, so only a sparse board can be this large. k = 3 codes 20x20 = 400
+    # cells; the explicit id_assignment draws all of them from the extension
+    # (IDs 893..1292), so every code is an extension word. 3200 px puts the
+    # markers at ~26 px (0.7 * 3200 / 836.8 * 9.6), the lower end of the
+    # 26-32 px the other cases use; a larger board at that scale makes images
+    # too heavy for the numpy renderer and CI.
+    "rect_sparse_k3_extended": {
+        "spec": rect_coded_spec(
+            "synth_rect_sparse_k3_extended",
+            60,
+            sparse(
+                3,
+                codebook_profile="extended",
+                id_assignment=list(range(893, 893 + 400)),
+            ),
+        ),
+        "img": 3200,
+        "marker_diameter": 26.0,
     },
 }
 
@@ -162,6 +224,12 @@ def summarize(scores, n_images) -> dict:
             summary[f"avg_{key}"] = mean([s[key] for s in scores])
     if "n_id_wrong" in scores[0]:
         summary["total_id_wrong"] = sum(s["n_id_wrong"] for s in scores)
+    # Sparse targets: detections on plain cells that carry an ID (counted in
+    # total_id_wrong too; reported on its own so a failure names its cause).
+    if "n_plain_id_violations" in scores[0]:
+        summary["total_plain_id_violations"] = sum(
+            s["n_plain_id_violations"] for s in scores
+        )
     return summary
 
 

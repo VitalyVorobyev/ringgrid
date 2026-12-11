@@ -256,15 +256,13 @@ fn phase_id_correction(markers: &mut Vec<MarkerRecord>, config: &DetectConfig) {
 }
 
 /// ID correction is a hex-neighbor BFS consensus over decoded IDs; it applies
-/// only to hex coded targets (rect coded fallbacks rely on the global filter +
-/// geometric verify alone, plain targets carry no IDs).
+/// only where the target has such neighbourhoods
+/// ([`crate::detector::id_correction::applies_to`]: fully coded hex targets).
+/// Elsewhere the fallback relies on the global filter + geometric verify
+/// alone.
 fn id_correction_applies(config: &DetectConfig) -> bool {
     config.advanced.id_correction.enable
-        && config.target.is_coded()
-        && matches!(
-            config.target.lattice_kind(),
-            projective_grid::LatticeKind::Hex
-        )
+        && crate::detector::id_correction::applies_to(&config.target)
 }
 
 fn log_id_correction_summary(stats: &crate::detector::id_correction::IdCorrectionStats) {

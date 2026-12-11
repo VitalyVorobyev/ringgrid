@@ -32,7 +32,9 @@ I(x) = B(x) - A(x) * P(u(x); sigma)
   pencil is involved, so the result is unbiased under perspective.
 - `P` is the ink coverage of what the target prints around the marker: the
   marker's ink annulus (the two stroked rings and the code band of a coded
-  marker, the filled annulus of a plain one), minus the **paper code sectors**
+  marker, the filled annulus of a plain one — on a sparse coded target the
+  model is chosen per cell: a cell with an ID is the coded marker, every
+  other cell its filled footprint), minus the **paper code sectors**
   of a coded marker's decoded codeword, plus the outer edges of the
   neighbouring markers and any origin dots nearby. It is blurred by a Gaussian
   PSF of standard deviation `sigma` with a fitted anisotropy (two more
@@ -68,6 +70,16 @@ after a robust outlier cut, is used for all final fits. Too few fits, too
 imprecise a mean, or a blur too wide for the ring (σ above a quarter of the
 outer radius on most markers) keep the nominal radii. The estimate is reported
 in `DetectionDiagnostics::photometric_print_radii_mm`.
+
+On a sparse coded target each edge is estimated from the markers that print
+it. The coded markers give the consensus when they can, and the cells without
+a code take its filled footprint (their hole and outer edge are the same
+printed edges). When too few coded markers are in view for a consensus (fewer
+than six converged fits), the hole edge — printed by every cell — is
+estimated from the cells without a code and the code band keeps its nominal
+edges. On sparse crops showing 3–5 codes and printed 0.1 mm off nominal, that
+took the plain cells' centre RMS from 0.018–0.049 px to 0.012–0.026 px and the
+coded cells' from 0.012–0.18 px to 0.014–0.045 px (ADR-030).
 
 ## Outputs
 
@@ -189,9 +201,11 @@ not cover the PSF-model bias in the first table.
 
 ## Scope
 
-- Every marker with a board position: a decoded id on a coded target, a
-  lattice label on a plain one. Undecoded or unlabelled markers keep their
-  center (`no_board_position`).
+- Every marker with a cell on the board: its lattice label, or its decoded
+  ID's cell. Unlabelled markers, and a marker whose ID is not its cell's, keep
+  their center (`no_board_position`). On a sparse coded target every labelled
+  cell is refined, coded and plain; a view its codes cannot anchor is not
+  labelled, so nothing in it is refined.
 - A board homography is required; finalize's grid labeling provides it for
   coded and plain targets alike (coded views it cannot label fall back to the
   decode-anchored global filter). When a plain

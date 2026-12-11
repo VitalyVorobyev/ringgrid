@@ -113,8 +113,9 @@ cells asks for more agreeing decodes (3–5 for 23 coded cells, where a fully
 coded 203-cell board needs 3). A view with too few codes, such as a small crop
 showing one coded cell, is reported without labels rather than with a guessed
 placement. The [photometric](../detection-pipeline/photometric-center.md)
-stage does not refine plain cells of a sparse target yet; they keep their
-projective centres.
+stage refines every labeled cell with its own print — coded cells with their
+code band, plain cells with the filled footprint — to the accuracy of a fully
+coded and a plain board of the same geometry respectively.
 
 ## Fiducials
 

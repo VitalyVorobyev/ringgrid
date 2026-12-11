@@ -38,6 +38,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     codes cannot anchor it is reported without labels. Fully coded and plain
     targets detect as before (golden snapshots, rtv3d and every plain test
     scene identical).
+  - Photometric refinement (`CircleRefinementMethod::Photometric`) refines
+    every labelled cell of a sparse target with its own print: cells with an
+    ID with the code band, the others with the filled footprint. Print radii
+    are estimated per edge from the markers that print it: the coded
+    markers' consensus when there is one, else the hole edge from the cells
+    without a code (the code band nominal). Sparse plain cells reach the
+    accuracy of a plain board of the same geometry, coded cells that of a
+    fully coded one; `DetectionDiagnostics::photometric_print_radii_mm` gives
+    the coded marker's radii. Fully coded and plain targets refine as before.
 - `parallel` cargo feature of `ringgrid` (off by default): the photometric
   stage runs its independent per-marker fits (print-radii subset, centre fits,
   cubic-background retries) on rayon's global thread pool, sized by

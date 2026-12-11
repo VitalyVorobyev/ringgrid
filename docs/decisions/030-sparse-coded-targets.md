@@ -1,6 +1,7 @@
 # ADR-030: Sparse coded targets
 
-- **Status:** accepted (target model, rendering and detection)
+- **Status:** accepted (target model, rendering, detection and photometric
+  refinement)
 - **Date:** 2026-12-11
 - **Author role:** pipeline-architect
 - **Supersedes:** none
@@ -138,6 +139,83 @@ Rules, stage by stage (`pipeline/finalize/`, `detector/completion.rs`):
   ellipse on the rect `k = 2` board at 2 px blur read a base codeword — and it
   is removed by identification (0 reported).
 
+## Photometric refinement
+
+With `CircleRefinementMethod::Photometric` every labelled marker of a sparse
+target is refined, each with its own cell's print
+(`detector/photometric_refine.rs`):
+
+- **Placement by cell.** In the absolute frame a marker's cell is its label
+  (`grid_coord`; its ID's cell only when it has no label); the relative frame
+  of an unanchored plain target is unchanged. The fit's codeword is `Some`
+  exactly when the cell carries an ID, and the marker must carry that ID: an
+  ID-less marker on a coded cell, or an ID on another cell, is not fitted
+  (`no_board_position`; it cannot occur after the correspondence sync, so it
+  fails closed).
+- **Model per cell.** A cell with an ID is the coded marker; every other cell
+  the filled footprint of the coded marker's radii (`ring::filled_footprint`,
+  also of radii estimated per image). The neighbours' ink discs are the outer
+  edge `R + h`, which both kinds share by construction.
+- **Print radii per edge, from the markers that print it.** The coded
+  markers' consensus (3 free radii) when there is one, as on a fully coded
+  board; the plain cells take its footprint. Without one (too few coded
+  markers in view: fewer than six converged free-radii fits), the hole edge,
+  which every cell prints, is estimated from the cells without a code (1
+  free radius, as on a plain target) and the code band stays nominal.
+  Measured (`photometric_print_radii_study`, every ink edge printed 0.1 mm
+  into or out of the paper): on full views and crops with ≥ 6 codes,
+  deriving the plain cells from the coded consensus and estimating them on
+  their own give the same centres (within 0.0003 px RMS); on crops with 3–5
+  codes the coded consensus is unavailable, and the plain-cell hole edge
+  took the plain cells' centre RMS from 0.018–0.049 px (nominal radii) to
+  0.012–0.026 px and the coded cells' from 0.012–0.18 px to 0.014–0.045 px.
+  With the nominal radii instead, the same misprint raised the photometric
+  RMS on full views (`photometric_sparse_matrix`, `MATRIX_PRINT_GAIN_MM=±0.1`)
+  from 0.006–0.025 px to 0.027–0.050 px (coded cells) and 0.011–0.028 px
+  (plain cells). Fully coded and plain boards take the same path as before (only
+  one kind is present).
+- **Blur-gradient coefficient and covariance** need nothing per kind: `κ`
+  is one envelope over coded and plain targets, and the covariance floor
+  (`center_floor_rel`) one value for both. The filled footprint is a plain
+  marker with a wider stroke and was not part of the `κ` calibration. On a
+  plain hex board of the footprint geometry (`center_error_model`,
+  `CEM_KINDS=plain_hex,plain_hex_footprint CEM_PSFS=gauss,gauss_scatter`,
+  outer radius 8.5/12/17 px, σ 0.8–3) its measured `κ` is −1.3 … −1.93,
+  against −0.8 … −1.2 for the thin plain annulus of the same board, and
+  exceeds the envelope's `κ` by up to 12 % in 9 of 17 cells (−1.93 vs −1.71
+  at 17 px, σ 2). The total error covariance still covers the error
+  (χ²/dof of `center_error_cov()` ≤ 0.89, 97.7–100 % of markers within two
+  total σ; the thin annulus 0.65 and 99.5–100 %), because the statistical
+  covariance and the floor absorb the excess. A filled footprint is a wider
+  stroke, and the envelope should be revisited if it is to bound the
+  systematic part on its own (Follow-ups). Stated against Monte-Carlo centre
+  scatter (`photometric_sparse_matrix`, 10 seeds, floor 0, outer radius
+  17/25 px, blur 1/2.5, tilt 0/30°) the sparse board's plain cells report
+  0.98–1.30× the scatter (0.88–0.98× the error against the truth, which also
+  holds bias), as the plain footprint board does (0.97–1.28×, 0.83–0.98×);
+  its coded cells 0.96–1.10× (0.80–1.03×).
+
+Accuracy against ground truth (`photometric_sparse_matrix`, hex `k = 3`,
+720×540, contrast 80, tilt 0/30°, 6 seeds; photometric RMS, projective RMS
+of seed 0 in parentheses):
+
+| outer radius, blur | sparse coded cells | sparse plain cells | fully coded board | plain footprint board |
+|---|---|---|---|---|
+| 17 px, 1.0 | 0.0081–0.0087 (0.075–0.110) | 0.0098–0.0100 (0.090–0.141) | 0.0087–0.0094 (0.080–0.121) | 0.0098–0.0099 (0.082–0.119) |
+| 17 px, 2.5 | 0.0209–0.0217 (0.314–0.358) | 0.0181–0.0196 (0.322–0.335) | 0.0209–0.0216 (0.332–0.414) | 0.0178–0.0192 (0.290–0.352) |
+| 25 px, 1.0 | 0.0065–0.0074 (0.069–0.158) | 0.0079–0.0082 (0.083–0.205) | 0.0066–0.0074 (0.078–0.200) | 0.0078–0.0079 (0.088–0.173) |
+| 25 px, 2.5 (tilt 0) | 0.0157 (0.262) | 0.0153 (0.318) | 0.0161 (0.335) | 0.0166 (0.321) |
+
+Sparse plain cells match the plain footprint board and sparse coded cells
+the fully coded one. At 25 px, blur 2.5, tilt 30° the sparse board was not
+anchored (too few codes read; the fully coded board was). Under projective
+centres the sparse board's plain cells are 3–6 % worse than the footprint
+board's (`projective_centres_by_origin_study` in `sparse_target_e2e`, 16
+views, tilt 0/30°, blur 1/2): already on
+fit-decode rings (0.227 vs 0.215 px at tilt 0), and under tilt more of them
+come from completion (215 vs 46 of ~1400), whose rings are worse (0.250 px).
+The photometric centres do not show the gap.
+
 ### Alternatives rejected
 
 - **Thin plain annulus (P2)** gives two marker geometries on one board: a
@@ -170,22 +248,27 @@ Rules, stage by stage (`pipeline/finalize/`, `detector/completion.rs`):
   (`k = 2`), 120 (`k = 3`) of 400, all correct — fewer decodes reach the
   labeling and anchor. At tilt 35° and 1.2 px blur the three are within 1 %
   (343 / 343 / 340).
-- The photometric stage does not yet model a sparse target's plain cells; it
-  skips them (`NoBoardPosition`) and keeps their projective centres (see
-  Follow-ups).
+- A sparse view with fewer than six coded markers estimates only the hole
+  edge of the print; a misprinted code band then biases the coded cells'
+  photometric centres (up to 0.045 px measured at 0.1 mm per edge), as it
+  does on a fully coded board seen through so few markers.
+- The filled footprint is not separately calibrated for the blur-gradient
+  coefficient `κ`, and its measured `κ` exceeds the envelope by up to 12 %
+  (see Photometric refinement); the total error covariance still covers it.
 
 **Neutral:**
 - `TargetValidationError::CodebookCapacityExceeded` reports `n_coded_cells`.
 
 ## Follow-ups
 
-- Photometric refinement on sparse targets (`detector/photometric_refine.rs`,
-  `ring/photometric_center*.rs`): `PrintedBoard::new` locates a marker by its
-  ID and requires a codeword, so uncoded cells are skipped; the nominal radii
-  and free-radius count are chosen per target (`is_coded()`), and
-  `residuals.rs` orders fixed radii the same way. It needs a per-cell model:
-  board position from `grid_coord`, codeword `None`, the filled-footprint
-  radii (`ring::filled_footprint`, applied to estimated print radii too).
+- The blur-gradient coefficient of the filled footprint (`κ` up to 12 %
+  beyond `BLUR_GRADIENT_COEFFICIENT`): widen the envelope or make it per
+  marker kind. Either changes `center_systematic_px` (and the golden
+  snapshots) of existing targets, so it was left out of the per-cell model.
+
+- The projective-centre gap of plain cells on a sparse board (see Photometric
+  refinement): why fit-decode rings of plain cells are 3–6 % worse than on a
+  plain board, and why more of them come from completion under tilt.
 
 ## Affected Modules
 
@@ -194,4 +277,8 @@ Rules, stage by stage (`pipeline/finalize/`, `detector/completion.rs`):
 - `crates/ringgrid/src/cli/recipe.rs`, `crates/ringgrid/examples/targets/`
 - `crates/ringgrid/src/pipeline/{anchor,finalize}/`, `pipeline/geometric_verify.rs`,
   `detector/{completion,inner_as_outer_recovery}.rs`, `detector/id_correction/`
-- `crates/ringgrid/tests/sparse_target_e2e.rs`
+- `crates/ringgrid/src/detector/photometric_refine.rs` (photometric
+  refinement per cell)
+- `crates/ringgrid/tests/sparse_target_e2e.rs`,
+  `tests/photometric_target_matrix.rs` (sparse family),
+  `tests/center_error_model.rs` (`plain_hex_footprint`)

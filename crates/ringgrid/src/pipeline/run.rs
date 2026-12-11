@@ -7,7 +7,7 @@ use crate::detector::dedup::{MERGE_SIZE_K_NEIGHBORS, merge_multiscale_markers};
 use crate::detector::marker_build::DetectionSource;
 #[cfg(feature = "study")]
 use crate::detector::photometric_refine::StudySink;
-use crate::parallel::map_ordered;
+use crate::parallel::{join, map_ordered};
 use crate::pixelmap::{PixelMapper, estimate_self_undistort};
 use crate::proposal::Proposal;
 use std::collections::HashSet;
@@ -517,55 +517,118 @@ fn candidate_single_prior(
     }
 }
 
-fn build_adaptive_candidates(
+/// The candidate built from the image's scale probe (or from the diameter
+/// hint), when there is one.
+///
+/// The scale probe reads the code band's angular variance; a plain ring has no
+/// code band, and the probe's radii then pile up at its largest candidate
+/// radius (IPGS plate: tiers from 68–162 px up to 371 px for ~110 px rings,
+/// zero markers on every view). A diameter hint needs no probe and stays.
+fn probe_candidate(
     image: &ProposalImage<'_>,
     config: &DetectConfig,
     nominal_diameter_px: Option<f32>,
-) -> Vec<AdaptiveCandidate> {
-    let mut candidates: Vec<AdaptiveCandidate> = Vec::new();
+) -> Option<AdaptiveCandidate> {
+    (config.target.is_coded() || nominal_diameter_px.is_some()).then(|| AdaptiveCandidate {
+        label: "probe",
+        tiers: adaptive_tiers(image, nominal_diameter_px),
+    })
+}
+
+/// The candidates that do not depend on the image, in order, without
+/// duplicate tier sets (the first of equal ones is kept).
+fn fixed_adaptive_candidates(config: &DetectConfig) -> Vec<AdaptiveCandidate> {
+    let candidates = [
+        AdaptiveCandidate {
+            label: "two_tier_standard",
+            tiers: ScaleTiers::two_tier_standard(),
+        },
+        AdaptiveCandidate {
+            label: "four_tier_wide",
+            tiers: ScaleTiers::four_tier_wide(),
+        },
+        AdaptiveCandidate {
+            label: "single_config",
+            tiers: ScaleTiers::single(config.marker_scale),
+        },
+        // Curated fallback priors mirror historical RTV3D tuning presets.
+        candidate_single_prior("single_14_80", 14.0, 80.0),
+        candidate_single_prior("single_18_100", 18.0, 100.0),
+        candidate_single_prior("single_16_120", 16.0, 120.0),
+        candidate_single_prior("single_10_120", 10.0, 120.0),
+        candidate_single_prior("single_14_140", 14.0, 140.0),
+        candidate_single_prior("single_20_140", 20.0, 140.0),
+        candidate_single_prior("single_8_220", 8.0, 220.0),
+    ];
     let mut seen: HashSet<Vec<(u32, u32)>> = HashSet::new();
-
-    let mut push_candidate = |candidate: AdaptiveCandidate| {
-        let signature = tiers_signature(&candidate.tiers);
-        if seen.insert(signature) {
-            candidates.push(candidate);
-        }
-    };
-
-    // The scale probe reads the code band's angular variance; a plain ring
-    // has no code band, and the probe's radii then pile up at its largest
-    // candidate radius (IPGS plate: tiers from 68–162 px up to 371 px for
-    // ~110 px rings, zero markers on every view). A diameter hint needs no
-    // probe and stays.
-    if config.target.is_coded() || nominal_diameter_px.is_some() {
-        push_candidate(AdaptiveCandidate {
-            label: "probe",
-            tiers: adaptive_tiers(image, nominal_diameter_px),
-        });
-    }
-    push_candidate(AdaptiveCandidate {
-        label: "two_tier_standard",
-        tiers: ScaleTiers::two_tier_standard(),
-    });
-    push_candidate(AdaptiveCandidate {
-        label: "four_tier_wide",
-        tiers: ScaleTiers::four_tier_wide(),
-    });
-    push_candidate(AdaptiveCandidate {
-        label: "single_config",
-        tiers: ScaleTiers::single(config.marker_scale),
-    });
-
-    // Curated fallback priors mirror historical RTV3D tuning presets.
-    push_candidate(candidate_single_prior("single_14_80", 14.0, 80.0));
-    push_candidate(candidate_single_prior("single_18_100", 18.0, 100.0));
-    push_candidate(candidate_single_prior("single_16_120", 16.0, 120.0));
-    push_candidate(candidate_single_prior("single_10_120", 10.0, 120.0));
-    push_candidate(candidate_single_prior("single_14_140", 14.0, 140.0));
-    push_candidate(candidate_single_prior("single_20_140", 20.0, 140.0));
-    push_candidate(candidate_single_prior("single_8_220", 8.0, 220.0));
-
     candidates
+        .into_iter()
+        .filter(|candidate| seen.insert(tiers_signature(&candidate.tiers)))
+        .collect()
+}
+
+/// One adaptive candidate's result and score.
+type CandidateRun = (PipelineResult, AdaptiveCandidateScore);
+
+fn run_candidate(
+    image: &ProposalImage<'_>,
+    config: &DetectConfig,
+    candidate: &AdaptiveCandidate,
+) -> CandidateRun {
+    let result = multiscale_on(image, config, &candidate.tiers);
+    let score = AdaptiveCandidateScore::of_reported(&result, config);
+    (result, score)
+}
+
+/// Run every adaptive candidate, in candidate order: the probe candidate
+/// first (when there is one), then the fixed candidates whose tier set differs
+/// from it.
+///
+/// Every run is independent until selection, and the fixed candidates do not
+/// need the probe: the probe and its candidate run alongside the fixed ones
+/// (in parallel with the `parallel` feature). A probe tier set equal to a
+/// fixed candidate's reuses that run — the same tiers on the same image give
+/// the same result — and the fixed candidate leaves the list, as it would
+/// have as a duplicate of the probe's.
+fn run_adaptive_candidates(
+    image: &ProposalImage<'_>,
+    config: &DetectConfig,
+    nominal_diameter_px: Option<f32>,
+) -> Vec<(AdaptiveCandidate, CandidateRun)> {
+    let fixed = fixed_adaptive_candidates(config);
+    let fixed_signatures: Vec<_> = fixed.iter().map(|c| tiers_signature(&c.tiers)).collect();
+    let (probe, fixed_runs) = join(
+        || {
+            let candidate = probe_candidate(image, config, nominal_diameter_px)?;
+            let signature = tiers_signature(&candidate.tiers);
+            let duplicate = fixed_signatures.iter().position(|s| *s == signature);
+            let run = duplicate
+                .is_none()
+                .then(|| run_candidate(image, config, &candidate));
+            Some((candidate, duplicate, run))
+        },
+        || map_ordered(&fixed, |candidate| run_candidate(image, config, candidate)),
+    );
+
+    let mut fixed_runs: Vec<Option<CandidateRun>> = fixed_runs.into_iter().map(Some).collect();
+    let mut runs = Vec::with_capacity(fixed.len() + 1);
+    if let Some((candidate, duplicate, run)) = probe {
+        let run = match duplicate {
+            Some(index) => fixed_runs[index].take(),
+            None => run,
+        };
+        runs.push((
+            candidate,
+            run.expect("the probe candidate ran or reuses a fixed run"),
+        ));
+    }
+    runs.extend(
+        fixed
+            .into_iter()
+            .zip(fixed_runs)
+            .filter_map(|(candidate, run)| Some((candidate, run?))),
+    );
+    runs
 }
 
 /// Run every adaptive candidate, keep the best-scoring result, and join into
@@ -580,21 +643,14 @@ fn adaptive(
     let mut timings = StageTimings::default();
     // One proposal image for every candidate's tiers and the scale probe.
     let image = ProposalImage::new(gray);
-    let candidates = build_adaptive_candidates(&image, config, nominal_diameter_px);
-
-    // Candidates are independent until selection: run and score them as an
-    // ordered map (in parallel with the `parallel` feature), then select and
-    // join sequentially in candidate order, exactly as a sequential loop would.
-    let runs = map_ordered(&candidates, |candidate| {
-        let result = multiscale_on(&image, config, &candidate.tiers);
-        let score = AdaptiveCandidateScore::of_reported(&result, config);
-        (result, score)
-    });
-    let mut results: Vec<PipelineResult> = Vec::with_capacity(candidates.len());
+    // Selection and joining run sequentially in candidate order, exactly as a
+    // sequential loop over the candidates would.
+    let runs = run_adaptive_candidates(&image, config, nominal_diameter_px);
+    let mut results: Vec<PipelineResult> = Vec::with_capacity(runs.len());
     let mut best: Option<(usize, AdaptiveCandidateScore)> = None;
     let mut best_label = "<none>";
 
-    for (candidate, (result, score)) in candidates.iter().zip(runs) {
+    for (candidate, (result, score)) in runs {
         if let Some(candidate_timings) = &result.timings {
             timings.add_stages(candidate_timings);
         }
@@ -741,6 +797,46 @@ mod tests {
         assert!(a.is_better_than(&b));
     }
 
+    fn candidate_labels(runs: &[(AdaptiveCandidate, CandidateRun)]) -> Vec<&'static str> {
+        runs.iter().map(|(candidate, _)| candidate.label).collect()
+    }
+
+    /// The probe candidate comes first, then every fixed candidate.
+    #[test]
+    fn adaptive_candidates_run_in_candidate_order() {
+        let gray = crate::test_utils::draw_ring_image(160, 160, [80.0, 80.0], 24.0, 12.0, 30, 220);
+        let config = DetectConfig::from_target(crate::TargetLayout::default_hex());
+        let image = ProposalImage::new(&gray);
+        let mut expected = vec!["probe"];
+        expected.extend(fixed_adaptive_candidates(&config).iter().map(|c| c.label));
+        let runs = run_adaptive_candidates(&image, &config, Some(48.0));
+        assert_eq!(candidate_labels(&runs), expected);
+    }
+
+    /// A probe that finds no scale falls back to `four_tier_wide`, a fixed
+    /// candidate: the probe takes its place (first) and its run, and the
+    /// fixed duplicate leaves the list.
+    #[test]
+    fn probe_duplicating_a_fixed_candidate_reuses_its_run() {
+        let gray = GrayImage::new(160, 160);
+        let config = DetectConfig::from_target(crate::TargetLayout::default_hex());
+        let image = ProposalImage::new(&gray);
+        let probe = probe_candidate(&image, &config, None).expect("coded targets probe");
+        assert_eq!(
+            tiers_signature(&probe.tiers),
+            tiers_signature(&ScaleTiers::four_tier_wide())
+        );
+        let mut expected = vec!["probe"];
+        expected.extend(
+            fixed_adaptive_candidates(&config)
+                .iter()
+                .map(|c| c.label)
+                .filter(|label| *label != "four_tier_wide"),
+        );
+        let runs = run_adaptive_candidates(&image, &config, None);
+        assert_eq!(candidate_labels(&runs), expected);
+    }
+
     struct IdentityMapper;
 
     impl PixelMapper for IdentityMapper {
@@ -773,7 +869,7 @@ mod tests {
         su_config.self_undistort.min_markers = 0;
         let tiers = ScaleTiers::four_tier_wide();
         assert!(tiers.tiers().len() > 1);
-        assert!(build_adaptive_candidates(&ProposalImage::new(&gray), &config, None).len() > 1);
+        assert!(fixed_adaptive_candidates(&config).len() > 1);
 
         let cases: [(&str, &dyn Fn() -> PipelineResult); 6] = [
             ("single_pass", &|| detect_single_pass(&gray, &config)),

@@ -22,3 +22,19 @@ pub(crate) fn map_ordered<T: Sync, R: Send>(
         items.iter().map(f).collect()
     }
 }
+
+/// `a()` and `b()`, potentially in parallel: `rayon::join` with the `parallel`
+/// feature, `a` then `b` without. The two must be independent.
+pub(crate) fn join<RA: Send, RB: Send>(
+    a: impl FnOnce() -> RA + Send,
+    b: impl FnOnce() -> RB + Send,
+) -> (RA, RB) {
+    #[cfg(feature = "parallel")]
+    {
+        rayon::join(a, b)
+    }
+    #[cfg(not(feature = "parallel"))]
+    {
+        (a(), b())
+    }
+}

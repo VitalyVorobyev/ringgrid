@@ -6,7 +6,7 @@
   the homography's rotation; amended 2026-11-22: blur as a reported
   measurement; amended 2026-11-24: fixed print radii and the ink moment
   rejected, unweighted radii consensus, second-order curved edge, saturation
-  gate)
+  gate; amended 2026-12-11: the model per cell, for sparse coded targets)
 - **Author role:** algorithm-engineer
 - **Supersedes:** none
 - **Related:** ADR-028 and ADR-029 (the confidence of a photometric centre)
@@ -28,17 +28,21 @@ model of the code band must use the printed radii
 ## Decision
 
 Add `CircleRefinementMethod::Photometric` (opt-in): after the normal
-pipeline, every marker with a board position (a decoded id on a coded target,
-a lattice label on a plain one; any lattice) in a result with a board
-homography is re-fitted from its pixels with a model of the blurred printed
+pipeline, every marker with a cell on the board (its lattice label, or its
+decoded ID's cell; any lattice) in a result with a board homography is
+re-fitted from its pixels with a model of the blurred printed
 pattern (`ring/photometric_center.rs`, stage in
 `detector/photometric_refine.rs`; full specification in the
 [study](../studies/photometric-center.md#the-fitted-model)):
 
 - one model for every target kind: ink coverage derived from the target
   definition (the marker's annulus, a coded marker's code sectors, the
-  neighbours' outer edges and the origin dots within reach); a plain marker
-  is the coded one without a code band;
+  neighbours' outer edges and the origin dots within reach), chosen per
+  cell: a cell that carries an ID is the coded marker, every other cell (all
+  cells of a plain target, the cells without a code of a sparse coded one,
+  ADR-030) the filled footprint of the coded marker's radii — a plain marker
+  is the coded one without a code band; a marker whose ID is not its cell's
+  is not fitted;
 - the board homography corrected per marker by a free translation `p` (the
   reported center) and a free 2×2 matrix `C`;
 - a fitted Gaussian PSF with an anisotropy; affine paper level and contrast,
@@ -50,6 +54,10 @@ pattern (`ring/photometric_center.rs`, stage in
 - printed radii estimated per image from free-radii fits of ≤ 16 markers, on
   by default, as the unweighted mean after a robust outlier cut (precision
   weights favoured thick-stroke fits where blur and stroke width trade off);
+  each edge from the markers that print it — the coded markers' consensus
+  when there is one (the cells without a code take its footprint), else the
+  hole edge from the cells without a code, the code band nominal
+  ([ADR-030](030-sparse-coded-targets.md#photometric-refinement));
   priors and gates are fractions of the outer radius `r3`;
 - gates (convergence, shift, σ, contrast, residual, and saturation: a patch
   more than half masked whose centre σ exceeds 0.08 px,

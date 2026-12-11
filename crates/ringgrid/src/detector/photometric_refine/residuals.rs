@@ -31,7 +31,10 @@ impl PhotometricStudyOptions {
     /// Fit every marker with these fixed board-mm ink radii instead of the
     /// per-image consensus. `None` unless they describe `target`'s marker:
     /// coded markers take four strictly increasing boundaries; plain markers
-    /// take `[inner, outer, outer, outer]`. `target` must be the detector's.
+    /// take `[inner, outer, outer, outer]`. On a sparse coded target the
+    /// coded radii are given, and its cells without a code are fitted with
+    /// their filled footprint `[r0, r3, r3, r3]`. `target` must be the
+    /// detector's.
     pub fn with_fixed_radii(self, target: &TargetLayout, radii_mm: [f64; 4]) -> Option<Self> {
         let [r0, r1, r2, r3] = radii_mm;
         let ordered = if target.is_coded() {

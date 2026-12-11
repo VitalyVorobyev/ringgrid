@@ -298,8 +298,12 @@ pub struct DetectionDiagnostics {
     /// board millimetres from the centre out: hole edge, inner-ring outer
     /// edge, outer-ring inner edge, outer edge. A plain marker is one filled
     /// annulus without a code band; its three outer entries are then all the
-    /// outer edge. `None` when the stage did not run or kept the target's
-    /// nominal radii.
+    /// outer edge. On a sparse coded target these are the coded marker's
+    /// radii; its cells without a code were fitted with their filled
+    /// footprint (hole edge to outer edge). Where too few coded markers were
+    /// in view for their consensus, only the hole edge is estimated (from the
+    /// cells without a code) and the code-band edges are nominal. `None` when
+    /// the stage did not run or kept the target's nominal radii.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub photometric_print_radii_mm: Option<[f64; 4]>,
 }

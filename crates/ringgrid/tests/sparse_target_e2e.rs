@@ -21,9 +21,11 @@ mod support;
 
 use std::num::NonZeroU32;
 
+use ringgrid::diagnostics::PhotometricStatus;
 use ringgrid::{
-    BoardFrame, CodebookProfile, CodedRingSpec, DetectionResult, Detector, HexGeometry,
-    LatticeGeometry, MarkerCoding, MarkerScalePrior, RectGeometry, RingGeometry, TargetLayout,
+    BoardFrame, CenterSource, CircleRefinementMethod, CodebookProfile, CodedRingSpec,
+    DetectionResult, Detector, HexGeometry, LatticeGeometry, MarkerCoding, MarkerScalePrior,
+    RectGeometry, RingGeometry, TargetLayout,
 };
 use support::blur_scene::{BoardRaster, Psf, Scene, SceneSpec, expose, radiance_from_reflectance};
 
@@ -31,9 +33,12 @@ fn run_slow() -> bool {
     !cfg!(debug_assertions) || std::env::var_os("RINGGRID_SLOW_TESTS").is_some()
 }
 
-fn coding(k: u32) -> MarkerCoding {
+/// Code-band ring width (mm) of the sparse boards.
+const RING_WIDTH_MM: f32 = 1.152;
+
+fn coding(k: u32, ring_width_mm: f32) -> MarkerCoding {
     MarkerCoding::Coded16(CodedRingSpec {
-        ring_width_mm: 1.152,
+        ring_width_mm,
         codebook_profile: CodebookProfile::Base,
         code_period: NonZeroU32::new(k).expect("non-zero period"),
         id_assignment: None,
@@ -48,24 +53,37 @@ const RING: RingGeometry = RingGeometry {
 /// The default hex board (15 rows × 14, 203 cells) coding every `k`-th cell:
 /// 56 coded cells at `k = 2`, 23 at `k = 3`.
 fn sparse_hex(k: u32) -> TargetLayout {
+    sparse_hex_printed(k, 0.0)
+}
+
+/// [`sparse_hex`] as printed with every ink edge moved `gain_mm` into the
+/// paper (dot gain; negative: thinner strokes).
+fn sparse_hex_printed(k: u32, gain_mm: f32) -> TargetLayout {
     let lattice = LatticeGeometry::Hex(HexGeometry {
         rows: 15,
         long_row_cols: 14,
         pitch_mm: 8.0,
     });
-    TargetLayout::new(format!("sparse_hex_k{k}"), lattice, RING, coding(k), None)
+    let coding = coding(k, RING_WIDTH_MM + 2.0 * gain_mm);
+    TargetLayout::new(format!("sparse_hex_k{k}"), lattice, RING, coding, None)
         .expect("valid sparse hex")
 }
 
 /// A 20 × 20 rect board at 11 mm pitch coding every `k`-th cell: 100 coded
 /// cells at `k = 2`, 49 at `k = 3`.
 fn sparse_rect(k: u32) -> TargetLayout {
+    sparse_rect_printed(k, 0.0)
+}
+
+/// [`sparse_rect`] as printed with dot gain `gain_mm` ([`sparse_hex_printed`]).
+fn sparse_rect_printed(k: u32, gain_mm: f32) -> TargetLayout {
     let lattice = LatticeGeometry::Rect(RectGeometry {
         rows: 20,
         cols: 20,
         pitch_mm: 11.0,
     });
-    TargetLayout::new(format!("sparse_rect_k{k}"), lattice, RING, coding(k), None)
+    let coding = coding(k, RING_WIDTH_MM + 2.0 * gain_mm);
+    TargetLayout::new(format!("sparse_rect_k{k}"), lattice, RING, coding, None)
         .expect("valid sparse rect")
 }
 
@@ -199,12 +217,15 @@ impl Truth {
 
     /// The cell whose ring a centre is (within half a pitch), with its ID.
     fn cell_at(&self, center: [f64; 2]) -> Option<([i32; 2], Option<usize>)> {
+        self.truth_cell(center).map(|c| (c.coord, c.id))
+    }
+
+    fn truth_cell(&self, center: [f64; 2]) -> Option<&TruthCell> {
         let dist = |c: &TruthCell| (c.center[0] - center[0]).hypot(c.center[1] - center[1]);
         self.cells
             .iter()
             .filter(|c| dist(c) < 0.5 * c.pitch_px)
             .min_by(|a, b| dist(a).total_cmp(&dist(b)))
-            .map(|c| (c.coord, c.id))
     }
 }
 
@@ -662,4 +683,316 @@ fn plain_cell_decodes_are_rare_and_never_reported() {
         n_plain_decodes * 200 <= n_plain_fits,
         "plain-cell decodes: {n_plain_decodes} of {n_plain_fits}"
     );
+}
+
+/// Centre errors (px) against the truth of the labelled markers of one
+/// result, by marker kind.
+#[derive(Debug, Default)]
+struct CentreErrors {
+    coded: Vec<f64>,
+    plain: Vec<f64>,
+    /// Labelled markers per kind and how many of them have a photometric
+    /// centre: `[coded, plain]`.
+    labelled: [usize; 2],
+    photometric: [usize; 2],
+}
+
+impl CentreErrors {
+    fn of(truth: &Truth, result: &DetectionResult) -> Self {
+        let mut e = Self::default();
+        for m in &result.detected_markers {
+            let (Some(label), Some(cell)) = (m.grid_coord, truth.truth_cell(m.center)) else {
+                continue;
+            };
+            if label != cell.coord {
+                continue;
+            }
+            let err = (m.center[0] - cell.center[0]).hypot(m.center[1] - cell.center[1]);
+            let k = usize::from(cell.id.is_none());
+            e.labelled[k] += 1;
+            e.photometric[k] += usize::from(m.center_source == CenterSource::Photometric);
+            if k == 0 {
+                e.coded.push(err);
+            } else {
+                e.plain.push(err);
+            }
+        }
+        e
+    }
+}
+
+fn rms(v: &[f64]) -> f64 {
+    (v.iter().map(|e| e * e).sum::<f64>() / v.len().max(1) as f64).sqrt()
+}
+
+fn photometric_detector(target: &TargetLayout, view: View) -> Detector {
+    let mut config = detector(target, view).config().clone();
+    config.circle_refinement = CircleRefinementMethod::Photometric;
+    Detector::with_config(config)
+}
+
+/// One scene detected with projective and photometric centres.
+struct CentreRun {
+    tally: Tally,
+    projective: CentreErrors,
+    photometric: CentreErrors,
+    radii: Option<[f64; 4]>,
+}
+
+fn centre_run(target: &TargetLayout, printed: &TargetLayout, view: View) -> CentreRun {
+    let board = BoardRaster::new(printed.clone());
+    let scene = render(&board, view);
+    let truth = Truth::of(&scene, target, None);
+    let projective = detect_scene(target, &scene, view);
+    let (photometric, diag) = photometric_detector(target, view)
+        .detect_with_diagnostics(&scene.image)
+        .expect("detect");
+    CentreRun {
+        tally: tally(&truth, target, &photometric),
+        projective: CentreErrors::of(&truth, &projective),
+        photometric: CentreErrors::of(&truth, &photometric),
+        radii: diag.photometric_print_radii_mm,
+    }
+}
+
+fn print_centre_row(name: &str, r: &CentreRun) {
+    let (p, q) = (&r.photometric, &r.projective);
+    println!(
+        "| {name} | {}/{} | {}/{} | {:.4} | {:.4} | {:.4} | {:.4} | {} |",
+        p.photometric[0],
+        p.labelled[0],
+        p.photometric[1],
+        p.labelled[1],
+        rms(&q.coded),
+        rms(&p.coded),
+        rms(&q.plain),
+        rms(&p.plain),
+        r.radii.map_or("nominal".into(), |r| format!(
+            "{:.4} {:.4} {:.4}",
+            r[0], r[1], r[2]
+        )),
+    );
+}
+
+const CENTRE_HEADER: &str = "| scene | photometric / labelled coded | photometric / labelled plain | projective RMS coded | photometric RMS coded | projective RMS plain | photometric RMS plain | print radii r0 r1 r2 |\n|---|---|---|---|---|---|---|---|";
+
+/// Every labelled cell of a sparse board is refined photometrically with its
+/// own print — coded cells with their code band, the others with the filled
+/// footprint — and the centres beat the projective ones of the same scene.
+#[test]
+fn photometric_refines_every_labelled_cell() {
+    if !run_slow() {
+        eprintln!("skipped in an unoptimized build (set RINGGRID_SLOW_TESTS=1)");
+        return;
+    }
+    println!("{CENTRE_HEADER}");
+    for (name, target) in targets() {
+        let r = fitting_radius(&target);
+        let mut views = vec![View::new(r, 20.0, 13.0, 1.0)];
+        // At blur 2.5 the rect k3 board (rings of 13 px) is not anchored:
+        // too few codes are read.
+        if name != "rect k3" {
+            views.push(View::new(r, 20.0, 13.0, 2.5));
+        }
+        for view in views {
+            let scene = format!("{name} tilt 20 blur {}", view.blur_sigma_px);
+            let run = centre_run(&target, &target, view);
+            print_centre_row(&scene, &run);
+            assert_anchored(&scene, &run.tally, 0.9);
+            let (p, q) = (&run.photometric, &run.projective);
+            assert_eq!(p.photometric, p.labelled, "{scene}: unrefined cells");
+            let bound = 0.025 * view.blur_sigma_px.max(1.0);
+            for (kind, phot, proj) in [("coded", &p.coded, &q.coded), ("plain", &p.plain, &q.plain)]
+            {
+                assert!(
+                    rms(phot) <= bound && rms(phot) < 0.5 * rms(proj),
+                    "{scene}: {kind} cells photometric RMS {:.4} px, projective {:.4} px",
+                    rms(phot),
+                    rms(proj)
+                );
+            }
+        }
+    }
+}
+
+/// A sparse board seen through fewer codes than a print-radii consensus
+/// needs, printed with every ink edge 0.1 mm into the paper: the hole edge,
+/// which every cell prints, is estimated from the cells without a code; the
+/// code band keeps its nominal edges.
+#[test]
+fn too_few_codes_for_a_consensus_take_the_hole_edge_from_the_plain_cells() {
+    if !run_slow() {
+        eprintln!("skipped in an unoptimized build (set RINGGRID_SLOW_TESTS=1)");
+        return;
+    }
+    let gain = 0.1f32;
+    let target = sparse_hex(3);
+    let view = crop_view(&target, board_point(&target, true), 5.5, 21.0);
+    let run = centre_run(&target, &sparse_hex_printed(3, gain), view);
+    println!("{CENTRE_HEADER}");
+    print_centre_row("hex k3 crop 5.5 cells, printed +0.1 mm", &run);
+    assert_precise("crop", &run.tally);
+    assert_eq!(run.tally.frame, Some(BoardFrame::Absolute), "anchored");
+    let p = &run.photometric;
+    // A consensus needs six coded fits.
+    assert!(p.labelled[0] < 6, "{} coded cells", p.labelled[0]);
+    assert!(p.labelled[1] >= 20, "{} plain cells", p.labelled[1]);
+    assert_eq!(p.photometric, p.labelled, "unrefined cells");
+
+    // Radii in units of the nominal outer edge (the fit's scale reference).
+    let [r, rr, half] = [
+        RING.inner_radius_mm,
+        RING.outer_radius_mm,
+        0.5 * RING_WIDTH_MM,
+    ]
+    .map(f64::from);
+    let nominal = [r - half, r + half, rr - half, rr + half];
+    let radii = run.radii.expect("the hole edge is estimated");
+    assert_eq!(radii[1..], nominal[1..], "the code band stays nominal");
+    let g = f64::from(gain);
+    let printed_r0 = (r - half - g) * nominal[3] / (rr + half + g);
+    assert!(
+        (radii[0] - printed_r0).abs() < 0.01,
+        "hole edge {:.4} mm, printed {printed_r0:.4} mm",
+        radii[0]
+    );
+    for (kind, errors) in [("coded", &p.coded), ("plain", &p.plain)] {
+        assert!(
+            rms(errors) <= 0.03,
+            "{kind} cells: RMS {:.4} px",
+            rms(errors)
+        );
+    }
+}
+
+/// A view with too few codes to anchor (no frame, no labels) is not refined:
+/// every marker keeps its projective centre and reports that it has no board
+/// position.
+#[test]
+fn an_unanchored_view_is_not_refined() {
+    if !run_slow() {
+        eprintln!("skipped in an unoptimized build (set RINGGRID_SLOW_TESTS=1)");
+        return;
+    }
+    for (name, target) in [("hex k3", sparse_hex(3)), ("rect k3", sparse_rect(3))] {
+        let view = crop_view(&target, board_point(&target, true), 4.0, 21.0);
+        let scene = render(&BoardRaster::new(target.clone()), view);
+        let (result, diag) = photometric_detector(&target, view)
+            .detect_with_diagnostics(&scene.image)
+            .expect("detect");
+        let t = tally(&Truth::of(&scene, &target, None), &target, &result);
+        print_row(&format!("{name} crop 4 cells, photometric"), &t);
+        assert_precise(name, &t);
+        assert!(t.reported >= 4, "{name}: {} rings fitted", t.reported);
+        assert_eq!(t.frame, None, "{name}: anchored");
+        assert!(result.homography.is_none(), "{name}: no homography");
+        for (m, d) in result.detected_markers.iter().zip(&diag.markers) {
+            assert!(m.grid_coord.is_none() && m.id.is_none(), "{name}: labelled");
+            assert_ne!(m.center_source, CenterSource::Photometric, "{name}");
+            assert!(m.center_cov.is_none(), "{name}: covariance");
+            assert_eq!(
+                d.photometric.as_ref().map(|p| p.status),
+                Some(PhotometricStatus::NoBoardPosition),
+                "{name}"
+            );
+        }
+    }
+}
+
+/// Print-radii study: photometric centres of the coded and plain cells of
+/// sparse boards printed with dot gain, full views and crops with a few codes.
+#[test]
+#[ignore = "study; run in release with --ignored --nocapture"]
+fn photometric_print_radii_study() {
+    println!("{CENTRE_HEADER}");
+    let gains: Vec<f32> = std::env::var("STUDY_GAINS").map_or(vec![0.0, 0.1, -0.1], |v| {
+        v.split(',')
+            .map(|g| g.trim().parse().expect("gain"))
+            .collect()
+    });
+    for gain in gains {
+        for (name, k, rect) in [
+            ("hex k2", 2, false),
+            ("hex k3", 3, false),
+            ("rect k2", 2, true),
+            ("rect k3", 3, true),
+        ] {
+            let (target, printed) = if rect {
+                (sparse_rect(k), sparse_rect_printed(k, gain))
+            } else {
+                (sparse_hex(k), sparse_hex_printed(k, gain))
+            };
+            let r = fitting_radius(&target);
+            let look = board_point(&target, true);
+            let kf = f64::from(k);
+            for (view_name, view) in [
+                ("full blur 1", View::new(r, 20.0, 13.0, 1.0)),
+                ("full blur 2.5", View::new(r, 20.0, 13.0, 2.5)),
+                ("crop 2k+1", crop_view(&target, look, 2.0 * kf + 1.0, 21.0)),
+                (
+                    "crop 1.5k+1",
+                    crop_view(&target, look, 1.5 * kf + 1.0, 21.0),
+                ),
+                ("crop k+1", crop_view(&target, look, kf + 1.0, 21.0)),
+            ] {
+                let run = centre_run(&target, &printed, view);
+                print_centre_row(&format!("{name} gain {gain:+} {view_name}"), &run);
+                assert_precise(name, &run.tally);
+            }
+        }
+    }
+}
+
+/// Projective centres of the hex `k = 3` board against the fully coded and
+/// the plain filled-footprint board of its geometry, by cell kind, detection
+/// origin and whether the ring decoded (ADR-030, Photometric refinement).
+#[test]
+#[ignore = "study; run in release with --ignored --nocapture"]
+fn projective_centres_by_origin_study() {
+    let footprint = TargetLayout::plain_hex(8.0, 15, 14, 5.376, 2.624, ringgrid::OriginDots::None)
+        .expect("valid footprint board");
+    for (name, target) in [
+        ("sparse k3", sparse_hex(3)),
+        ("coded", sparse_hex(1)),
+        ("footprint", footprint),
+    ] {
+        let mut groups: std::collections::BTreeMap<String, Vec<f64>> = Default::default();
+        let r = fitting_radius(&target);
+        for tilt in [0.0, 30.0] {
+            for blur in [1.0, 2.0] {
+                for seed in 0..4u64 {
+                    let view = View {
+                        seed: 100 + seed,
+                        ..View::new(r, tilt, 13.0 + 7.0 * seed as f64, blur)
+                    };
+                    let scene = render(&BoardRaster::new(target.clone()), view);
+                    let truth = Truth::of(&scene, &target, None);
+                    let (result, diag) = detector(&target, view)
+                        .detect_with_diagnostics(&scene.image)
+                        .expect("detect");
+                    for (m, d) in result.detected_markers.iter().zip(&diag.markers) {
+                        let Some(c) = truth.truth_cell(m.center) else {
+                            continue;
+                        };
+                        let err = (m.center[0] - c.center[0]).hypot(m.center[1] - c.center[1]);
+                        let kind = if c.id.is_some() { "coded" } else { "plain" };
+                        let origin = format!("{:?} decoded {}", d.source, d.decode.is_some());
+                        for key in [
+                            format!("tilt {tilt} {kind} {origin}"),
+                            format!("tilt {tilt} {kind} all"),
+                        ] {
+                            groups.entry(key).or_default().push(err);
+                        }
+                    }
+                }
+            }
+        }
+        for (key, errors) in &groups {
+            println!(
+                "{name:10} {key:40} n {:5} rms {:.4}",
+                errors.len(),
+                rms(errors)
+            );
+        }
+    }
 }

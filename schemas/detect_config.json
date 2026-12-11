@@ -837,7 +837,7 @@
         },
         "estimate_print_radii": {
           "default": true,
-          "description": "Estimate the printed radii of the marker edges from the image instead\nof taking them from the target's nominal geometry: the hole and both\ncode-band edges of coded markers, the inner edge of plain annuli (the\nouter edge sets the scale).\n\nPrinted boards often differ from the nominal stroke width; a model of\nthe code band at the wrong radius biases the centre. When enabled, a\nfirst pass fits the radii per marker and their precision-weighted\nconsensus is used for the final fits. Default: `true`.",
+          "description": "Estimate the printed radii of the marker edges from the image instead\nof taking them from the target's nominal geometry: the hole and both\ncode-band edges of coded markers, the inner edge of plain annuli (the\nouter edge sets the scale). On a sparse coded target the cells without\na code share the coded markers' hole and outer edge; with too few coded\nmarkers in view for a consensus, the hole edge is estimated from those\ncells and the code band keeps its nominal edges.\n\nPrinted boards often differ from the nominal stroke width; a model of\nthe code band at the wrong radius biases the centre. When enabled, a\nfirst pass fits the radii per marker and their consensus (the mean\nafter an outlier cut) is used for the final fits. Default: `true`.",
           "type": "boolean"
         },
         "max_center_shift_px": {

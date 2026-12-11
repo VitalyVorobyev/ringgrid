@@ -150,12 +150,15 @@ pub struct PhotometricConfig {
     /// Estimate the printed radii of the marker edges from the image instead
     /// of taking them from the target's nominal geometry: the hole and both
     /// code-band edges of coded markers, the inner edge of plain annuli (the
-    /// outer edge sets the scale).
+    /// outer edge sets the scale). On a sparse coded target the cells without
+    /// a code share the coded markers' hole and outer edge; with too few coded
+    /// markers in view for a consensus, the hole edge is estimated from those
+    /// cells and the code band keeps its nominal edges.
     ///
     /// Printed boards often differ from the nominal stroke width; a model of
     /// the code band at the wrong radius biases the centre. When enabled, a
-    /// first pass fits the radii per marker and their precision-weighted
-    /// consensus is used for the final fits. Default: `true`.
+    /// first pass fits the radii per marker and their consensus (the mean
+    /// after an outlier cut) is used for the final fits. Default: `true`.
     pub estimate_print_radii: bool,
     /// Maximum distance (pixels) between the photometric centre and the
     /// centre it starts from; larger moves are rejected and the marker keeps

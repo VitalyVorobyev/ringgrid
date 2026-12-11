@@ -141,6 +141,25 @@ uncertainty are wanted next to the centre.
   neighbours vs dotted sparse), then decide whether detection should treat
   plain cells of a coded target differently.
 
+- `ALGO-033` · P2 · todo — **Blur-gradient coefficient envelope understates
+  the bias on filled-footprint cells (κ −1.3…−1.93 vs envelope −1.71).**
+  The plain cells of a sparse coded target (ADR-030) are fitted with the
+  coded marker's filled footprint, a plain marker with a wider stroke that
+  was not part of the `BLUR_GRADIENT_COEFFICIENT` calibration. On a plain hex
+  board of the footprint geometry (`center_error_model`,
+  `CEM_KINDS=plain_hex,plain_hex_footprint CEM_PSFS=gauss,gauss_scatter`,
+  outer radius 8.5/12/17 px, σ 0.8–3) the measured κ is −1.3 … −1.93, against
+  −0.8 … −1.2 for the thin plain annulus of the same board. It exceeds the
+  envelope's κ by up to 12 % in 9 of 17 cells (−1.93 vs −1.71 at 17 px,
+  σ 2; −1.84 vs −1.65 at 12 px, σ 1.5; −1.86 vs −1.70 at 8.5 px, σ 1). The
+  total error covariance still covers the error (χ²/dof of
+  `center_error_cov()` ≤ 0.89, 97.7–100 % of markers within two total σ;
+  thin annulus ≤ 0.65 and 99.5–100 %), but `center_systematic_px` alone
+  understates the systematic part. Fix: widen the envelope or make it per
+  marker kind (a cell's kind is known per marker since #146). Either changes
+  `center_systematic_px` and confidence of existing targets, so the golden
+  photometric snapshots must be re-blessed.
+
 ## API / Interface Tracking
 
 - Rust API backlog direction: add file-oriented JSON/SVG/PNG target-generation API in `ringgrid` crate using direct board geometry args.

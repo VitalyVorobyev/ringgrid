@@ -1,13 +1,16 @@
 //! Photometric centre refinement stage.
 //!
 //! Runs once on the final marker set of any target with a board homography:
-//! every marker with a position on the board (a decoded id on a coded target,
-//! a lattice label on a plain one) is re-fitted with the blurred-pattern model
-//! of [`crate::ring::photometric_center`], seeded from its current
-//! (projective) centre and the board homography. The printed pattern — ink
-//! annulus, code band, neighbouring markers, origin dots — is derived from the
-//! target definition, so coded and plain markers on hex and rect lattices go
-//! through the same model. Accepted fits replace the centre and attach a
+//! every marker with a cell on the board (its lattice label, or its decoded
+//! ID's cell) is re-fitted with the blurred-pattern model of
+//! [`crate::ring::photometric_center`], seeded from its current (projective)
+//! centre and the board homography. The printed pattern — ink annulus, code
+//! band, neighbouring markers, origin dots — is derived from the target
+//! definition, per cell: a cell that carries an ID is fitted with its code
+//! band, every other cell (all cells of a plain target, the cells without a
+//! code of a sparse coded one) with the coded marker's filled footprint
+//! ([`filled_footprint`]). Coded and plain markers on hex and rect lattices
+//! go through the same model. Accepted fits replace the centre and attach a
 //! covariance; every other marker keeps its centre and records why.
 
 use image::GrayImage;
@@ -26,7 +29,7 @@ use crate::ring::MAD_TO_SIGMA;
 use crate::ring::photometric_center::{
     InkDisc, Mat3, PhotometricFailure, PhotometricFit, PhotometricProblem, PrintRadii, fit_marker,
 };
-use crate::target::{MarkerCoding, TargetLayout};
+use crate::target::{MarkerCoding, TargetLayout, filled_footprint};
 
 #[cfg(feature = "study")]
 mod residuals;
@@ -246,6 +249,10 @@ fn local_map(
     Some(crate::homography::matrix3_to_array(&m))
 }
 
+fn f32_pair(p: [f32; 2]) -> [f64; 2] {
+    [f64::from(p[0]), f64::from(p[1])]
+}
+
 /// Where markers sit in the source plane of the result homography (board mm
 /// in the absolute frame, assignment-frame mm in a plain target's relative
 /// frame) and what else is printed around them there.
@@ -269,7 +276,6 @@ impl<'a> PrintedBoard<'a> {
         board_frame: Option<BoardFrame>,
         markers: &[MarkerRecord],
     ) -> Option<Self> {
-        let f32_pair = |p: [f32; 2]| [f64::from(p[0]), f64::from(p[1])];
         let (absolute, codebook) = match target.coding() {
             MarkerCoding::Coded16(spec) => {
                 (true, Some(Codebook::from_profile(spec.codebook_profile)))
@@ -298,35 +304,51 @@ impl<'a> PrintedBoard<'a> {
             }
         } else {
             // Relative frame: only the labelled markers are known to exist.
-            board.cells_mm = markers.iter().filter_map(|m| board.frame_xy(m)).collect();
+            board.cells_mm = markers
+                .iter()
+                .filter_map(|m| board.place(m).map(|p| p.xy_mm))
+                .collect();
         }
         Some(board)
     }
 
-    /// Lattice cell of a plain marker's label.
+    /// Lattice cell of a marker's label.
     fn coord(m: &MarkerRecord) -> Option<Coord> {
         m.grid_coord.map(|c| Coord::new(c[0], c[1]))
     }
 
-    /// The marker's centre in the frame.
-    fn frame_xy(&self, m: &MarkerRecord) -> Option<[f64; 2]> {
-        let xy = match (&self.codebook, self.absolute) {
-            (Some(_), _) => self.target.xy_mm_of_id(m.id?)?,
-            (None, true) => self.target.cell_xy_mm(Self::coord(m)?)?,
-            (None, false) => {
-                return Some(crate::pipeline::frame_xy_mm(self.target, Self::coord(m)?));
-            }
-        };
-        Some([f64::from(xy[0]), f64::from(xy[1])])
-    }
-
-    /// The marker's codeword; `Ok(None)` for a plain marker, `Err` when a
-    /// coded marker's id has no word.
-    fn codeword(&self, m: &MarkerRecord) -> Result<Option<u16>, ()> {
-        match &self.codebook {
-            Some(cb) => m.id.and_then(|id| cb.word(id)).map(Some).ok_or(()),
-            None => Ok(None),
+    /// Where the marker's cell sits in the frame and what it prints there:
+    /// the code band of a cell that carries an ID, the filled footprint of
+    /// one that does not ([`Placement::codeword`]).
+    ///
+    /// In the absolute frame the cell is the marker's label, or its ID's cell
+    /// when it has no label. `None` (the marker is not fitted) when the marker
+    /// has no cell, or when its ID is not its cell's: an ID-less marker on a
+    /// cell that carries an ID is never fitted as a plain cell, nor a marker
+    /// with an ID as one (fail closed).
+    fn place(&self, m: &MarkerRecord) -> Option<Placement> {
+        if !self.absolute {
+            // A plain target's relative frame: lattice labels, no codes.
+            let coord = Self::coord(m).filter(|_| m.id.is_none())?;
+            return Some(Placement {
+                xy_mm: crate::pipeline::frame_xy_mm(self.target, coord),
+                codeword: None,
+            });
         }
+        let coord = match (Self::coord(m), m.id) {
+            (Some(coord), _) => coord,
+            (None, Some(id)) => self.target.coord_of_id(id)?,
+            (None, None) => return None,
+        };
+        let codeword = match (self.target.id_of(coord), m.id) {
+            (Some(cell_id), Some(id)) if cell_id == id => Some(self.codebook.as_ref()?.word(id)?),
+            (None, None) => None,
+            _ => return None,
+        };
+        Some(Placement {
+            xy_mm: f32_pair(self.target.cell_xy_mm(coord)?),
+            codeword,
+        })
     }
 
     /// Ink discs within reach of a patch of radius `r_patch_mm` around
@@ -359,6 +381,17 @@ impl<'a> PrintedBoard<'a> {
     }
 }
 
+/// A marker's cell in the frame of [`PrintedBoard`].
+struct Placement {
+    /// The cell's centre in the frame (mm).
+    xy_mm: [f64; 2],
+    /// The cell's codeword when it carries an ID; `None` for a cell printed
+    /// as the filled footprint of the coded marker ([`filled_footprint`]) —
+    /// every cell of a plain target, the cells without an ID of a sparse
+    /// coded one.
+    codeword: Option<u16>,
+}
+
 /// One marker's fit inputs.
 struct Task {
     index: usize,
@@ -367,6 +400,19 @@ struct Task {
     ink_discs: Vec<InkDisc>,
     /// Image px per board mm at the marker (geometric mean).
     px_per_mm: f64,
+}
+
+impl Task {
+    /// The radii this task's marker is fitted with, given the radii of a
+    /// marker with a code band: those, or their filled footprint for a cell
+    /// without a code (on a plain target the two are the same annulus).
+    fn radii(&self, coded: PrintRadii) -> PrintRadii {
+        if self.codeword.is_some() {
+            coded
+        } else {
+            filled_footprint(coded)
+        }
+    }
 }
 
 /// Image px per board mm of a local map at the marker centre.
@@ -391,10 +437,11 @@ fn build_tasks(
         if !(m.center[0].is_finite() && m.center[1].is_finite()) {
             continue;
         }
-        let Some(cell) = board.frame_xy(m) else {
-            continue;
-        };
-        let Ok(codeword) = board.codeword(m) else {
+        let Some(Placement {
+            xy_mm: cell,
+            codeword,
+        }) = board.place(m)
+        else {
             continue;
         };
         let Some(map) = local_map(h, cell, r_outer_mm, mapper) else {
@@ -445,8 +492,6 @@ struct Stage<'a> {
     config: &'a DetectConfig,
     tasks: Vec<Task>,
     patch_margin_mm: f64,
-    /// Whether the markers carry a code band (radii `r1`, `r2` exist).
-    coded: bool,
 }
 
 impl Stage<'_> {
@@ -493,19 +538,27 @@ impl Stage<'_> {
         fit_marker(&self.problem(task, seed, radii, mode))
     }
 
-    /// Printed radii from free-radii fits of an evenly spread subset of the
-    /// markers (a handful of shared radii needs no more).
+    /// Printed radii of one marker kind (`coded`: cells with a code band, 3
+    /// free radii; else filled footprints, 1) from free-radii fits of an
+    /// evenly spread subset of its markers (a handful of shared radii needs no
+    /// more). `nominal` is the kind's nominal radii.
     fn estimate_print_radii(
         &self,
         markers: &[MarkerRecord],
+        coded: bool,
         nominal: PrintRadii,
     ) -> Option<PrintRadii> {
-        let stride = self.tasks.len().div_ceil(MAX_RADII_MARKERS).max(1);
+        let kind: Vec<&Task> = self
+            .tasks
+            .iter()
+            .filter(|t| t.codeword.is_some() == coded)
+            .collect();
+        let stride = kind.len().div_ceil(MAX_RADII_MARKERS).max(1);
         let mode = FitMode {
             fit_radii: true,
             cubic_background: false,
         };
-        let subset: Vec<&Task> = self.tasks.iter().step_by(stride).collect();
+        let subset: Vec<&Task> = kind.into_iter().step_by(stride).collect();
         let samples: Vec<RadiiSample> = map_ordered(&subset, |&t| {
             let fit = self.fit(t, markers[t.index].center, nominal, mode).ok()?;
             fit.converged.then(|| RadiiSample {
@@ -516,14 +569,44 @@ impl Stage<'_> {
         .into_iter()
         .flatten()
         .collect();
-        let n_free = if self.coded { 3 } else { 1 };
+        let n_free = if coded { 3 } else { 1 };
         let estimated = radii_consensus(&samples, nominal, n_free);
         tracing::debug!(
+            coded,
             ?estimated,
             n_samples = samples.len(),
             "photometric print radii"
         );
         estimated
+    }
+
+    /// The image's print radii of a marker with a code band, each edge
+    /// estimated from the markers that print it; `None` keeps the nominal
+    /// radii. A cell without a code is fitted with their filled footprint
+    /// ([`Task::radii`]): its hole and outer edge are the same printed edges.
+    ///
+    /// The coded markers' consensus (3 free radii) when there is one, as on a
+    /// fully coded target. Without one — no coded marker in view (a plain
+    /// target), or too few for a consensus (a sparse coded target seen
+    /// through a few codes) — the hole edge, which every cell prints, from
+    /// the cells without a code (1 free radius, as on a plain target), the
+    /// code band staying nominal. On sparse crops showing 3–5 codes, printed
+    /// 0.1 mm off nominal per edge, that hole edge took the plain cells' centre
+    /// RMS from 0.018–0.049 px (nominal radii) to 0.012–0.026 px and the coded
+    /// ones' from 0.012–0.18 px to 0.014–0.045 px (`photometric_print_radii_study`,
+    /// `tests/sparse_target_e2e.rs`).
+    fn print_radii(&self, markers: &[MarkerRecord], nominal: PrintRadii) -> Option<PrintRadii> {
+        let any = |coded: bool| self.tasks.iter().any(|t| t.codeword.is_some() == coded);
+        if any(true)
+            && let Some(radii) = self.estimate_print_radii(markers, true, nominal)
+        {
+            return Some(radii);
+        }
+        if !any(false) {
+            return None;
+        }
+        let plain = self.estimate_print_radii(markers, false, filled_footprint(nominal))?;
+        with_hole_edge(nominal, plain[0])
     }
 
     /// Centre fits with fixed radii, plus the image's typical fit residual.
@@ -541,7 +624,7 @@ impl Stage<'_> {
             cubic_background,
         };
         let mut fits = map_ordered(&self.tasks, |t| {
-            self.fit(t, markers[t.index].center, radii, mode(false))
+            self.fit(t, markers[t.index].center, t.radii(radii), mode(false))
         });
         let mut residuals: Vec<f64> = fits
             .iter()
@@ -565,7 +648,7 @@ impl Stage<'_> {
             .collect();
         let cubic_fits = map_ordered(&retry, |&k| {
             let t = &self.tasks[k];
-            self.fit(t, markers[t.index].center, radii, mode(true))
+            self.fit(t, markers[t.index].center, t.radii(radii), mode(true))
         });
         for (k, cubic) in retry.into_iter().zip(cubic_fits) {
             if let (Ok(first), Ok(cubic)) = (&fits[k], cubic)
@@ -577,6 +660,13 @@ impl Stage<'_> {
         }
         (fits, typical)
     }
+}
+
+/// `nominal` with the hole edge at `r0`; `None` when `r0` is not inside the
+/// next edge.
+fn with_hole_edge(nominal: PrintRadii, r0: f64) -> Option<PrintRadii> {
+    let radii = [r0, nominal[1], nominal[2], nominal[3]];
+    (r0 > 0.0 && r0 < nominal[1]).then_some(radii)
 }
 
 /// One converged free-radii fit.
@@ -869,11 +959,10 @@ fn refine(
         config,
         tasks,
         patch_margin_mm,
-        coded: target.is_coded(),
     };
 
     let estimated = if fixed.is_none() && config.advanced.photometric.estimate_print_radii {
-        stage.estimate_print_radii(markers, nominal)
+        stage.print_radii(markers, nominal)
     } else {
         None
     };
@@ -895,7 +984,7 @@ fn refine(
                 iterations += fit.iterations;
                 if let Some(sink) = residuals.as_deref_mut() {
                     // The seed is still the pre-fit centre.
-                    record_residuals(sink, &stage, t, m.center, final_radii, &fit);
+                    record_residuals(sink, &stage, t, m.center, t.radii(final_radii), &fit);
                 }
                 let outer_radius_px = nominal[3] * t.px_per_mm;
                 let metrics = judge(
@@ -968,6 +1057,7 @@ fn with_floor(cov: [[f64; 2]; 2], floor_px: f64) -> [[f64; 2]; 2] {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::marker::CodebookProfile;
 
     #[test]
     fn blur_is_measured_up_to_a_quarter_of_the_outer_radius() {
@@ -1161,6 +1251,90 @@ mod tests {
         assert_eq!(radii_consensus(&blurred, PLAIN_NOMINAL, 1), None);
         blurred[0].blur_measured = true;
         assert!(radii_consensus(&blurred, PLAIN_NOMINAL, 1).is_some());
+    }
+
+    /// A marker labelled with `coord` and carrying `id`.
+    fn on_cell(coord: Option<Coord>, id: Option<usize>) -> MarkerRecord {
+        MarkerRecord {
+            id,
+            grid_coord: coord.map(|c| [c.u, c.v]),
+            ..MarkerRecord::default()
+        }
+    }
+
+    /// Every cell is fitted with its own print: the code band of a cell that
+    /// carries an ID, the filled footprint of one that does not; a marker
+    /// whose ID is not its cell's is not fitted at all (fail closed).
+    #[test]
+    fn a_sparse_targets_cells_are_placed_by_cell_with_their_own_print() {
+        let target = crate::target::layout::sparse_coded_hex(3);
+        let coded = target.cells().iter().find(|c| c.id.is_some()).unwrap();
+        let plain = target.cells().iter().find(|c| c.id.is_none()).unwrap();
+        let (id, cb) = (
+            coded.id.unwrap(),
+            Codebook::from_profile(CodebookProfile::Base),
+        );
+        let board = PrintedBoard::new(&target, Some(BoardFrame::Absolute), &[]).unwrap();
+        let place = |m: MarkerRecord| board.place(&m).map(|p| (p.xy_mm, p.codeword));
+
+        let coded_xy = f32_pair(coded.xy_mm);
+        let expected = Some((coded_xy, Some(cb.word(id).unwrap())));
+        assert_eq!(place(on_cell(Some(coded.coord), Some(id))), expected);
+        // Without a label, by its ID's cell.
+        assert_eq!(place(on_cell(None, Some(id))), expected);
+        assert_eq!(
+            place(on_cell(Some(plain.coord), None)),
+            Some((f32_pair(plain.xy_mm), None))
+        );
+        // An ID-less marker on a coded cell, an ID on a cell without one or
+        // on another coded cell, a marker without a cell: not fitted.
+        assert_eq!(place(on_cell(Some(coded.coord), None)), None);
+        assert_eq!(place(on_cell(Some(plain.coord), Some(id))), None);
+        let other = target
+            .cells()
+            .iter()
+            .filter(|c| c.id.is_some())
+            .nth(1)
+            .unwrap();
+        assert_eq!(place(on_cell(Some(other.coord), Some(id))), None);
+        assert_eq!(place(on_cell(None, None)), None);
+        assert_eq!(place(on_cell(Some(Coord::new(999, 999)), None)), None);
+    }
+
+    #[test]
+    fn a_cell_without_a_code_is_fitted_with_the_filled_footprint() {
+        let radii = [2.6, 3.8, 4.2, 5.4];
+        let task = |codeword| Task {
+            index: 0,
+            local_map: [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
+            codeword,
+            ink_discs: Vec::new(),
+            px_per_mm: 1.0,
+        };
+        assert_eq!(task(Some(0x1234)).radii(radii), radii);
+        assert_eq!(task(None).radii(radii), [2.6, 5.4, 5.4, 5.4]);
+        // A plain annulus is its own footprint.
+        assert_eq!(task(None).radii(PLAIN_NOMINAL), PLAIN_NOMINAL);
+    }
+
+    /// Too few coded markers for a consensus: the hole edge estimated from
+    /// the cells without a code replaces the nominal one, the code band stays
+    /// nominal — unless it would not lie inside the code band.
+    #[test]
+    fn a_hole_edge_alone_keeps_the_nominal_code_band() {
+        let nominal = [2.624, 3.776, 4.224, 5.376];
+        assert_eq!(
+            with_hole_edge(nominal, 2.5),
+            Some([2.5, 3.776, 4.224, 5.376])
+        );
+        assert_eq!(with_hole_edge(nominal, 3.776), None);
+        assert_eq!(with_hole_edge(nominal, 0.0), None);
+        assert_eq!(with_hole_edge(nominal, f64::NAN), None);
+        // A plain target: the same as its own consensus.
+        assert_eq!(
+            with_hole_edge(PLAIN_NOMINAL, 2.37),
+            Some([2.37, 4.8, 4.8, 4.8])
+        );
     }
 
     #[test]

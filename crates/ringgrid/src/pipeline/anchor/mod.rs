@@ -93,7 +93,7 @@ pub(crate) struct CoordMap {
 }
 
 impl CoordMap {
-    fn new(rotation: GridTransform, offset: [i32; 2]) -> Self {
+    pub(crate) fn new(rotation: GridTransform, offset: [i32; 2]) -> Self {
         Self {
             matrix: rotation.matrix(),
             offset,
@@ -127,7 +127,8 @@ pub(crate) struct OriginResolution {
 /// Evidence that fixes a relative grid labeling to the board frame.
 #[derive(Clone, Copy)]
 enum OriginEvidence<'a> {
-    /// Coded targets: decoded IDs vote for the placement.
+    /// Targets whose cells carry codes (every cell, or a sparse sublattice):
+    /// decoded IDs vote for the placement.
     DecodedIds,
     /// Plain targets with origin fiducials: dots verified at predicted
     /// positions.
@@ -136,6 +137,8 @@ enum OriginEvidence<'a> {
 
 impl<'a> OriginEvidence<'a> {
     /// The evidence a target carries; `None` for plain targets without dots.
+    /// A target with codes takes no dots (ADR-030), so its codes are its
+    /// evidence however sparse they are.
     fn of(target: &'a TargetLayout) -> Option<Self> {
         if target.is_coded() {
             Some(Self::DecodedIds)
@@ -243,7 +246,7 @@ fn resolve_by_decoded_ids(
     }
     // Orientation-preserving placements (half the dihedral group) per cell.
     let n_rotations = (transforms.len() / 2).max(1);
-    let ln_chance = |votes| ln_chance_votes(n_decoded, votes, n_rotations, target.n_cells());
+    let ln_chance = |votes| ln_chance_votes(n_decoded, votes, n_rotations, target.n_coded_cells());
     let min_votes = (2..=n_decoded)
         .find(|&v| ln_chance(v) <= MAX_CHANCE_WINNER.ln())
         .unwrap_or(usize::MAX);
@@ -282,14 +285,21 @@ fn resolve_by_decoded_ids(
 
 /// ln of the expected number of placements that `votes` of `n_decoded`
 /// decodes agree on by chance:
-/// `C(n_decoded, votes) · (p_t^v + (R − 1) · p_o^v) · n_cells^(1 − votes)`,
-/// with `R` orientation-preserving symmetries. A misread names a near-uniform
-/// random cell, so `v` misreads vote for the same translation of one symmetry
-/// with probability `n_cells^(1−v)`; each also has to pass the rotation check
-/// for that symmetry — with probability `p_t` ([`P_ROTATION_AGREES_TRUE`]) for
-/// the true one, `p_o` ([`P_ROTATION_AGREES_OTHER`]) for each other one.
-/// Fewer than two votes are always at chance level (0).
-fn ln_chance_votes(n_decoded: usize, votes: usize, n_rotations: usize, n_cells: usize) -> f64 {
+/// `C(n_decoded, votes) · (p_t^v + (R − 1) · p_o^v) · n_coded^(1 − votes)`,
+/// with `R` orientation-preserving symmetries and `n_coded` the target's
+/// coded cells. A decode is accepted only as an exact match of one of the
+/// target's own codewords (ADR-027), so a misread names a near-uniform random
+/// *coded* cell. The first of `v` misreads fixes a translation for a
+/// symmetry; each other one votes for it only by naming the one cell that
+/// translation puts its ring on — a coded cell, with probability
+/// `1 / n_coded`, or a cell without an ID, which no decode names. So `v`
+/// misreads agree with probability at most `n_coded^(1−v)`; each also has to
+/// pass the rotation check for that symmetry — with probability `p_t`
+/// ([`P_ROTATION_AGREES_TRUE`]) for the true one, `p_o`
+/// ([`P_ROTATION_AGREES_OTHER`]) for each other one. On a fully coded target
+/// `n_coded` is the cell count. Fewer than two votes are always at chance
+/// level (0).
+fn ln_chance_votes(n_decoded: usize, votes: usize, n_rotations: usize, n_coded: usize) -> f64 {
     if votes < 2 {
         return 0.0;
     }
@@ -299,7 +309,7 @@ fn ln_chance_votes(n_decoded: usize, votes: usize, n_rotations: usize, n_cells: 
     let v = votes as i32;
     let rotation_pass = P_ROTATION_AGREES_TRUE.powi(v)
         + n_rotations.saturating_sub(1) as f64 * P_ROTATION_AGREES_OTHER.powi(v);
-    ln_binom + rotation_pass.ln() + (1.0 - votes as f64) * (n_cells as f64).ln()
+    ln_binom + rotation_pass.ln() + (1.0 - votes as f64) * (n_coded as f64).ln()
 }
 
 /// Code rotation (sectors, see `DecodeMetrics::rotation`) the decoder reports
@@ -811,6 +821,53 @@ mod tests {
             n_checked += 1;
         }
         assert_eq!(n_checked, 6);
+    }
+
+    /// The chance model counts the cells a misread can name — the coded
+    /// ones. The large board coding every second cell (≈ ¼ of 650 cells)
+    /// has the code density of a small board: two agreeing decodes, which
+    /// anchor the fully coded board, are within chance there; three are not.
+    #[test]
+    fn chance_counts_coded_cells_of_a_sparse_board() {
+        use crate::{CodebookProfile, CodedRingSpec, MarkerCoding};
+        let dense = large_coded_hex();
+        let target = TargetLayout::new(
+            "sparse_large_hex",
+            *dense.lattice(),
+            dense.ring(),
+            MarkerCoding::Coded16(CodedRingSpec {
+                ring_width_mm: 1.152,
+                codebook_profile: CodebookProfile::Base,
+                code_period: std::num::NonZeroU32::new(2).expect("non-zero"),
+                id_assignment: None,
+            }),
+            None,
+        )
+        .expect("valid");
+        assert_eq!(target.n_cells(), dense.n_cells());
+        assert!(target.n_coded_cells() < 611, "{}", target.n_coded_cells());
+        let rot = 0.4;
+        let h_mat = similarity(2.0, rot);
+        let coded: Vec<Coord> = target
+            .cells()
+            .iter()
+            .filter(|c| c.id.is_some())
+            .map(|c| c.coord)
+            .collect();
+        let decoded = |cells: &[Coord]| -> Vec<(Coord, usize, f32)> {
+            cells
+                .iter()
+                .map(|&c| (c, target.id_of(c).unwrap(), code_rotation(rot)))
+                .collect()
+        };
+        let img = GrayImage::new(1, 1);
+        let two = [coded[10], coded[80]];
+        let markers = coded_scene(&target, &h_mat, |c| c, &decoded(&two));
+        assert!(resolve_origin(&img, &markers, &target, None).is_none());
+        let three = [coded[10], coded[80], coded[120]];
+        let markers = coded_scene(&target, &h_mat, |c| c, &decoded(&three));
+        let res = resolve_origin(&img, &markers, &target, None).expect("three anchor");
+        assert_eq!(res.coord_map.apply(coded[5]), coded[5]);
     }
 
     #[test]

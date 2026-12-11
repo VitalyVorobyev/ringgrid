@@ -16,6 +16,7 @@ use crate::detector::MarkerRecord;
 use crate::marker::decode::DecodeResult;
 use crate::pixelmap::PixelMapper;
 use crate::ring::OuterEstimationConfig;
+use crate::target::TargetLayout;
 
 use super::{
     DetectConfig,
@@ -102,15 +103,37 @@ fn recovery_estimation(config: &DetectConfig) -> OuterEstimationConfig {
     }
 }
 
+/// The ID a recovered refit keeps, with the decode attributed to it; `None`
+/// rejects the refit.
+///
+/// A refit that decodes takes its decode — unless the marker is labeled with
+/// a cell (`grid_coord`, grid-first) whose ID the decode does not match: a
+/// cell with another ID, or one that carries none. Then the refit is not
+/// that cell's ring (or misread), and the marker keeps its fit. Without a
+/// decode, the refit keeps the marker's own ID when its centre stayed put;
+/// a marker without an ID has nothing to keep and is not recovered.
 fn resolve_recovered_id(
     idx: usize,
     marker: &MarkerRecord,
+    target: &TargetLayout,
     outer: &Ellipse,
     decode_result: Option<DecodeResult>,
     r_corrected: f32,
     size_gate_tolerance: f32,
 ) -> Option<(Option<usize>, Option<DecodeResult>)> {
     if let Some(decoded) = decode_result {
+        let cell_id = marker
+            .grid_coord
+            .map(|c| target.id_of(projective_grid::Coord::new(c[0], c[1])));
+        if cell_id.is_some_and(|cell_id| cell_id != Some(decoded.id)) {
+            tracing::debug!(
+                idx,
+                decoded = decoded.id,
+                ?cell_id,
+                "inner-as-outer recovery: decode contradicts the marker's cell"
+            );
+            return None;
+        }
         return Some((Some(decoded.id), Some(decoded)));
     }
 
@@ -203,6 +226,7 @@ fn recover_marker_at_index(
     let (marker_id, decode_result) = resolve_recovered_id(
         idx,
         &markers[idx],
+        &config.target,
         &candidate.outer,
         candidate.decode_result.take(),
         r_corrected,
@@ -217,7 +241,7 @@ fn recover_marker_at_index(
     Some(MarkerRecord {
         id: marker_id,
         // Recovery re-fits geometry in place (center proximity gated), so the
-        // lattice cell is unchanged; coded-path sync re-derives it from the id.
+        // lattice cell is unchanged; finalize's sync re-derives it from the id.
         grid_coord: markers[idx].grid_coord,
         // board_xy_mm stays None: populated by sync_marker_board_correspondence.
         source: DetectionSource::FitDecoded,
@@ -265,4 +289,57 @@ pub(crate) fn try_recover_inner_as_outer(
     }
 
     tracing::info!(n_recovered, "inner-as-outer recovery complete");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn decode(id: usize) -> Option<DecodeResult> {
+        Some(DecodeResult {
+            id,
+            raw_word: 0,
+            rotation: 0.0,
+        })
+    }
+
+    const OUTER: Ellipse = Ellipse {
+        cx: 0.0,
+        cy: 0.0,
+        a: 10.0,
+        b: 10.0,
+        angle: 0.0,
+    };
+
+    /// A refit of a labeled marker keeps its decode only when the decode is
+    /// the marker's cell's ID; a cell without an ID never takes one.
+    #[test]
+    fn a_recovered_decode_must_match_the_markers_cell() {
+        let target = crate::target::layout::sparse_coded_hex(2);
+        let coded = target.cells().iter().find(|c| c.id.is_some()).unwrap();
+        let other = target
+            .cells()
+            .iter()
+            .filter(|c| c.id.is_some())
+            .nth(1)
+            .unwrap();
+        let plain = target.cells().iter().find(|c| c.id.is_none()).unwrap();
+        let at = |c: &crate::TargetCell| MarkerRecord {
+            id: c.id,
+            grid_coord: Some([c.coord.u, c.coord.v]),
+            ..MarkerRecord::default()
+        };
+        let resolve =
+            |m: &MarkerRecord, d| resolve_recovered_id(0, m, &target, &OUTER, d, 10.0, 0.2);
+
+        let id = coded.id.unwrap();
+        assert_eq!(resolve(&at(coded), decode(id)).map(|r| r.0), Some(Some(id)));
+        assert!(resolve(&at(coded), decode(other.id.unwrap())).is_none());
+        assert!(resolve(&at(plain), decode(id)).is_none());
+        // Without a decode, a marker without an ID has nothing to keep.
+        assert!(resolve(&at(plain), None).is_none());
+        // An unlabeled marker (decode-anchored paths) takes its decode.
+        let unlabeled = MarkerRecord::default();
+        assert_eq!(resolve(&unlabeled, decode(id)).map(|r| r.0), Some(Some(id)));
+    }
 }

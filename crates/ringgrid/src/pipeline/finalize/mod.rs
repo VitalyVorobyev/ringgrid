@@ -34,20 +34,23 @@ use grid::finalize_grid_result;
 
 /// Inner-as-outer recovery (when enabled) followed by the axis-ratio
 /// consistency filter, on working-frame markers (centers not yet mapped to
-/// the image). Both coded paths (grid-first and the decode-anchored fallback)
-/// run it before the final H refit and geometric verify, so recovered markers
-/// are verified and feed the final homography.
+/// the image). Every finalize path runs it before the final H refit and
+/// geometric verify, so recovered markers are verified and feed the final
+/// homography.
+///
+/// Both stages key on IDs, marker by marker: recovery keeps a refit only when
+/// it decodes or the marker already carries an ID (its identity must survive
+/// the refit), and the filter's reference and gate are the markers with one.
+/// A marker without an ID — a plain target's, or one on a sparse coded
+/// target's uncoded cell — is left to the output contract, which drops an
+/// inner-as-outer ring (`meets_output_contract`), and to geometric
+/// verification.
 fn apply_marker_fixup(
     gray: &GrayImage,
     markers: &mut Vec<MarkerRecord>,
     config: &DetectConfig,
     mapper: Option<&dyn PixelMapper>,
 ) {
-    // Both stages key on IDs (recovery re-anchors through one, the filter
-    // gates only id'd markers); plain markers carry none.
-    if !config.target.is_coded() {
-        return;
-    }
     let recovery = &config.advanced.inner_as_outer_recovery;
     if recovery.enable {
         annotate_radius_ratios(markers, config);

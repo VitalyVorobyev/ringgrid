@@ -4,8 +4,10 @@
 //!
 //! Every fitted ring — decoded or not — is labeled by the lattice; decoded IDs
 //! serve only as origin evidence (dots on plain targets), and each anchored
-//! marker takes its ID from its cell. Views without a labeled (coded: and
-//! anchored) grid go to [`super::fallback`].
+//! marker is identified by its cell: its `grid_coord` and board position, and
+//! the cell's ID when the cell carries one. Views without a labeled grid — or,
+//! on a target whose cells carry codes, without an anchored one — go to
+//! [`super::fallback`].
 
 use crate::pipeline::time_compat::{Instant, duration_ms};
 
@@ -39,20 +41,24 @@ struct IdentifyStats {
     /// Undecoded markers that took their ID from their anchored cell.
     n_id_from_cell: usize,
     /// Decoded markers whose decode names another board cell than their
-    /// anchored one; they leave the labeling (see [`identify_cells`]).
+    /// anchored one — a cell with another ID, or one without an ID; they
+    /// leave the labeling (see [`identify_cells`]).
     n_id_contradicted: usize,
 }
 
-/// Remap every labeled marker to its absolute board cell and position, and —
-/// on coded targets — give it the cell's ID. Markers labeled outside the board
-/// are removed: the labeling only reaches them through a lattice error.
+/// Remap every labeled marker to its absolute board cell and position, and
+/// give it the cell's ID — `None` for a cell that carries none. Markers
+/// labeled outside the board are removed: the labeling only reaches them
+/// through a lattice error.
 ///
-/// A marker whose own decode names a *different board cell* is not given the
-/// cell's ID: either the decode is a misread or the label is wrong (a lattice
-/// slip under distortion, a ring of a second board labeled into this one), and
-/// nothing here tells which. It is returned unlabeled, for the join (its own
-/// decode, if a homography agrees) or completion (a refit at its cell) to
-/// place it. A decode naming no board cell is a misread and is overridden.
+/// A marker whose own decode names a *different board cell* — whether its
+/// anchored cell carries another ID or none (a sparse coded target's plain
+/// cell prints no code band) — is not identified with the cell: either the
+/// decode is a misread or the label is wrong (a lattice slip under
+/// distortion, a ring of a second board labeled into this one), and nothing
+/// here tells which. It is returned unlabeled, for the join (its own decode,
+/// if a homography agrees) or completion (a refit at its cell) to place it. A
+/// decode naming no board cell is a misread and is overridden.
 fn identify_cells(
     markers: &mut Vec<MarkerRecord>,
     coord_map: CoordMap,
@@ -71,7 +77,7 @@ fn identify_cells(
             continue;
         };
         let cell_id = target.id_of(board);
-        if cell_id.is_some() && decode_contradicts_cell(&m, cell_id, target) {
+        if decode_contradicts_cell(&m, cell_id, target) {
             stats.n_id_contradicted += 1;
             m.grid_coord = None;
             m.board_xy_mm = None;
@@ -83,9 +89,7 @@ fn identify_cells(
         }
         m.grid_coord = Some([board.u, board.v]);
         m.board_xy_mm = Some([f64::from(xy[0]), f64::from(xy[1])]);
-        if cell_id.is_some() {
-            m.id = cell_id;
-        }
+        m.id = cell_id;
         markers.push(m);
     }
     (stats, contradicted)
@@ -104,9 +108,7 @@ fn phase_anchor(
 ) -> Option<Vec<MarkerRecord>> {
     let res = crate::pipeline::anchor::resolve_origin(gray, markers, &config.target, mapper)?;
     let (stats, contradicted) = identify_cells(markers, res.coord_map, &config.target);
-    if config.target.is_coded() {
-        tracing::info!(?stats, "grid-first cell identification");
-    }
+    tracing::info!(?stats, "grid-first cell identification");
     *h_current = res.h;
     Some(contradicted)
 }
@@ -119,7 +121,8 @@ fn phase_anchor(
 /// homography (fit over the whole view, not just the labeled patch, whose
 /// homography extrapolates poorly) replaces `h` — unless most identified
 /// markers are outliers to it. Identified markers stay regardless — geometric
-/// verify judges them. Returns the number joined.
+/// verify judges them. Returns the number joined (none without decoded
+/// dropped rings — on a plain target always).
 fn join_decoded_unlabeled(
     markers: &mut Vec<MarkerRecord>,
     pool: &mut Vec<MarkerRecord>,
@@ -202,30 +205,31 @@ fn join_decoded_unlabeled(
     joined.len()
 }
 
-/// Plain targets: anchor an unresolved labeling once more after its relative
-/// completion. The labeler returns one connected component, which can stop
-/// short of the origin dots, and dots are verified only next to labeled rings
+/// Anchor an unresolved labeling once more after its relative completion. The
+/// labeler returns one connected component, which can stop short of the
+/// origin dots, and dots are verified only next to labeled rings
 /// (`pipeline::anchor`); completion grows the patch over the visible board.
-/// Returns whether the origin is now resolved (always `false` for coded
-/// targets, which anchor by decoded IDs before completion or fall back).
-fn reanchor_plain(
+/// Only a target without codes gets here unresolved (one with codes falls back
+/// before completion). Returns whether the origin is now resolved.
+fn reanchor_completed(
     gray: &GrayImage,
     markers: &mut Vec<MarkerRecord>,
     config: &DetectConfig,
     mapper: Option<&dyn PixelMapper>,
     h_current: &mut nalgebra::Matrix3<f64>,
 ) -> bool {
-    !config.target.is_coded() && phase_anchor(gray, markers, config, mapper, h_current).is_some()
+    phase_anchor(gray, markers, config, mapper, h_current).is_some()
 }
 
 /// Coordinate-keyed completion plus projective-center correction for the newly
 /// refitted markers only (adopted rings were corrected before labeling).
 ///
-/// Coded targets grow the identified patch outward first, adopting the rings
-/// the labeler dropped before refitting, then sweep the rest of the board once
-/// (a growth stall — a lattice ring with nothing fittable — must not hide the
-/// cells beyond it). Plain targets keep their pre-A/B behavior: one scope, no
-/// pool.
+/// An anchored board grows the identified patch outward first, adopting the
+/// rings the labeler dropped before refitting, then sweeps the rest of the
+/// board once (a growth stall — a lattice ring with nothing fittable — must
+/// not hide the cells beyond it). Every board cell is a target; one that
+/// carries an ID gives it to its refit. An unanchored (plain) labeling grows
+/// in its relative frame, without the pool.
 ///
 /// A labeled ring the output contract would drop ([`meets_output_contract`]:
 /// its projective centre correction failed, its confidence is below
@@ -254,11 +258,11 @@ fn phase_grid_completion(
     let mut complete = |scope, pool: &mut Vec<MarkerRecord>| {
         complete_with_h(gray, h_current, markers, pool, config, scope, mapper)
     };
-    if config.target.is_coded() {
-        complete(CompletionScope::CodedPatch, &mut unlabeled);
-        complete(CompletionScope::Coded, &mut unlabeled);
+    if anchored {
+        complete(CompletionScope::BoardPatch, &mut unlabeled);
+        complete(CompletionScope::Board, &mut unlabeled);
     } else {
-        complete(CompletionScope::plain(anchored), &mut Vec::new());
+        complete(CompletionScope::Relative, &mut Vec::new());
     }
     // Refits first (stable: a pool-less run keeps its order), then correct them.
     let added = &mut markers[n_before..];
@@ -321,9 +325,10 @@ fn enforce_frame_contract(
     crate::pipeline::BoardFrame::RelativeCanonical
 }
 
-/// Result when no grid can be labeled (or, on coded targets, anchored): coded
-/// targets fall back to the decode-anchored global filter, plain markers pass
-/// through unlabeled.
+/// Result when no grid can be labeled (or, on a target whose cells carry
+/// codes, anchored): such a target falls back to the decode-anchored global
+/// filter — its decodes are the evidence that still can anchor it — and a
+/// target without codes passes its markers through unlabeled.
 fn unlabeled_fallback(
     gray: &GrayImage,
     markers: Vec<MarkerRecord>,
@@ -346,9 +351,11 @@ fn unlabeled_fallback(
 ///
 /// `assign_plain_grid` labels every fitted ring and keeps the frame-homography
 /// inliers; `resolve_origin` decides whether outputs are absolute board-frame
-/// or stay in the canonical relative frame (`board_xy_mm` cleared). Coded
-/// targets require the absolute frame: without it they fall back to the
-/// decode-anchored global filter on the unlabeled input.
+/// or stay in the canonical relative frame (`board_xy_mm` cleared). A target
+/// whose cells carry codes (fully or sparsely) requires the absolute frame —
+/// its frame is defined by its codes, and an unanchored view of it is left
+/// with no labels rather than relative ones: without an anchor it falls back
+/// to the decode-anchored global filter on the unlabeled input.
 pub(super) fn finalize_grid_result(
     gray: &GrayImage,
     corrected_markers: Vec<MarkerRecord>,
@@ -359,8 +366,8 @@ pub(super) fn finalize_grid_result(
 ) -> PipelineResult {
     let total_start = Instant::now();
     let markers_in = corrected_markers.len();
-    // Labeling drops unlabeled rings in place; keep the input for the coded
-    // fallback when the origin then fails to anchor.
+    // Labeling drops unlabeled rings in place; keep the input for the
+    // decode-anchored fallback when the origin then fails to anchor.
     let fallback_input = config.target.is_coded().then(|| corrected_markers.clone());
     let mut final_markers = corrected_markers;
 
@@ -401,7 +408,7 @@ pub(super) fn finalize_grid_result(
 
     let mut unlabeled = assignment.unlabeled;
     unlabeled.extend(contradicted.into_iter().flatten());
-    if config.target.is_coded() {
+    if anchored {
         join_decoded_unlabeled(&mut final_markers, &mut unlabeled, &mut h_current, config);
     }
 
@@ -418,9 +425,9 @@ pub(super) fn finalize_grid_result(
     let completion_elapsed = completion_start.elapsed();
     let retry_start = Instant::now();
     let anchored =
-        anchored || reanchor_plain(gray, &mut final_markers, config, mapper, &mut h_current);
+        anchored || reanchor_completed(gray, &mut final_markers, config, mapper, &mut h_current);
     let anchor_elapsed = anchor_elapsed + retry_start.elapsed();
-    // Coded only (ID-keyed recovery + axis-ratio filter), before the final H.
+    // ID-keyed recovery + axis-ratio filter, before the final H.
     apply_marker_fixup(gray, &mut final_markers, config, mapper);
     drop_unmappable_markers_with_warning(&mut final_markers, mapper);
 
@@ -430,7 +437,7 @@ pub(super) fn finalize_grid_result(
         Some(assignment.ransac),
         config,
     );
-    // Coded only: re-derive cell/board positions from (possibly recovered) IDs.
+    // Labels against IDs (see `sync_marker_board_correspondence`).
     sync_marker_board_correspondence_with_logging(&mut final_markers, &config.target);
 
     // Precision-first geometric verification in the working frame, over all
@@ -468,4 +475,59 @@ pub(super) fn finalize_grid_result(
     );
 
     result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::marker::DecodeMetrics;
+    use crate::target::layout::sparse_coded_hex;
+    use projective_grid::expert::lattice::GridTransform;
+
+    fn ring_at(coord: Coord, decoded: Option<usize>) -> MarkerRecord {
+        MarkerRecord {
+            id: decoded,
+            decode: decoded.map(|id| DecodeMetrics {
+                observed_word: 0,
+                best_id: id,
+                rotation: 0.0,
+            }),
+            grid_coord: Some([coord.u, coord.v]),
+            ..MarkerRecord::default()
+        }
+    }
+
+    /// Identification is per cell: a cell's ID (or none) goes to its ring; a
+    /// decode naming another cell — also on a cell without an ID — takes the
+    /// ring out of the labeling.
+    #[test]
+    fn identify_gives_each_ring_its_cells_id_or_none() {
+        let target = sparse_coded_hex(2);
+        let coded: Vec<&crate::TargetCell> =
+            target.cells().iter().filter(|c| c.id.is_some()).collect();
+        let plain: Vec<&crate::TargetCell> =
+            target.cells().iter().filter(|c| c.id.is_none()).collect();
+        let mut markers = vec![
+            ring_at(coded[0].coord, coded[0].id), // decoded, agrees
+            ring_at(coded[1].coord, None),        // undecoded coded cell
+            ring_at(plain[0].coord, None),        // plain cell
+            ring_at(plain[1].coord, coded[2].id), // decode on a plain cell
+            ring_at(coded[3].coord, coded[4].id), // decode naming another cell
+        ];
+        let identity = CoordMap::new(GridTransform::identity(target.lattice_kind()), [0, 0]);
+        let (stats, contradicted) = identify_cells(&mut markers, identity, &target);
+
+        assert_eq!(stats.n_id_from_cell, 1);
+        assert_eq!(stats.n_id_contradicted, 2);
+        assert_eq!(contradicted.len(), 2);
+        assert!(contradicted.iter().all(|m| m.grid_coord.is_none()));
+        assert_eq!(markers.len(), 3);
+        for m in &markers {
+            let c = Coord::new(m.grid_coord.unwrap()[0], m.grid_coord.unwrap()[1]);
+            assert_eq!(m.id, target.id_of(c));
+            let xy = target.cell_xy_mm(c).unwrap();
+            assert_eq!(m.board_xy_mm, Some([f64::from(xy[0]), f64::from(xy[1])]));
+        }
+        assert!(markers.iter().any(|m| m.id.is_none()), "plain cell kept");
+    }
 }

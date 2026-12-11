@@ -1,10 +1,11 @@
 //! Fallbacks for views the grid-first path cannot label or anchor.
 //!
-//! - [`finalize_decode_anchored_fallback`] (coded targets): ID correction
-//!   (hex lattices), then a global RANSAC homography over decoded markers that
-//!   the rings' own decodes must corroborate, completion grown from the
-//!   identified patch, final H refit and geometric verify. Without such a
-//!   homography it fails closed: markers without IDs.
+//! - [`finalize_decode_anchored_fallback`] (targets whose cells carry codes):
+//!   ID correction (fully coded hex lattices), then a global RANSAC homography
+//!   over decoded markers that the rings' own decodes must corroborate,
+//!   completion of every board cell grown from the identified patch, final H
+//!   refit and geometric verify. Without such a homography it fails closed:
+//!   markers without IDs or labels.
 //! - [`finalize_unlabeled_result`]: markers pass through with their decoded IDs
 //!   and no homography (plain targets without a grid, and the
 //!   `use_global_filter = false` opt-out).
@@ -140,10 +141,10 @@ pub(super) fn finalize_unlabeled_result(
     result
 }
 
-/// Decode-anchored fallback for coded views without an anchored grid. ID
-/// correction runs here only: it is the one stage that can still recover IDs
-/// when the lattice labeler finds no grid (hex targets only — it is a
-/// hex-neighbor consensus).
+/// Decode-anchored fallback for views of a target with codes without an
+/// anchored grid. ID correction runs here only: it is the one stage that can
+/// still recover IDs when the lattice labeler finds no grid (fully coded hex
+/// targets only — it is a hex-neighbor consensus).
 pub(super) fn finalize_decode_anchored_fallback(
     gray: &GrayImage,
     mut corrected_markers: Vec<MarkerRecord>,
@@ -184,7 +185,7 @@ pub(super) fn finalize_decode_anchored_fallback(
         &mut final_markers,
         &mut Vec::new(),
         config,
-        CompletionScope::CodedPatch,
+        CompletionScope::BoardPatch,
         mapper,
     );
     let completion_elapsed = completion_start.elapsed();

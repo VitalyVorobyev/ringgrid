@@ -61,6 +61,7 @@ enum CompletionGateRejectReason {
     ReprojectionTooHigh,
     ScaleOutOfRange,
     PerfectDecodeRequired,
+    DecodeOnUncodedCell,
     AngularGapTooLarge,
     RadiiScatterTooHigh,
 }
@@ -73,6 +74,7 @@ impl CompletionGateRejectReason {
             Self::ReprojectionTooHigh => "reprojection_too_high",
             Self::ScaleOutOfRange => "scale_out_of_range",
             Self::PerfectDecodeRequired => "perfect_decode_required",
+            Self::DecodeOnUncodedCell => "decode_on_uncoded_cell",
             Self::AngularGapTooLarge => "angular_gap_too_large",
             Self::RadiiScatterTooHigh => "radii_scatter_too_high",
         }
@@ -150,7 +152,7 @@ struct CompletionDecodeNotice {
 }
 
 /// The board cell a completion attempt targets: its lattice coordinate, plus
-/// its codebook ID on coded targets.
+/// its codebook ID when the cell carries one.
 #[derive(Debug, Clone, Copy)]
 struct CompletionCell {
     coord: Coord,
@@ -171,88 +173,81 @@ impl std::fmt::Display for CompletionCell {
 const MAX_GROWTH_ROUNDS: usize = 32;
 
 /// Which cells completion visits and in which frame it places them.
+///
+/// On an anchored board every cell is a completion target, keyed by its
+/// lattice coordinate; a cell that carries a codebook ID gives it to its
+/// refit, a cell that carries none gives only its coordinate. A fully coded
+/// target is the case where every cell carries an ID, a plain target the case
+/// where none does.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum CompletionScope {
-    /// Coded target: every coded cell, board frame, one pass.
-    Coded,
-    /// Coded target anchored from a labeled patch (grid-first): coded cells in
-    /// the identified patch's bounding box expanded by one lattice ring per
-    /// round, board frame. Growing outward keeps every seed next to identified
-    /// neighbors, which a one-pass sweep in board order cannot.
-    CodedPatch,
-    /// Plain target with a resolved origin: board cells in the labeled patch's
-    /// bounding box expanded by one lattice ring per round, board frame. As
-    /// for [`CodedPatch`](Self::CodedPatch), growing outward keeps every seed
-    /// next to labeled neighbours: a one-pass sweep in board order seeds the
-    /// cells far from the patch by extrapolating from the refits just made,
-    /// and under strong perspective that chain lands on the neighbouring ring
-    /// (synthetic plain rect, 12 px rings at 30° tilt: 327 refits one column
-    /// off, which the final homography then absorbed).
-    PlainAnchored,
-    /// Plain target without a resolved origin: grow the labeled patch in the
-    /// relative assignment frame, one lattice ring per round. The grid labeler
-    /// may recover only an interior core (hex boundary cells in particular),
-    /// and the physical board is the only ring source in view, so the quality
-    /// gates plus the downstream geometric verify keep growth precise.
-    PlainRelative,
+    /// Anchored board: every board cell, board frame, one pass. Seeds far
+    /// from the labeled patch come from the homography's extrapolation, so
+    /// every refit here needs local support ([`has_local_support`]).
+    Board,
+    /// Anchored board: board cells in the labeled patch's bounding box
+    /// expanded by one lattice ring per round, board frame. Growing outward
+    /// keeps every seed next to labeled neighbours: a one-pass sweep in board
+    /// order seeds the cells far from the patch by extrapolating from the
+    /// refits just made, and under strong perspective that chain lands on the
+    /// neighbouring ring (synthetic plain rect, 12 px rings at 30° tilt: 327
+    /// refits one column off, which the final homography then absorbed).
+    BoardPatch,
+    /// Unanchored plain labeling: grow the labeled patch in the relative
+    /// assignment frame, one lattice ring per round. The grid labeler may
+    /// recover only an interior core (hex boundary cells in particular), and
+    /// the physical board is the only ring source in view, so the quality
+    /// gates plus the downstream geometric verify keep growth precise. No
+    /// cell carries an ID in the relative frame.
+    Relative,
 }
 
 impl CompletionScope {
-    /// Plain-target scope for an anchored / unanchored labeling.
-    pub(crate) fn plain(anchored: bool) -> Self {
-        if anchored {
-            Self::PlainAnchored
-        } else {
-            Self::PlainRelative
-        }
-    }
-
     /// Position (mm) of a cell in this scope's frame: board millimeters, or the
     /// relative assignment frame. `None` for a coordinate off the board.
     fn cell_xy(self, target: &TargetLayout, coord: Coord) -> Option<[f64; 2]> {
         match self {
-            Self::Coded | Self::CodedPatch | Self::PlainAnchored => target
+            Self::Board | Self::BoardPatch => target
                 .cell_xy_mm(coord)
                 .map(|xy| [f64::from(xy[0]), f64::from(xy[1])]),
-            Self::PlainRelative => Some(crate::pipeline::frame_xy_mm(target, coord)),
+            Self::Relative => Some(crate::pipeline::frame_xy_mm(target, coord)),
         }
     }
 
-    /// Cells to try in one round: the board's (coded) cells, or the labeled
-    /// patch's bounding box expanded by one lattice ring. `None` when there is
-    /// nothing to grow from.
+    /// The completion cell at `coord`: on the board, with the board cell's ID
+    /// (if it carries one); anywhere in the relative frame, without.
+    fn cell(self, target: &TargetLayout, coord: Coord) -> Option<CompletionCell> {
+        match self {
+            Self::Board | Self::BoardPatch => target.cell_xy_mm(coord).map(|_| CompletionCell {
+                coord,
+                id: target.id_of(coord),
+            }),
+            Self::Relative => Some(CompletionCell { coord, id: None }),
+        }
+    }
+
+    /// Cells to try in one round: every board cell, or the labeled patch's
+    /// bounding box expanded by one lattice ring. `None` when there is nothing
+    /// to grow from.
     fn candidates(
         self,
         target: &TargetLayout,
         present: &HashSet<Coord>,
     ) -> Option<Vec<CompletionCell>> {
         match self {
-            Self::Coded => Some(
+            Self::Board => Some(
                 target
                     .cells()
                     .iter()
-                    .filter(|cell| cell.id.is_some())
                     .map(|cell| CompletionCell {
                         coord: cell.coord,
                         id: cell.id,
                     })
                     .collect(),
             ),
-            Self::CodedPatch => Some(
+            Self::BoardPatch | Self::Relative => Some(
                 grown_bbox(present)?
-                    .filter_map(|coord| {
-                        let id = target.id_of(coord)?;
-                        Some(CompletionCell {
-                            coord,
-                            id: Some(id),
-                        })
-                    })
-                    .collect(),
-            ),
-            // Off-board coordinates are skipped by `cell_xy`.
-            Self::PlainAnchored | Self::PlainRelative => Some(
-                grown_bbox(present)?
-                    .map(|coord| CompletionCell { coord, id: None })
+                    .filter_map(|coord| self.cell(target, coord))
                     .collect(),
             ),
         }
@@ -261,9 +256,25 @@ impl CompletionScope {
     /// The board-cell sweep has a fixed candidate set, so one pass covers it.
     fn max_rounds(self) -> usize {
         match self {
-            Self::Coded => 1,
-            Self::CodedPatch | Self::PlainAnchored | Self::PlainRelative => MAX_GROWTH_ROUNDS,
+            Self::Board => 1,
+            Self::BoardPatch | Self::Relative => MAX_GROWTH_ROUNDS,
         }
+    }
+
+    /// Whether a refit at `cell` needs labeled rings nearby
+    /// ([`has_local_support`]). A refit takes the label of the cell its seed
+    /// predicts; with no labeled ring nearby that prediction is an
+    /// extrapolation, which uncorrected lens distortion shifts by a whole
+    /// cell at the periphery (precision harness, hex at lambda 0.20 / 0.25:
+    /// refits sitting exactly on the neighbouring ring, labeled with this
+    /// cell's ID). The board sweep seeds by extrapolation by construction, so
+    /// every refit there needs support; patch growth keeps seeds next to the
+    /// patch, and there only a cell carrying an ID needs it — an ID-less
+    /// cell's label is verified by geometric verification (and, unanchored,
+    /// by the anchor), as on plain targets, where the gate cost a third of the
+    /// distorted-view recall.
+    fn needs_local_support(self, cell: CompletionCell) -> bool {
+        self == Self::Board || cell.id.is_some()
     }
 }
 
@@ -429,6 +440,28 @@ fn check_decode_gate(
     None
 }
 
+/// The decode terms of a refit's acceptance, by what its cell carries. A
+/// cell with an ID needs the refit's own decode when `require_perfect_decode`
+/// is set (every accepted decode is an exact codeword match; one naming
+/// another cell is accepted with a notice, see [`check_decode_gate`]). A cell
+/// without one prints no code band — a plain target's ring, or a sparse coded
+/// target's filled footprint, which reads as `LowContrast` — so a refit there
+/// that decodes to one of the target's codewords is a coded ring, not this
+/// cell's: rejected.
+fn decode_gate_reject(
+    cell: CompletionCell,
+    cand: &OuterFitCandidate,
+    params: &CompletionConfig,
+) -> Option<CompletionGateRejectReason> {
+    match (cell.id, &cand.decode_result) {
+        (Some(_), None) if params.require_perfect_decode => {
+            Some(CompletionGateRejectReason::PerfectDecodeRequired)
+        }
+        (None, Some(_)) => Some(CompletionGateRejectReason::DecodeOnUncodedCell),
+        _ => None,
+    }
+}
+
 fn check_quality_gates(
     quality: &CandidateQuality,
     params: &CompletionConfig,
@@ -533,14 +566,8 @@ fn evaluate_completion_candidate(
         return Err(());
     }
 
-    // Plain cells have no code band, so the decode gate cannot apply. Every
-    // accepted decode is an exact codeword match.
-    if params.require_perfect_decode && config.target.is_coded() && cand.decode_result.is_none() {
-        tracing::trace!(
-            "Completion {} gate_reject={}",
-            target_cell,
-            CompletionGateRejectReason::PerfectDecodeRequired.code(),
-        );
+    if let Some(reason) = decode_gate_reject(target_cell, cand, params) {
+        tracing::trace!("Completion {} gate_reject={}", target_cell, reason.code());
         stats.n_failed_gate += 1;
         return Err(());
     }
@@ -664,10 +691,10 @@ fn try_complete_marker(
 ///
 /// Visits the cells of `scope` that no marker is labeled with yet, seeds each
 /// from its labeled neighbors (or `h`), and keeps conservative fits that pass
-/// the quality gates. For [`CompletionScope::PlainRelative`] the visited set
-/// grows round by round with the labeled patch. Each cell is attempted at most
-/// once; completed markers carry their cell's `grid_coord`, frame
-/// `board_xy_mm`, and — on coded targets — its ID.
+/// the quality gates. For the growing scopes the visited set grows round by
+/// round with the labeled patch. Each cell is attempted at most once;
+/// completed markers carry their cell's `grid_coord`, frame `board_xy_mm`,
+/// and its ID when the cell carries one.
 ///
 /// `unlabeled` holds already-fitted rings the labeling stage could not place.
 /// Before refitting a cell, the pool ring nearest the cell's seed is adopted
@@ -734,15 +761,9 @@ pub(crate) fn complete_with_h(
             if !is_center_in_bounds(seed, f64::from(w), f64::from(h_img), safe_margin) {
                 continue;
             }
-            // A refit takes the ID of the cell its seed predicts; with no
-            // labeled ring nearby that prediction is an extrapolation, which
-            // uncorrected lens distortion shifts by a whole cell at the
-            // periphery (precision harness, hex at lambda 0.20 / 0.25: refits
-            // sitting exactly on the neighbouring ring, labeled with this
-            // cell's ID). Plain targets' labels come from this growth itself
-            // and are verified by the anchor and geometric verification; the
-            // gate there costs a third of their distorted-view recall.
-            if target.is_coded() && !has_local_support(cell_xy, markers, target, scope) {
+            if scope.needs_local_support(cell)
+                && !has_local_support(cell_xy, markers, target, scope)
+            {
                 continue;
             }
             stats.n_in_image += 1;
@@ -959,6 +980,131 @@ mod tests {
         }
     }
 
+    /// On an anchored board every cell is a target, with the cell's ID when
+    /// it carries one; the relative frame has none.
+    #[test]
+    fn board_scopes_visit_every_cell_with_its_id() {
+        let target = crate::target::layout::sparse_coded_hex(2);
+        let all = CompletionScope::Board
+            .candidates(&target, &HashSet::new())
+            .expect("board sweep");
+        assert_eq!(all.len(), target.n_cells());
+        assert!(all.iter().all(|c| c.id == target.id_of(c.coord)));
+        assert_eq!(
+            all.iter().filter(|c| c.id.is_some()).count(),
+            target.n_coded_cells()
+        );
+
+        let seed: HashSet<Coord> = [target.cells()[100].coord].into_iter().collect();
+        let grown = CompletionScope::BoardPatch
+            .candidates(&target, &seed)
+            .expect("patch");
+        assert!(grown.iter().all(|c| target.cell_xy_mm(c.coord).is_some()));
+        assert!(grown.iter().all(|c| c.id == target.id_of(c.coord)));
+        assert!(grown.iter().any(|c| c.id.is_none()));
+        assert!(grown.iter().any(|c| c.id.is_some()));
+
+        let relative = CompletionScope::Relative
+            .candidates(&target, &seed)
+            .expect("relative");
+        assert_eq!(relative.len(), 9);
+        assert!(relative.iter().all(|c| c.id.is_none()));
+    }
+
+    #[test]
+    fn local_support_is_needed_by_coded_cells_and_by_the_sweep() {
+        let coded = CompletionCell {
+            coord: Coord::new(0, 0),
+            id: Some(3),
+        };
+        let plain = CompletionCell {
+            coord: Coord::new(1, 0),
+            id: None,
+        };
+        assert!(CompletionScope::Board.needs_local_support(coded));
+        assert!(CompletionScope::Board.needs_local_support(plain));
+        assert!(CompletionScope::BoardPatch.needs_local_support(coded));
+        assert!(!CompletionScope::BoardPatch.needs_local_support(plain));
+        assert!(!CompletionScope::Relative.needs_local_support(plain));
+    }
+
+    fn candidate(decoded: Option<usize>) -> OuterFitCandidate {
+        OuterFitCandidate {
+            edge: EdgeSampleResult {
+                outer_points: Vec::new(),
+                outer_radii: Vec::new(),
+                n_good_rays: 0,
+                n_total_rays: 0,
+            },
+            outer: Ellipse {
+                cx: 0.0,
+                cy: 0.0,
+                a: 10.0,
+                b: 10.0,
+                angle: 0.0,
+            },
+            outer_ransac: None,
+            decode_result: decoded.map(|id| crate::marker::decode::DecodeResult {
+                id,
+                raw_word: 0,
+                rotation: 0.0,
+            }),
+            score: 1.0,
+        }
+    }
+
+    #[test]
+    fn decode_gate_follows_what_the_cell_carries() {
+        let coded = CompletionCell {
+            coord: Coord::new(0, 0),
+            id: Some(3),
+        };
+        let plain = CompletionCell {
+            coord: Coord::new(1, 0),
+            id: None,
+        };
+        let lenient = CompletionConfig::default();
+        let strict = CompletionConfig {
+            require_perfect_decode: true,
+            ..CompletionConfig::default()
+        };
+        // A coded cell needs its refit's decode only when asked to.
+        assert_eq!(decode_gate_reject(coded, &candidate(None), &lenient), None);
+        assert_eq!(
+            decode_gate_reject(coded, &candidate(None), &strict),
+            Some(CompletionGateRejectReason::PerfectDecodeRequired)
+        );
+        assert_eq!(
+            decode_gate_reject(coded, &candidate(Some(3)), &strict),
+            None
+        );
+        // A cell without an ID never takes a ring that decodes.
+        for params in [&lenient, &strict] {
+            assert_eq!(decode_gate_reject(plain, &candidate(None), params), None);
+            assert_eq!(
+                decode_gate_reject(plain, &candidate(Some(3)), params),
+                Some(CompletionGateRejectReason::DecodeOnUncodedCell)
+            );
+        }
+    }
+
+    #[test]
+    fn a_decoded_ring_contradicts_a_cell_without_an_id() {
+        let target = crate::target::layout::sparse_coded_hex(2);
+        let coded = target.cells().iter().find(|c| c.id.is_some()).unwrap();
+        let ring = MarkerRecord {
+            id: coded.id,
+            ..MarkerRecord::default()
+        };
+        assert!(decode_contradicts_cell(&ring, None, &target));
+        assert!(!decode_contradicts_cell(&ring, coded.id, &target));
+        assert!(!decode_contradicts_cell(
+            &MarkerRecord::default(),
+            None,
+            &target
+        ));
+    }
+
     #[test]
     fn local_affine_completion_seed_uses_nearest_decoded_neighbors() {
         let board = crate::TargetLayout::default_hex();
@@ -980,7 +1126,7 @@ mod tests {
             [f64::from(target_board_xy[0]), f64::from(target_board_xy[1])],
             &markers,
             &board,
-            CompletionScope::Coded,
+            CompletionScope::Board,
         )
         .expect("local affine seed");
         let expected = affine_to_image(
@@ -1011,7 +1157,7 @@ mod tests {
             &markers,
             &hex_grid,
             &board,
-            CompletionScope::Coded,
+            CompletionScope::Board,
         );
         let expected = project(&h, target_xy[0], target_xy[1]);
         assert!((seed[0] - expected[0]).abs() < 1e-9);

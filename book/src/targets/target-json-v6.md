@@ -95,11 +95,17 @@ Unknown top-level fields are rejected (`deny_unknown_fields`).
 
 | `kind` | Fields |
 |---|---|
-| `"coded16"` | `ring_width_mm`, optional `id_assignment` (array of codebook IDs, one per cell in generation order) |
+| `"coded16"` | `ring_width_mm`; optional `codebook_profile` (`"base"` default, or `"extended"`); optional `code_period` (integer ≥ 1, default 1: every cell coded); optional `id_assignment` (array of codebook IDs, one per **coded** cell in generation order) |
 | `"plain"` | none |
 
-A sequential `id_assignment` (`0, 1, 2, …`) is normalized back to the implicit
-form and omitted on write.
+With `code_period` `k` above 1 only the cells whose lattice coordinates differ
+from the first cell's by multiples of `k` carry a code; the others are plain
+rings with the coded marker's footprint (see
+[Sparse coding](target-model.md#sparse-coding-code_period)). The writers omit
+`codebook_profile` when it is `"base"` and `code_period` when it is 1, so a
+target that uses neither writes exactly the JSON it did before these fields
+existed. A sequential `id_assignment` (`0, 1, 2, …`) is normalized back to the
+implicit form and omitted on write.
 
 ### `fiducials`
 

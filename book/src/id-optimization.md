@@ -151,8 +151,8 @@ The optimizer runs in two stages:
 
 ## Board spec format
 
-The `id_assignment` field is an array of codebook IDs, one per marker in
-generation order. It lives in the `coding` object of the
+The `id_assignment` field is an array of codebook IDs, one per coded marker
+in generation order (every marker unless `code_period` is above 1). It lives in the `coding` object of the
 `ringgrid.target.v6` JSON, next to the codebook profile it indexes:
 
 ```json
@@ -171,8 +171,8 @@ generation order. It lives in the `coding` object of the
 ```
 
 When `id_assignment` is absent, IDs are assigned sequentially. When present,
-`id_assignment[i]` is the codebook ID for the i-th marker in generation
-order. The array length must equal the number of markers, all IDs must be
+`id_assignment[i]` is the codebook ID for the i-th coded marker in generation
+order. The array length must equal the number of coded markers, all IDs must be
 unique, and every ID must exist in the selected `codebook_profile`.
 
 The optimizer reads and writes this schema directly, so its output loads

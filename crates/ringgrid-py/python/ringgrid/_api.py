@@ -220,8 +220,15 @@ class RingGeometry:
 class Coded16:
     """16-sector coded ring style (`ringgrid.target.v6` ``coding.kind == "coded16"``).
 
-    ``id_assignment[i]`` is the codebook ID for the i-th cell in generation
-    order; ``None`` assigns IDs sequentially (0, 1, 2, ...).
+    ``code_period`` (``k``, at least 1) selects which cells carry a code: a
+    cell is coded when both lattice coordinates differ from the first
+    generated cell's by multiples of ``k``. ``1`` (the default) codes every
+    cell; above 1 the remaining cells are plain rings with the coded marker's
+    footprint (the gap between the rings inked in), and the codebook bounds
+    only the coded cells.
+
+    ``id_assignment[i]`` is the codebook ID for the i-th coded cell in
+    generation order; ``None`` assigns IDs sequentially (0, 1, 2, ...).
 
     ``codebook_profile`` names the embedded codeword table the markers are drawn
     from — ``"base"`` (893 words) or ``"extended"`` (2180, at a weaker minimum
@@ -232,6 +239,7 @@ class Coded16:
     ring_width_mm: float
     id_assignment: list[int] | None = None
     codebook_profile: str = "base"
+    code_period: int = 1
     kind: ClassVar[str] = "coded16"
 
     @classmethod
@@ -242,6 +250,7 @@ class Coded16:
             ring_width_mm=float(data["ring_width_mm"]),
             id_assignment=None if assignment is None else [int(v) for v in assignment],
             codebook_profile=str(data.get("codebook_profile", "base")),
+            code_period=int(data.get("code_period", 1)),
         )
 
     def to_dict(self) -> dict[str, Any]:
@@ -255,6 +264,8 @@ class Coded16:
         # predating this field keep their exact JSON.
         if self.codebook_profile != "base":
             out["codebook_profile"] = self.codebook_profile
+        if self.code_period != 1:
+            out["code_period"] = int(self.code_period)
         return out
 
 

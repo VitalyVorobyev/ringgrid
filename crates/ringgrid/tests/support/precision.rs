@@ -95,6 +95,7 @@ impl Board {
                 MarkerCoding::Coded16(CodedRingSpec {
                     ring_width_mm: 1.152,
                     codebook_profile: CodebookProfile::Extended,
+                    code_period: std::num::NonZeroU32::MIN,
                     id_assignment: None,
                 }),
                 None,

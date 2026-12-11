@@ -76,7 +76,9 @@ ringgrid example --name rect_plain_dots --out rect_plain_dots.toml
 ```
 
 The available names are `hex_coded`, `rect_coded`, `hex_plain_dots`,
-`hex_plain_nodots`, `rect_plain_dots`, and `rect_plain_nodots`.
+`hex_plain_nodots`, `rect_plain_dots`, and `rect_plain_nodots`, plus the sparse
+coded examples `hex_coded_k2`, `hex_coded_k3`, `rect_coded_k2`, `rect_coded_k3`
+and `rect_coded_k3_large` (`coding.code_period` above 1).
 
 ## `ringgrid gen` — generate target artifacts
 

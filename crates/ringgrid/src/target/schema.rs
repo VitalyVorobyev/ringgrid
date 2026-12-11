@@ -127,7 +127,8 @@ impl TargetLayout {
     }
 
     fn to_spec(&self) -> TargetSpecV6 {
-        // Normalize a sequential id_assignment back to the implicit form.
+        // Normalize a sequential id_assignment (over the coded cells) back to
+        // the implicit form.
         let coding = match self.coding() {
             MarkerCoding::Coded16(spec) => {
                 let is_sequential = spec
@@ -137,6 +138,7 @@ impl TargetLayout {
                 MarkerCoding::Coded16(CodedRingSpec {
                     ring_width_mm: spec.ring_width_mm,
                     codebook_profile: spec.codebook_profile,
+                    code_period: spec.code_period,
                     id_assignment: if is_sequential {
                         None
                     } else {
@@ -196,6 +198,74 @@ mod tests {
         let ring_width = hex["coding"]["ring_width_mm"].as_f64().expect("number");
         assert!((ring_width - 1.152).abs() < 1e-6);
         assert!(hex.get("fiducials").is_none());
+    }
+
+    fn sparse_hex(period: u32, id_assignment: Option<Vec<usize>>) -> TargetLayout {
+        TargetLayout::new(
+            "sparse_hex",
+            LatticeGeometry::Hex(crate::target::HexGeometry {
+                rows: 9,
+                long_row_cols: 8,
+                pitch_mm: 8.0,
+            }),
+            RingGeometry {
+                outer_radius_mm: 4.8,
+                inner_radius_mm: 3.2,
+            },
+            MarkerCoding::Coded16(CodedRingSpec {
+                ring_width_mm: 1.152,
+                codebook_profile: CodebookProfile::Base,
+                code_period: std::num::NonZeroU32::new(period).expect("non-zero"),
+                id_assignment,
+            }),
+            None,
+        )
+        .expect("valid sparse target")
+    }
+
+    /// `code_period` is additive to v6: written only when above 1, and a
+    /// sparse target round-trips with the same cells and IDs.
+    #[test]
+    fn code_period_round_trips_and_is_omitted_at_one() {
+        let full = sparse_hex(1, None);
+        assert!(!full.to_json_string().contains("code_period"));
+
+        let target = sparse_hex(3, None);
+        let json = target.to_json_string();
+        let val: serde_json::Value = serde_json::from_str(&json).expect("json");
+        assert_eq!(val["coding"]["code_period"], 3);
+        assert!(val["coding"].get("id_assignment").is_none());
+        let reloaded = TargetLayout::from_json_str(&json).expect("round-trip");
+        assert_eq!(reloaded.coding(), target.coding());
+        assert_eq!(reloaded.cells(), target.cells());
+        assert_eq!(reloaded.to_json_string(), json);
+
+        // An explicit `1` loads and is normalized away; `0` is not a period.
+        let mut val = val;
+        val["coding"]["code_period"] = serde_json::json!(1);
+        let explicit_one = TargetLayout::from_json_str(&val.to_string()).expect("k = 1");
+        assert_eq!(explicit_one.to_json_string(), full.to_json_string());
+        val["coding"]["code_period"] = serde_json::json!(0);
+        assert!(matches!(
+            TargetLayout::from_json_str(&val.to_string()),
+            Err(TargetLoadError::JsonParse(_))
+        ));
+    }
+
+    /// The sequential-assignment collapse indexes coded cells, like the
+    /// assignment itself.
+    #[test]
+    fn sparse_id_assignment_round_trips() {
+        let n_coded = sparse_hex(2, None).n_coded_cells();
+        let sequential = sparse_hex(2, Some((0..n_coded).collect()));
+        assert!(!sequential.to_json_string().contains("id_assignment"));
+
+        let reversed = sparse_hex(2, Some((0..n_coded).rev().collect()));
+        let json = reversed.to_json_string();
+        assert!(json.contains("id_assignment"));
+        let reloaded = TargetLayout::from_json_str(&json).expect("round-trip");
+        assert_eq!(reloaded.cells(), reversed.cells());
+        assert_eq!(reloaded.cells()[0].id, Some(n_coded - 1));
     }
 
     #[test]
@@ -285,6 +355,12 @@ mod tests {
             assert!(
                 matches!(target.coding(), MarkerCoding::Coded16(spec) if spec.codebook_profile == profile),
                 "{path}: codebook profile"
+            );
+            let text = std::fs::read_to_string(root.join(path)).expect("readable fixture");
+            assert_eq!(
+                format!("{}\n", target.to_json_string()),
+                text,
+                "{path}: written back byte for byte"
             );
             let reloaded =
                 TargetLayout::from_json_str(&target.to_json_string()).expect("round-trip");

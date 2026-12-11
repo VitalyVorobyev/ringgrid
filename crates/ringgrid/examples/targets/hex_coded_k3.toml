@@ -1,0 +1,29 @@
+# Sparse coded hex target: codes on every third cell along both lattice axes.
+#
+# The hex_coded board with `code_period = 3`: a cell carries a 16-sector code
+# when its axial (q, r) differ from the first cell's by multiples of 3, so the
+# coded cells form the same hex lattice scaled by 3. Every other cell is a
+# plain ring with the coded marker's footprint (the gap between the rings is
+# inked in). Decoded IDs on the coded cells anchor the board, so no origin
+# dots. Capacity: the codebook bounds the coded cells only, about 1/9 of all.
+name = "hex_coded_k3"
+coding = { kind = "coded", code_period = 3 }
+fiducials = "none"      # coded targets must not use origin dots
+
+[lattice]
+kind = "hex"
+rows = 15
+long_row_cols = 14
+pitch_mm = 8.0
+
+[marker]
+outer_radius_mm = 4.8
+inner_radius_mm = 3.2
+ring_width_mm = 1.152   # required for coded markers
+
+[render]
+dpi = 300
+formats = ["json", "svg", "png", "dxf"]
+
+[render.page]
+margin_mm = 5.0

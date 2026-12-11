@@ -9,6 +9,36 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Sparse coded targets.** `CodedRingSpec::code_period` (`k`, a
+  `NonZeroU32`, default 1) codes only the cells whose lattice coordinates —
+  `(col, row)` on rect, axial `(q, r)` on hex — differ from the first cell's by
+  multiples of `k`, a sublattice that every lattice symmetry about a coded
+  cell preserves. Every other cell is a plain ring filling the coded marker's
+  footprint (hole edge `r − h` to outer edge `R + h`), so all markers share one
+  drawn extent. Capacity scales with `k²`: the codebook bounds the coded cells
+  only (a 100 × 100 rect board at `k = 3` with the `extended` profile has
+  10 000 markers, 1 156 of them coded). ADR-030.
+  - JSON stays `ringgrid.target.v6`: `coding.code_period` is written only when
+    above 1, so existing files round-trip byte for byte.
+  - `TargetLayout::n_coded_cells()`. IDs, sequential or from `id_assignment`,
+    index the coded cells in generation order; plain cells have `id: None`.
+  - SVG, PNG, DXF and fitted-screen rendering draw the filled footprint on
+    plain cells; the CLI recipe takes `code_period`; new `ringgrid example`
+    recipes `hex_coded_k2`, `hex_coded_k3`, `rect_coded_k2`, `rect_coded_k3`
+    and `rect_coded_k3_large`. Python `Coded16.code_period`.
+  - Detection does not use the plain cells of a sparse target yet: its coded
+    cells decode and anchor, and the plain rings are reported without a label.
+
+### Changed
+
+- **Breaking:** `TargetValidationError::CodebookCapacityExceeded` reports
+  `n_coded_cells` (was `n_cells`), and `IdAssignmentLength::expected` is the
+  coded-cell count. Both equal the cell count when every cell is coded.
+- **Breaking:** `CodedRingSpec` has the new public field `code_period`; struct
+  literals add `code_period: NonZeroU32::MIN` to keep every cell coded.
+
 ## [0.19.3] - 2026-12-11
 
 ### Changed

@@ -268,6 +268,7 @@ fn coded_target_with_profile_and_id_assignment_validates() {
         MarkerCoding::Coded16(CodedRingSpec {
             ring_width_mm: 1.0,
             codebook_profile: CodebookProfile::Extended,
+            code_period: std::num::NonZeroU32::MIN,
             id_assignment: Some(vec![9, 4, 7, 1, 0, 2, 3, 5, 6, 8, 10]),
         }),
         None,
@@ -284,6 +285,36 @@ fn coded_target_with_profile_and_id_assignment_validates() {
         .unwrap();
     assert!(with_dots.fiducials().is_some());
     assert_valid(&v, &target_value(&with_dots), "plain rect with fiducials");
+}
+
+#[test]
+fn sparse_coded_target_validates_and_period_zero_does_not() {
+    let v = target_validator();
+    let target = TargetLayout::new(
+        "sparse",
+        LatticeGeometry::Hex(HexGeometry {
+            rows: 7,
+            long_row_cols: 6,
+            pitch_mm: 8.0,
+        }),
+        RingGeometry {
+            outer_radius_mm: 4.8,
+            inner_radius_mm: 3.2,
+        },
+        MarkerCoding::Coded16(CodedRingSpec {
+            ring_width_mm: 1.152,
+            codebook_profile: CodebookProfile::Base,
+            code_period: std::num::NonZeroU32::new(3).unwrap(),
+            id_assignment: None,
+        }),
+        None,
+    )
+    .unwrap();
+    let mut doc = target_value(&target);
+    assert_eq!(doc["coding"]["code_period"], 3);
+    assert_valid(&v, &doc, "sparse coded target");
+    doc["coding"]["code_period"] = json!(0);
+    assert_invalid(&v, &doc, "code_period 0");
 }
 
 #[test]

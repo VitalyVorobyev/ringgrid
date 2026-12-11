@@ -727,6 +727,7 @@ mod tests {
             MarkerCoding::Coded16(CodedRingSpec {
                 ring_width_mm: 1.152,
                 codebook_profile: CodebookProfile::Extended,
+                code_period: std::num::NonZeroU32::MIN,
                 id_assignment: Some((CODEBOOK_N..CODEBOOK_N + base.n_cells()).collect()),
             }),
             None,

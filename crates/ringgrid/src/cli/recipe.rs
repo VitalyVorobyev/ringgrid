@@ -5,12 +5,15 @@
 //! the library owns *geometry* defaults and validation. A recipe is the source,
 //! the v6 `target_spec.json` is the emitted canonical form.
 
+use std::num::NonZeroU32;
+
 use serde::{Deserialize, Serialize};
 
 use crate::marker::CodebookProfile;
 use crate::target::{
     CodedRingSpec, HexGeometry, LatticeGeometry, MarkerCoding, OriginFiducials, PageSpec,
-    RectGeometry, RingGeometry, TargetLayout, TargetValidationError,
+    RectGeometry, RingGeometry, TargetLayout, TargetValidationError, default_code_period,
+    is_default_code_period,
 };
 use crate::target_generation::TargetRenderOptions;
 
@@ -75,8 +78,9 @@ pub struct MarkerRecipe {
 
 /// Coding style: coded 16-sector rings, or plain annuli.
 ///
-/// Tagged like [`LatticeRecipe`] so the codebook profile — which only means
-/// anything for coded markers — cannot be written on a plain target at all.
+/// Tagged like [`LatticeRecipe`] so the codebook profile and code period —
+/// which only mean anything for coded markers — cannot be written on a plain
+/// target at all.
 ///
 /// ```toml
 /// coding = { kind = "plain" }
@@ -84,6 +88,7 @@ pub struct MarkerRecipe {
 /// [coding]
 /// kind = "coded"
 /// codebook_profile = "extended"   # optional, defaults to "base"
+/// code_period = 3                 # optional, defaults to 1 (every cell coded)
 /// ```
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
@@ -93,6 +98,13 @@ pub enum CodingRecipe {
         /// Embedded codeword table the markers are drawn from.
         #[serde(default)]
         codebook_profile: CodebookProfile,
+        /// Code every `code_period`-th cell along both lattice axes; the
+        /// rest are plain rings. See [`CodedRingSpec::code_period`].
+        #[serde(
+            default = "default_code_period",
+            skip_serializing_if = "is_default_code_period"
+        )]
+        code_period: NonZeroU32,
     },
     /// Plain (uncoded) annuli.
     #[default]
@@ -269,7 +281,10 @@ impl TargetRecipe {
             inner_radius_mm: self.marker.inner_radius_mm,
         };
         let coding = match self.coding {
-            CodingRecipe::Coded { codebook_profile } => {
+            CodingRecipe::Coded {
+                codebook_profile,
+                code_period,
+            } => {
                 let ring_width_mm = self
                     .marker
                     .ring_width_mm
@@ -277,6 +292,7 @@ impl TargetRecipe {
                 MarkerCoding::Coded16(CodedRingSpec {
                     ring_width_mm,
                     codebook_profile,
+                    code_period,
                     id_assignment: None,
                 })
             }
@@ -381,6 +397,57 @@ mod tests {
                 "recipe '{name}' and its scalar constructor disagree"
             );
         }
+    }
+
+    /// Each sparse example is its fully coded sibling with only the code
+    /// period changed, so the two differ in which cells carry codes and
+    /// nothing else.
+    #[test]
+    fn sparse_examples_differ_from_their_coded_sibling_only_in_code_period() {
+        let lower = |name: &str| {
+            TargetRecipe::parse_toml(super::super::example_recipe(name).expect("example"))
+                .unwrap_or_else(|e| panic!("{name} parse: {e}"))
+                .to_target()
+                .unwrap_or_else(|e| panic!("{name} lower: {e}"))
+        };
+        // (example, sibling, k, coded cells, all cells)
+        let cases = [
+            ("hex_coded_k2", "hex_coded", 2, 56, 203),
+            ("hex_coded_k3", "hex_coded", 3, 23, 203),
+            ("rect_coded_k2", "rect_coded", 2, 100, 400),
+            ("rect_coded_k3", "rect_coded", 3, 49, 400),
+        ];
+        for (name, sibling, k, n_coded, n_cells) in cases {
+            let target = lower(name);
+            assert_eq!(
+                (target.n_coded_cells(), target.n_cells()),
+                (n_coded, n_cells),
+                "{name}"
+            );
+            let MarkerCoding::Coded16(spec) = target.coding() else {
+                panic!("{name} is coded")
+            };
+            assert_eq!(spec.code_period.get(), k, "{name}");
+            let mut sibling = lower(sibling).with_name(name).expect("name");
+            let MarkerCoding::Coded16(sibling_spec) = sibling.coding() else {
+                panic!("{name} sibling is coded")
+            };
+            sibling = TargetLayout::new(
+                name,
+                *sibling.lattice(),
+                sibling.ring(),
+                MarkerCoding::Coded16(CodedRingSpec {
+                    code_period: spec.code_period,
+                    ..sibling_spec.clone()
+                }),
+                None,
+            )
+            .expect("sibling with the period");
+            assert_eq!(target.to_json_string(), sibling.to_json_string(), "{name}");
+        }
+
+        let large = lower("rect_coded_k3_large");
+        assert_eq!((large.n_coded_cells(), large.n_cells()), (1156, 10_000));
     }
 
     #[test]

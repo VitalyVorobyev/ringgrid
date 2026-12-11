@@ -93,6 +93,23 @@ dots. `fiducials = "auto"` derives both the placement and a legible dot size;
 `{ dot_radius_mm = .. }` keeps the derived placement with a size you choose.
 Dot *positions* are never authored — see [Origin Fiducials](targets/origin-fiducials.md).
 
+A coded recipe can code only a periodic sublattice of cells and make the rest
+plain rings of the same footprint, for boards larger than the codebook and
+fewer code bands to print (see
+[Sparse coding](targets/target-model.md#sparse-coding-code_period)):
+
+```toml
+[coding]
+kind = "coded"
+code_period = 3                 # every 3rd row and column coded; default 1
+codebook_profile = "extended"   # optional
+```
+
+The sparse examples are `hex_coded_k2`, `hex_coded_k3`, `rect_coded_k2` and
+`rect_coded_k3` (the `hex_coded` / `rect_coded` boards with `code_period` 2
+and 3), and `rect_coded_k3_large`, a 100 × 100 board of 10 000 markers of
+which 1 156 are coded — too many markers for any fully coded target.
+
 Plain targets **without** dots (`hex_plain_nodots`, `rect_plain_nodots`) are
 labeled only up to the lattice symmetry, so they report success via
 `result.board_complete` (or `ringgrid detect --strict` / the
@@ -102,8 +119,8 @@ stay in a `RelativeCanonical` frame. Plain-with-dots and coded targets resolve a
 
 ### Built-in example recipes
 
-Every combination above ships inside the `ringgrid` binary, so no repository
-checkout is needed:
+Every combination above, and the sparse coded examples, ship inside the
+`ringgrid` binary, so no repository checkout is needed:
 
 ```bash
 # List the built-in recipe names
@@ -391,8 +408,10 @@ and a screen, and builds a new target for that screen.
    2 × 2 whose drawn content (rings and origin dots) fits that area is a
    candidate. The fit keeps the one with the most markers; ties go to the
    grid whose emptier axis is filled more, then to more rows. A coded grid
-   never has more markers than its codebook (893 base, 2180 extended).
-3. **IDs.** The fitted grid gets sequential codebook IDs. An explicit
+   never has more coded markers than its codebook (893 base, 2180 extended);
+   a template's `code_period` is kept, so a sparse template can fill a screen
+   with more markers than that.
+3. **IDs.** The fitted grid's coded cells get sequential codebook IDs. An explicit
    `id_assignment` in the template is kept only when the fit lands on the
    template's own rows and columns; otherwise the command fails rather than
    silently invent a different assignment.

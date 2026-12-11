@@ -194,6 +194,7 @@ impl CliGenHexArgs {
         let coding = ringgrid::MarkerCoding::Coded16(ringgrid::CodedRingSpec {
             ring_width_mm: self.marker_ring_width_mm,
             codebook_profile: self.codebook_profile.to_core(),
+            code_period: std::num::NonZeroU32::MIN,
             id_assignment: None,
         });
         let target = if let Some(name) = &self.name {

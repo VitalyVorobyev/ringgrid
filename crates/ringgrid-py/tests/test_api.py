@@ -1110,6 +1110,29 @@ def test_extended_codebook_profile_round_trips_through_the_target_spec() -> None
     assert "codebook_profile" not in plain_spec
 
 
+def test_code_period_round_trips_and_is_checked_against_coded_cells() -> None:
+    base = ringgrid.TargetLayout.coded_rect(14.0, 20, 20, 4.8, 3.2, 1.152).to_dict()
+    base["lattice"]["rows"] = base["lattice"]["cols"] = 60
+
+    # 60 x 60 at k = 3 codes 20 x 20 = 400 cells: within the 893-word table.
+    base["coding"]["code_period"] = 3
+    target = ringgrid.TargetLayout.from_json(json.dumps(base))
+    assert isinstance(target.coding, ringgrid.Coded16)
+    assert target.coding.code_period == 3
+    assert '"code_period": 3' in target.to_spec_json()
+    assert ringgrid.TargetLayout.from_json(target.to_spec_json()).coding.code_period == 3
+
+    # k = 2 codes 30 x 30 = 900 cells: over capacity.
+    base["coding"]["code_period"] = 2
+    with pytest.raises(ValueError, match="900 coded cells"):
+        ringgrid.TargetLayout.from_json(json.dumps(base))
+
+    # The default period is omitted, so existing targets keep their exact JSON.
+    full = ringgrid.TargetLayout.coded_hex(8.0, 5, 5, 4.8, 3.2, 1.152)
+    assert full.coding.code_period == 1
+    assert "code_period" not in full.to_spec_json()
+
+
 def test_photometric_config_roundtrips_through_detect_config() -> None:
     cfg = ringgrid.DetectConfig(ringgrid.TargetLayout.default_hex())
     defaults = cfg.photometric

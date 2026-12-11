@@ -276,7 +276,13 @@ impl FitGeometry {
             if !spec.ring_width_mm.is_finite() || spec.ring_width_mm <= 0.0 {
                 return Err(ScreenTargetError::MarkerDiameter);
             }
-            cell_limit = Codebook::from_profile(spec.codebook_profile).len();
+            // With every cell coded the codebook bounds the cell count
+            // exactly, which prunes the search. On a sparse target the coded
+            // count depends on the lattice shape; `TargetLayout::new` rejects
+            // a candidate over capacity and the search moves on.
+            if spec.code_period.get() == 1 {
+                cell_limit = Codebook::from_profile(spec.codebook_profile).len();
+            }
             spec.id_assignment = None;
         }
         let dots = template.fiducials().map(|dot| crate::OriginFiducials {
@@ -418,8 +424,8 @@ fn fit(template: &TargetLayout, options: &ScreenTargetOptions) -> Result<Fit, Sc
 }
 
 struct RingInk {
-    // Squared radii in ascending order. Plain: hole and outside.
-    // Coded: hole, start of code band, end of code band, outside.
+    // Squared radii in ascending order. Plain cell: hole and outside.
+    // Coded cell: hole, start of code band, end of code band, outside.
     radii: [f64; 4],
     coded: bool,
 }
@@ -450,14 +456,14 @@ fn rasterize(target: &TargetLayout, options: &ScreenTargetOptions, origin: [f64;
     let g = render_geometry(target);
     let radius = g.outer_draw_extent_mm * ppmm;
     let hole = (g.inner_radius_mm - g.ring_half_thickness_mm) * ppmm;
-    let radii = if let Some((inner, outer)) = g.code_band_mm {
-        [hole, inner * ppmm, outer * ppmm, radius]
-    } else {
-        [hole, radius, 0.0, 0.0]
-    };
-    let ink = RingInk {
-        radii: radii.map(|r| r * r),
-        coded: target.is_coded(),
+    let coded_ink = g.code_band_mm.map(|(inner, outer)| RingInk {
+        radii: [hole, inner * ppmm, outer * ppmm, radius].map(|r| r * r),
+        coded: true,
+    });
+    let (plain_hole, plain_outer) = g.plain_annulus_mm;
+    let plain_ink = RingInk {
+        radii: [plain_hole * ppmm, plain_outer * ppmm, 0.0, 0.0].map(|r| r * r),
+        coded: false,
     };
     let codebook = target_codebook(target);
     let [width, height] = [options.width_px, options.height_px];
@@ -469,9 +475,11 @@ fn rasterize(target: &TargetLayout, options: &ScreenTargetOptions, origin: [f64;
         ]
     };
     for cell in target.cells() {
-        let word = cell
-            .id
-            .map_or(0, |id| u32::from(codeword_of(&codebook, id)));
+        // A cell has an ID only on a coded target, which has a code band.
+        let (ink, word) = match (cell.id, &coded_ink) {
+            (Some(id), Some(coded)) => (coded, u32::from(codeword_of(&codebook, id))),
+            _ => (&plain_ink, 0),
+        };
         paint(&mut image, center(cell.xy_mm), radius, |dx, dy| {
             ink.coverage(dx, dy, word)
         });

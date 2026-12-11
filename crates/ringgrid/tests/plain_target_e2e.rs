@@ -481,6 +481,7 @@ fn coded_rect_detects_absolute_ids() {
         MarkerCoding::Coded16(CodedRingSpec {
             ring_width_mm: 1.152,
             codebook_profile: CodebookProfile::Base,
+            code_period: std::num::NonZeroU32::MIN,
             id_assignment: None,
         }),
         None,

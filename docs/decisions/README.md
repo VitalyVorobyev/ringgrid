@@ -30,6 +30,7 @@ of step with the code.
 | [027](027-phase-aligned-exact-decode.md) | Phase-aligned exact decode | accepted | Phase-aligned sampling, dark-on-light only, exact match against the target's own codewords, anchor votes checked against the predicted code rotation. |
 | [028](028-plain-recall-tail.md) | Verification on refined centres | partially superseded by ADR-029 | Local verification on the deviation field, unverifiable markers removed, photometric configurations verified on refined centres, adaptive candidates joined. Decision 4 is replaced by ADR-029. |
 | [029](029-photometric-confidence-error-model.md) | Photometric confidence | accepted | A photometric centre's confidence uses its precision `1/(1 + σ_eff / 0.03 px)`, `σ_eff` from the centre covariance and the blur-gradient bias; no sharpness factor. |
+| [030](030-sparse-coded-targets.md) | Sparse coded targets | accepted | `CodedRingSpec::code_period` `k` codes the cells whose lattice coordinates are multiples of `k` from the first cell; the other cells are plain rings filling the coded footprint (`r − h` to `R + h`); IDs index the coded cells. |
 
 ### Length
 

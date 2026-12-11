@@ -14,7 +14,8 @@ TargetLayout  =  lattice  ×  ring geometry  ×  coding  ×  optional fiducials
 - **Ring geometry** (`RingGeometry`) — the outer/inner radii shared by every
   marker.
 - **Coding** (`MarkerCoding`) — whether markers carry a decodable identity
-  (`Coded16`) or are plain annuli (`Plain`).
+  (`Coded16`, on every cell or on a periodic sublattice of cells) or are plain
+  annuli (`Plain`).
 - **Fiducials** (`OriginFiducials`, optional) — filled dots that anchor origin
   and orientation for targets whose markers do not encode identity.
 
@@ -52,10 +53,56 @@ centerline by half the stroke width, while a plain annulus does not.
 | `Coded16(CodedRingSpec)` | two stroked rings with a 16-sector code band between them | codebook ID (decoded per marker) |
 | `Plain` | a single filled annulus | none — cells are keyed by lattice coordinate |
 
-`CodedRingSpec` carries the `ring_width_mm` stroke and an optional
-`id_assignment` (see [ID Assignment Optimization](../id-optimization.md)). Coded
-targets are capped at the embedded codebook size (893 codewords); a lattice with
-more cells than that is rejected for `Coded16` but valid as `Plain`.
+`CodedRingSpec` carries the `ring_width_mm` stroke, the `codebook_profile`
+(`base`, 893 codewords, or `extended`, 2180), the `code_period` (below) and an
+optional `id_assignment` (see [ID Assignment Optimization](../id-optimization.md)).
+A coded target needs one distinct codeword per **coded cell**; a lattice with
+more coded cells than its profile has codewords is rejected for `Coded16` but
+valid as `Plain`.
+
+### Sparse coding: `code_period`
+
+`code_period` (`k`, a non-zero integer, default 1) puts codes on a periodic
+sublattice and makes every other cell a plain ring:
+
+- **Which cells are coded.** A cell is coded when both of its lattice
+  coordinates differ from the first generated cell's by multiples of `k` —
+  `(col, row)` on rect, axial `(q, r)` on hex. Counted from the top-left cell,
+  that is every `k`-th row and every `k`-th column on rect. On hex the coded
+  cells form the same hex lattice scaled by `k` (index `k²`). Because the rule
+  is a congruence on lattice coordinates, every lattice symmetry about a coded
+  cell maps coded cells to coded cells — which is what anchoring from decoded
+  IDs relies on. `k = 1` codes every cell, exactly as before the field existed.
+- **What a plain cell looks like.** The coded marker with the gap between its
+  rings inked in: a solid annulus from the coded hole edge `r − h` to the coded
+  outer edge `R + h` (`R`, `r` the centerline radii, `h` half the ring width).
+  Every marker on the board has the same hole edge and outer edge, so the drawn
+  extent and the spacing validation are shared by both kinds, and the board
+  has one marker scale. A thin plain annulus was measured as well and not
+  chosen, because it would give one board two marker geometries
+  ([ADR-030](https://github.com/VitalyVorobyev/ringgrid/blob/main/docs/decisions/030-sparse-coded-targets.md)).
+- **IDs.** Coded cells get IDs, plain cells none (`TargetCell::id` is `None`).
+  Sequential IDs and `id_assignment[i]` both index the coded cells in generation
+  order. `TargetLayout::n_coded_cells()` is the count the codebook capacity and
+  the `id_assignment` length are checked against.
+
+The capacity therefore grows with `k²`. On a rect board the coded count is
+exactly `⌈rows/k⌉ · ⌈cols/k⌉`, so a board of `a·k × b·k` cells codes `a · b`
+of them, and the largest rect board a profile of `N` codewords can code has
+`N · k²` cells (a hex board comes close to that):
+
+| `k` | coded share | max rect cells, `base` (893) | largest square rect, `base` | max rect cells, `extended` (2180) | largest square rect, `extended` |
+|---|---|---|---|---|---|
+| 1 | all | 893 | 29 × 29 | 2 180 | 46 × 46 |
+| 2 | 1/4 | 3 572 | 58 × 58 | 8 720 | 92 × 92 |
+| 3 | 1/9 | 8 037 | 87 × 87 | 19 620 | 138 × 138 |
+| 4 | 1/16 | 14 288 | 116 × 116 | 34 880 | 184 × 184 |
+
+The largest square board has `k · ⌊√N⌋` cells per side. For example, a
+60 × 60 rect board (3 600 cells) is rejected at `k = 2` with the base profile
+(900 coded cells > 893) and accepted at `k = 3` (400 coded cells); the
+`rect_coded_k3_large` example recipe is a 100 × 100 board (10 000 markers,
+1 156 coded, `extended`).
 
 ## Fiducials
 
@@ -152,8 +199,9 @@ a `TargetLayout` (or anything convertible into one) can be passed directly.
   coded markers;
 - a drawn marker diameter that reaches or exceeds the minimum center spacing
   (markers would touch);
-- more cells than the codebook can encode, or an out-of-range / duplicate entry
-  in `id_assignment` (coded targets);
+- more coded cells than the codebook profile can encode, or an `id_assignment`
+  whose length differs from the coded-cell count or that has an out-of-range /
+  duplicate entry (coded targets);
 - coded markers combined with origin fiducials (the excluded matrix cell);
 - a fiducial dot radius large enough to overlap a marker's drawn extent, or a
   board too small to hold the dot triad inside its marker field

@@ -142,3 +142,56 @@ fn overlapping_explicit_origin_dots_render_as_one_ink_region() {
     });
     assert_eq!(image.get_pixel(midpoint[0], midpoint[1])[0], 0);
 }
+
+/// A sparse coded template fits a screen holding more markers than the
+/// codebook: the code period carries over, capacity limits only the coded
+/// cells, and the raster inks a plain cell's code band solid.
+#[test]
+fn sparse_coded_template_fits_beyond_codebook_capacity() {
+    let full = TargetLayout::default_hex();
+    let MarkerCoding::Coded16(mut spec) = full.coding().clone() else {
+        unreachable!()
+    };
+    spec.code_period = std::num::NonZeroU32::new(2).unwrap();
+    let template = TargetLayout::new(
+        "sparse",
+        *full.lattice(),
+        full.ring(),
+        MarkerCoding::Coded16(spec),
+        None,
+    )
+    .unwrap();
+    let opts = ScreenTargetOptions::new(2000, 2000, 0.1, 4.8);
+    let result = template.render_fitted_screen_target(&opts).unwrap();
+    let fitted = TargetLayout::from_json_str(&result.json_text).unwrap();
+    let MarkerCoding::Coded16(fitted_spec) = fitted.coding() else {
+        panic!("a coded template fits a coded target")
+    };
+    assert_eq!(fitted_spec.code_period.get(), 2);
+    assert!(fitted.n_cells() > 893, "{} cells", fitted.n_cells());
+    assert!(fitted.n_coded_cells() <= 893);
+    assert!(fitted.n_coded_cells() < fitted.n_cells());
+
+    let image = image::load_from_memory(&result.png_bytes)
+        .unwrap()
+        .into_luma8();
+    let (band_inner, band_outer) = fitted.code_band_bounds_mm().unwrap();
+    let band_mid_px = 0.5 * f64::from(band_inner + band_outer) / opts.pixel_pitch_mm;
+    for cell in fitted.cells() {
+        let [cx, cy] = [0, 1].map(|axis| {
+            f64::from(cell.xy_mm[axis]) / opts.pixel_pitch_mm
+                + result.metadata.board_origin_px[axis]
+        });
+        let band: Vec<u8> = (0..32)
+            .map(|i| {
+                let a = f64::from(i) * std::f64::consts::PI / 16.0 + 0.1;
+                let (x, y) = (cx + band_mid_px * a.cos(), cy + band_mid_px * a.sin());
+                image.get_pixel(x.round() as u32, y.round() as u32)[0]
+            })
+            .collect();
+        match cell.id {
+            Some(_) => assert!(band.iter().any(|&v| v > 128), "{:?}", cell.coord),
+            None => assert!(band.iter().all(|&v| v < 30), "{:?} {band:?}", cell.coord),
+        }
+    }
+}

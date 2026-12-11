@@ -19,8 +19,9 @@ coordinates:
   mirrored" (``labels_mirrored``) from "inconsistent" labels.
 
 Coded targets are also scored on identity: ``id_accuracy`` is the fraction of
-matched predictions carrying the GT ID, ``decoded_fraction`` the fraction of
-matched predictions whose ID came from decoding their own code band
+matched predictions on coded cells carrying the GT ID (on a sparse target a
+prediction on a plain cell must carry no ID, see ``identity_metrics``),
+``decoded_fraction`` the fraction of those whose ID came from decoding their own code band
 (``source == "fit_decoded"``) rather than from homography completion. On an
 Extended-profile target the ``ext_*`` metrics restrict this to cells whose ID
 lies beyond the base table, i.e. the extension codewords.
@@ -147,24 +148,39 @@ def marker_sources(pred):
 
 
 def identity_metrics(gt, preds, sources, matches):
-    """ID accuracy / decode provenance for coded targets."""
+    """ID accuracy / decode provenance for coded targets.
+
+    ID metrics count the coded cells only (a GT cell carries ``id`` exactly when
+    it is coded). On a sparse target (``code_period`` > 1) the other cells are
+    plain: a detection matched to one must report ``id == null``, and each that
+    does not counts as a wrong ID (``n_plain_id_violations``, included in
+    ``n_id_wrong``). On a fully coded target every cell is coded and the result
+    is the plain per-match ID accuracy.
+    """
     gt_cells = gt["cells"]
-    n_matched = len(matches)
+    coded = [m for m in matches if "id" in gt_cells[m["gt_idx"]]]
+    plain = [m for m in matches if "id" not in gt_cells[m["gt_idx"]]]
+    n_coded = len(coded)
     correct = [
-        m for m in matches if preds[m["pred_idx"]].get("id") == gt_cells[m["gt_idx"]]["id"]
+        m for m in coded if preds[m["pred_idx"]].get("id") == gt_cells[m["gt_idx"]]["id"]
     ]
     decoded = [m for m in correct if sources and sources[m["pred_idx"]] == "fit_decoded"]
+    plain_violations = [m for m in plain if preds[m["pred_idx"]].get("id") is not None]
     result = {
-        "id_accuracy": len(correct) / n_matched if n_matched else 0.0,
-        "n_id_wrong": n_matched - len(correct),
-        "decoded_fraction": (len(decoded) / n_matched if n_matched else 0.0)
+        "id_accuracy": len(correct) / n_coded if n_coded else 0.0,
+        "n_id_wrong": n_coded - len(correct) + len(plain_violations),
+        "decoded_fraction": (len(decoded) / n_coded if n_coded else 0.0)
         if sources is not None
         else None,
     }
+    if gt.get("code_period", 1) > 1:
+        result["n_matched_coded"] = n_coded
+        result["n_matched_plain"] = len(plain)
+        result["n_plain_id_violations"] = len(plain_violations)
 
     if gt.get("codebook_profile") == "extended":
         base_n = gt["codebook_base_n"]
-        n_ext = sum(1 for c in gt_cells if c["visible"] and c["id"] >= base_n)
+        n_ext = sum(1 for c in gt_cells if c["visible"] and c.get("id", -1) >= base_n)
 
         def ext(ms):
             return sum(1 for m in ms if gt_cells[m["gt_idx"]]["id"] >= base_n)

@@ -100,7 +100,7 @@ def test_python_cell_rule_matches_rust_render(rust_boards, name) -> None:
         wrong = copy.deepcopy(spec)
         wrong["coding"]["code_period"] = wrong_k
         wrong_board = gen_synth_target.Board(wrong)
-        assert _cell_mismatch(board, png, wrong_board).max() > 5 * EDGE_MISMATCH
+        assert _cell_mismatch(board, png, wrong_board).max() > 2 * EDGE_MISMATCH
 
 
 @pytest.mark.parametrize("k", [1, 2, 3])

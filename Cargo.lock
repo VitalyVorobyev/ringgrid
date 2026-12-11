@@ -1790,7 +1790,7 @@ checksum = "47b34b781b31e5d73e9fbc8689c70551fd1ade9a19e3e28cfec8580a79290cc4"
 
 [[package]]
 name = "ringgrid"
-version = "0.19.2"
+version = "0.19.3"
 dependencies = [
  "approx",
  "clap",
@@ -1814,7 +1814,7 @@ dependencies = [
 
 [[package]]
 name = "ringgrid-cli"
-version = "0.19.2"
+version = "0.19.3"
 dependencies = [
  "clap",
  "image",

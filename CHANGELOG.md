@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.19.3] - 2026-12-11
+
 ### Changed
 
 - `projective-grid` 0.14.4 to 0.15.0. Its 0.14.5 labeling fixes (a hex
@@ -37,6 +39,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   decoded-ID origin vote, the dot-evidence ranking) is keyed by the transform,
   not its position in projective-grid's symmetry table, so it no longer
   depends on that table's order (#131).
+
+### Security
+
+- Lockfiles (workspace and the Python, WASM and C bindings) move to
+  `serde_json` 1.0.157 for RUSTSEC-2026-0649 and RUSTSEC-2026-0650 (#135).
 
 ## [0.19.2] - 2026-12-06
 

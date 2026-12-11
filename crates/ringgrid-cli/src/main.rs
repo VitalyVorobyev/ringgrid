@@ -1476,6 +1476,16 @@ struct CliBenchArgs {
     /// default marker-scale prior derived from the board.
     #[arg(long)]
     marker_diameter: Option<f64>,
+
+    /// Center refinement method to time (same option as `detect`). Default:
+    /// from config.
+    #[arg(long, value_enum, alias = "circle-refine-method")]
+    refine: Option<ringgrid::CircleRefinementMethod>,
+
+    /// Time the adaptive entry point (`detect_adaptive`) instead of the
+    /// single-pass one.
+    #[arg(long)]
+    adaptive: bool,
 }
 
 /// Per-image entry of the bench report (the measurement-owned subset of the
@@ -1495,6 +1505,8 @@ struct BenchImageReport {
     proposal_ms: f64,
     fit_decode_ms: f64,
     finalize_ms: f64,
+    /// Photometric refinement stage; 0 when the method is not photometric.
+    photometric_ms: f64,
     total_ms: f64,
 }
 
@@ -1526,15 +1538,25 @@ fn run_bench(args: &CliBenchArgs) -> CliResult<()> {
         })?,
         None => ringgrid::TargetLayout::default_hex(),
     };
-    let config = match args.marker_diameter {
+    let mut config = match args.marker_diameter {
         Some(d) => ringgrid::DetectConfig::from_target_and_scale_prior(
             target,
             ringgrid::MarkerScalePrior::from_nominal_diameter_px(d as f32),
         ),
         None => ringgrid::DetectConfig::from_target(target),
     };
+    if let Some(method) = args.refine {
+        config.circle_refinement = method;
+    }
     let detector = ringgrid::Detector::with_config(config);
     let repeats = args.repeats.max(1);
+    let detect = |gray: &image::GrayImage| {
+        if args.adaptive {
+            detector.detect_adaptive_with_diagnostics(gray)
+        } else {
+            detector.detect_with_diagnostics(gray)
+        }
+    };
 
     let mut images = Vec::with_capacity(args.image.len());
     for image_path in &args.image {
@@ -1548,25 +1570,26 @@ fn run_bench(args: &CliBenchArgs) -> CliResult<()> {
         let raw_corners = detector.propose(&gray).len();
 
         for _ in 0..args.warmup {
-            let _ = detector.detect_with_diagnostics(&gray);
+            let _ = detect(&gray);
         }
 
         let mut proposal = Vec::with_capacity(repeats);
         let mut fit_decode = Vec::with_capacity(repeats);
         let mut finalize = Vec::with_capacity(repeats);
+        let mut photometric = Vec::with_capacity(repeats);
         let mut total = Vec::with_capacity(repeats);
         let mut labelled = 0usize;
         let mut markers = 0usize;
         for _ in 0..repeats {
-            let (result, diagnostics) = detector
-                .detect_with_diagnostics(&gray)
-                .map_err(|e| -> CliError { e.to_string().into() })?;
-            let timings = diagnostics.timings.ok_or_else(|| -> CliError {
-                "single-pass detection produced no timings".into()
-            })?;
+            let (result, diagnostics) =
+                detect(&gray).map_err(|e| -> CliError { e.to_string().into() })?;
+            let timings = diagnostics
+                .timings
+                .ok_or_else(|| -> CliError { "detection produced no timings".into() })?;
             proposal.push(timings.proposal_ms);
             fit_decode.push(timings.fit_decode_ms);
             finalize.push(timings.finalize_ms);
+            photometric.push(timings.photometric_ms);
             total.push(timings.total_ms);
             labelled = result.detected_markers.len();
             markers = result
@@ -1579,6 +1602,7 @@ fn run_bench(args: &CliBenchArgs) -> CliResult<()> {
         let proposal_ms = median(&mut proposal);
         let fit_decode_ms = median(&mut fit_decode);
         let finalize_ms = median(&mut finalize);
+        let photometric_ms = median(&mut photometric);
         let total_ms = median(&mut total);
         tracing::info!(
             file = %image_path.display(),
@@ -1601,6 +1625,7 @@ fn run_bench(args: &CliBenchArgs) -> CliResult<()> {
             proposal_ms,
             fit_decode_ms,
             finalize_ms,
+            photometric_ms,
             total_ms,
         });
     }

@@ -1,6 +1,6 @@
 use criterion::{Criterion, criterion_group, criterion_main};
 use image::ImageReader;
-use ringgrid::{Detector, TargetLayout};
+use ringgrid::{CircleRefinementMethod, Detector, TargetLayout};
 use std::hint::black_box;
 use std::path::{Path, PathBuf};
 
@@ -51,5 +51,56 @@ fn bench_detect_fixture(c: &mut Criterion) {
     });
 }
 
-criterion_group!(detect_fixture, bench_detect_fixture);
+/// The same fixture with photometric centre refinement; the difference to
+/// the projective runs above is the cost of the photometric stage.
+fn bench_detect_fixture_photometric(c: &mut Criterion) {
+    let image = load_fixture_image();
+    let mut detector = Detector::new(load_fixture_target());
+    detector.config_mut().circle_refinement = CircleRefinementMethod::Photometric;
+
+    // The photometric fits cost seconds per call on this fixture: few samples.
+    let mut group = c.benchmark_group("detect_target_3_split_00_photometric");
+    group.sample_size(10);
+    group.bench_function("detect", |b| {
+        b.iter(|| {
+            let result = detector
+                .detect(black_box(&image))
+                .expect("supported target");
+            black_box(result.detected_markers.len())
+        })
+    });
+    group.finish();
+}
+
+/// Adaptive detection runs every candidate tier set, so it is far slower than
+/// a single pass: fewer samples.
+fn bench_detect_adaptive_fixture(c: &mut Criterion) {
+    let image = load_fixture_image();
+    let mut detector = Detector::new(load_fixture_target());
+    let mut group = c.benchmark_group("detect_adaptive_target_3_split_00");
+    group.sample_size(10);
+
+    for (name, method) in [
+        ("projective", CircleRefinementMethod::ProjectiveCenter),
+        ("photometric", CircleRefinementMethod::Photometric),
+    ] {
+        detector.config_mut().circle_refinement = method;
+        group.bench_function(name, |b| {
+            b.iter(|| {
+                let result = detector
+                    .detect_adaptive(black_box(&image))
+                    .expect("supported target");
+                black_box(result.detected_markers.len())
+            })
+        });
+    }
+    group.finish();
+}
+
+criterion_group!(
+    detect_fixture,
+    bench_detect_fixture,
+    bench_detect_fixture_photometric,
+    bench_detect_adaptive_fixture
+);
 criterion_main!(detect_fixture);

@@ -3,6 +3,8 @@
 
 Computes the adjacency graph of a hex-lattice board and reports the distribution
 of cyclic Hamming distances between codewords assigned to neighboring markers.
+On a sparse coded board (``code_period`` k > 1) only the coded cells carry
+codewords and their neighbours are the cells k lattice steps away.
 
 Usage:
     python tools/board_adjacency_report.py
@@ -19,7 +21,7 @@ import sys
 from collections import Counter
 from pathlib import Path
 
-from target_json import load_hex_coded_spec
+from target_json import HEX_DIRECTIONS, coded_hex_positions, load_hex_coded_spec
 
 BITS = 16
 MASK = (1 << BITS) - 1
@@ -38,40 +40,14 @@ def cyclic_hamming(a: int, b: int) -> int:
     return min(popcount(a ^ rotate_left(b, k)) for k in range(BITS))
 
 
-def generate_hex_positions(rows: int, long_row_cols: int) -> list[tuple[int, int]]:
-    """Generate (q, r) hex axial coordinates matching board_layout.rs logic."""
-    short_row_cols = long_row_cols - 1
-    mid = rows // 2
-    positions = []
-    for row_idx in range(rows):
-        r = row_idx - mid
-        if rows == 1 or ((r + long_row_cols - 1) & 1) == 0:
-            n_cols = long_row_cols
-        else:
-            n_cols = short_row_cols
-        q_start = -((r + n_cols - 1) // 2)
-        for col_idx in range(n_cols):
-            q = q_start + col_idx
-            positions.append((q, r))
-    return positions
-
-
-def hex_neighbors(q: int, r: int) -> list[tuple[int, int]]:
-    """Six hex neighbors in axial coordinates."""
-    return [
-        (q + 1, r), (q - 1, r),
-        (q, r + 1), (q, r - 1),
-        (q + 1, r - 1), (q - 1, r + 1),
-    ]
-
-
-def build_adjacency(positions: list[tuple[int, int]]) -> list[tuple[int, int]]:
-    """Return list of (i, j) pairs where i < j and positions are hex-adjacent."""
+def build_adjacency(positions: list[tuple[int, int]], step: int = 1) -> list[tuple[int, int]]:
+    """Return list of (i, j) pairs, i < j, whose positions are hex neighbours
+    ``step`` lattice steps apart (``step`` = the code period on a sparse board)."""
     pos_set = {pos: idx for idx, pos in enumerate(positions)}
     edges = []
     for idx, (q, r) in enumerate(positions):
-        for nq, nr in hex_neighbors(q, r):
-            j = pos_set.get((nq, nr))
+        for dq, dr in HEX_DIRECTIONS:
+            j = pos_set.get((q + step * dq, r + step * dr))
             if j is not None and idx < j:
                 edges.append((idx, j))
     return edges
@@ -98,7 +74,7 @@ def main() -> None:
 
     rows = spec["lattice"]["rows"]
     long_row_cols = spec["lattice"]["long_row_cols"]
-    positions = generate_hex_positions(rows, long_row_cols)
+    positions, period = coded_hex_positions(spec)
     n_markers = len(positions)
 
     codewords = load_codebook(Path(args.codebook), args.profile)
@@ -120,7 +96,7 @@ def main() -> None:
         print(f"ERROR: assignment contains ID {max(assignment)} but codebook has only {n_codewords} entries", file=sys.stderr)
         sys.exit(1)
 
-    edges = build_adjacency(positions)
+    edges = build_adjacency(positions, period)
 
     # Compute distances for all adjacent pairs
     distances = []
@@ -140,7 +116,8 @@ def main() -> None:
 
     hist = Counter(distances)
 
-    print(f"Board: {spec.get('name', '?')}, {rows} rows x {long_row_cols} cols, {n_markers} markers")
+    print(f"Board: {spec.get('name', '?')}, {rows} rows x {long_row_cols} cols, {n_markers} markers"
+          + (f" coded (code_period {period})" if period > 1 else ""))
     print(f"Profile: {args.profile} ({n_codewords} codewords)")
     print(f"Assignment: {assignment_type}")
     print(f"Adjacent pairs: {len(edges)}")

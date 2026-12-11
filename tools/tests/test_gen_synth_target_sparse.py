@@ -115,3 +115,19 @@ def test_ids_are_ranks_among_coded_cells(k: int) -> None:
     coded = [i for i in board.ids if i is not None]
     assert coded == list(range(len(coded)))
     assert len(coded) == {1: 203, 2: 56, 3: 23}[k]
+
+
+@pytest.mark.parametrize(("k", "n_coded", "n_edges"), [(1, 203, 552), (2, 56, 139), (3, 23, 50)])
+def test_coded_hex_positions_and_k_step_adjacency(k: int, n_coded: int, n_edges: int) -> None:
+    """The ID tools see the coded cells only, neighbours being k lattice steps apart."""
+    import board_adjacency_report
+    import target_json
+
+    spec = {
+        "lattice": {"kind": "hex", "rows": 15, "long_row_cols": 14, "pitch_mm": 8.0},
+        "coding": {"kind": "coded16", "code_period": k},
+    }
+    positions, period = target_json.coded_hex_positions(spec)
+    assert period == k
+    assert len(positions) == n_coded
+    assert len(board_adjacency_report.build_adjacency(positions, period)) == n_edges

@@ -62,6 +62,7 @@ better than it found them.
 crates/ringgrid/src/
 ├── lib.rs              # Re-exports only (public API: root + diagnostics/codebook tiers)
 ├── api.rs              # Detector facade + propose_with_* free functions
+├── parallel.rs         # map_ordered / join: rayon with feature `parallel`, sequential without
 ├── bin/ringgrid.rs     # Published CLI (feature `cli`): `gen` + `detect`
 ├── cli/                # Internal CLI support (#[doc(hidden)], feature `cli`)
 │   ├── recipe.rs       # TargetRecipe/RenderRecipe authoring schema (TOML/JSON)
@@ -77,7 +78,7 @@ crates/ringgrid/src/
 │   └── error.rs        # TargetValidationError, TargetLoadError
 ├── target_generation.rs # SVG/PNG/DXF rendering + TargetRenderOptions/TargetArtifacts
 ├── proposal/           # Center proposal generation (delegates to radsym)
-│   ├── mod.rs          # Adapter: radsym fused RSD → ringgrid Proposal types
+│   ├── mod.rs          # Adapter: radsym fused RSD → ringgrid Proposal types (ImageGradient: radius-independent half)
 │   ├── config.rs       # ProposalConfig (translated to radsym RsdConfig)
 │   └── tests.rs        # Behavioral tests
 ├── detector/           # Per-marker detection primitives
@@ -125,6 +126,7 @@ crates/ringgrid/src/
 │   ├── geometric_verify.rs # Local/global geometric consistency checks
 │   ├── photometric.rs  # Last stage: photometric center refinement + final-H refit (once per call)
 │   ├── scale_probe.rs  # Ring angular-variance sweep → dominant radius estimates
+│   ├── proposals.rs    # ProposalImage: proposal downscale + per-image gradient shared by every pass
 │   ├── axis_ratio_filter.rs # Ellipse axis-ratio gating
 │   ├── stats.rs        # Pipeline counters
 │   ├── time_compat.rs  # wasm-safe Instant
@@ -172,6 +174,8 @@ For multi-scale detection (`detect_multiscale`, `detect_adaptive`, `detect_adapt
 - **`finalize_premerge`** — runs stage 7 (projective center) only. Called once per tier.
 - **`merge_multiscale_markers`** (`detector/dedup.rs`) — size-consistency-aware NMS across all tier outputs. Prefers markers whose outer radius matches the neighborhood median (k=6 hex-lattice neighbors); confidence breaks ties.
 - **`finalize_postmerge`** — runs stages 8–11 (and the fallback) exactly once on the merged pool.
+
+Tiers (up to the merge) and adaptive candidates (up to selection) are independent and run through `parallel::map_ordered`; the scale probe and its candidate run alongside the fixed candidates (`parallel::join`). Merge, selection and the anchored-candidate join stay sequential in candidate order, so results are bit-identical with `parallel` on or off. All passes over one image share one `ProposalImage` (`pipeline/proposals.rs`): the image gradient is computed once per downscale factor. No two tiers request the same proposal config (checked on all 103 rtv3d tiles), so whole passes are not cached. `StageTimings` stage fields for these entry points are work summed over tiers and candidates; only `total_ms` is wall clock.
 
 Scale probe (`pipeline/scale_probe.rs`): ring angular-variance sweep at top-K gradient proposals over 20 geometric radius candidates (4–110 px). High variance at a radius indicates the code band (alternating bright/dark sectors). Code-band midpoint ≈ 0.8× outer ring radius; results feed `ScaleTiers::from_detected_radii`.
 
@@ -334,7 +338,7 @@ list them at all.
 - `std` (default) — file I/O only: `from_json_file`, `write_json_file`, `write_target_svg`/`_png`/`_dxf`. Disable for WASM targets.
 - WASM crate uses `default-features = false` to exclude `std`. Rendering is unaffected: `render_target_svg`/`_png`/`_dxf` and `render_target_artifacts` (PNG bytes included) work with the feature off, because `png` is a plain dependency — `image`'s png codec links it anyway, so it costs nothing.
 - `cli` — the published `ringgrid` binary (`gen` + `detect`). Off by default; implies `parallel`.
-- `parallel` — runs the photometric stage's independent per-marker fits on rayon's global pool (`RAYON_NUM_THREADS` sizes it; no config knob). Off by default (a library does not start a thread pool unasked; wasm stays thread-free); `ringgrid-cli`, `ringgrid-py` and `ringgrid-c` enable it. Results are bit-identical to the sequential build: the fits go through one ordered map (`map_ordered` in `detector/photometric_refine.rs`) and everything folded over them is folded afterwards in marker order. CI checks it by running the golden snapshots (blessed sequentially) with the feature on (`--all-features`) and off (`-p ringgrid`). The `PixelMapper` trait is not `Sync`, so mapper-dependent task preparation stays sequential; only the fits run in parallel.
+- `parallel` — runs independent work on rayon's global pool (`RAYON_NUM_THREADS` sizes it; no config knob): the photometric stage's per-marker fits, and the scale tiers and adaptive candidates of multi-scale / adaptive detection. Off by default (a library does not start a thread pool unasked; wasm stays thread-free); `ringgrid-cli`, `ringgrid-py` and `ringgrid-c` enable it. Results are bit-identical to the sequential build: the work goes through ordered maps (`parallel::map_ordered`, `parallel::join`) and everything folded over them is folded afterwards in input order. radsym's own `rayon` feature is deliberately not enabled: it only parallelises the non-fused `rsd_response`/FRST paths, never the fused voting ringgrid uses. CI checks it by running the golden snapshots (blessed sequentially) with the feature on (`--all-features`) and off (`-p ringgrid`). The `PixelMapper` trait is not `Sync`, so mapper-dependent task preparation stays sequential; only the fits run in parallel.
 - `study` — research-only photometric study API (`photometric_residuals`, `Detector::detect_*_with_photometric_residuals`). Off by default, not exposed by the bindings or schemas; `ringgrid-cli` enables it for its examples through a dev-dependency only, so `ringgrid-dev` is built without it.
 
 ## Decision-Making Rules

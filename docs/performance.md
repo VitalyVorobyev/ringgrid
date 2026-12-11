@@ -207,6 +207,43 @@ covariance ratios and the model-misfit study are in decision note 022.
 cargo test --release -p ringgrid --test photometric_target_matrix -- --ignored --nocapture
 ```
 
+### Adaptive Detection Wall Time (2026-12)
+
+`detect_adaptive` runs 12 candidates (the scale probe's tiers, two presets,
+the configured prior and seven curated priors) — 15 scale tiers, each a
+full-image proposal pass plus fit/decode, and one finalize per candidate.
+With the `parallel` feature the tiers and candidates run on rayon's pool and
+the scale probe runs alongside the candidates that do not need it; merge,
+selection and the anchored-candidate join stay sequential in candidate order,
+so the result is bit-identical to the sequential build. All passes over one
+image share its gradient (`pipeline/proposals.rs`); no two tiers request the
+same proposal configuration, so whole passes are not shared.
+
+`ringgrid-dev bench`, `testdata/target_3_split_00.png` (720×540), 12-core
+Apple silicon, median of 9 repeats, 4 interleaved rounds (load 3–9); ratio is
+the median of per-round ratios:
+
+| Entry point | before | after | ratio | after, 1 thread |
+|---|---:|---:|---:|---:|
+| `detect` (single pass) | 43.5 ms | 44.3 ms | 1.00 | 44.7 ms |
+| `detect_adaptive` | 467 ms | 88 ms | 5.35 (3.7–5.5) | 462 ms |
+| `detect_adaptive`, photometric | 665 ms | 291 ms | 2.28 (2.2–2.5) | 1724 ms¹ |
+
+¹ One thread also serialises the photometric fits, which the "before" build
+ran on all cores.
+
+Six rtv3d tiles (5 repeats, 3 rounds, sum of per-tile medians): adaptive
+2.70 s → 0.55 s (4.9×), adaptive + photometric 3.66 s → 1.51 s (2.4×).
+
+The adaptive stage fields of the bench report are work summed over tiers and
+candidates (`stage_timing` in the report says so); only `total_ms` is wall
+clock. After this change the photometric stage is ~70 % of an adaptive +
+photometric call. Of the adaptive work the proposal stage is still ~75 % (one
+thread: 324 of 425 ms summed), of which fused voting is ~80 % and NMS ~17 %;
+voting cost is ≈ 3 ms + 0.22 ms per voted radius per pass, and the 15 tiers
+plus the probe vote 1052 radii where their union is 141, so the remaining
+lever is voting each radius once, not more threads.
+
 ## Related Docs
 
 - [docs/tuning-guide.md](tuning-guide.md) for symptom-driven tuning notes

@@ -81,6 +81,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   updates and the covariance instead of evaluating the model again. Fitted
   centres, blur and covariances change by rounding only: at most 1.6e-10 px
   in the golden snapshots, no marker added, dropped or relabelled.
+- Adaptive and multi-scale detection run their scale tiers and adaptive
+  candidates in parallel under the `parallel` feature (on in `ringgrid-cli`
+  and the Python and C bindings, off in the WebAssembly package; the scale probe runs
+  alongside the candidates that do not need it), and every proposal pass over
+  one image shares its gradient. Results are bit-identical, with the feature
+  on or off. On `testdata/target_3_split_00.png` (12 cores) `detect_adaptive`
+  goes from 467 ms to 88 ms (5.3×) and with `--refine photometric` from
+  665 ms to 291 ms (2.3×); on six rtv3d tiles from 2.70 s to 0.55 s (4.9×)
+  and 3.66 s to 1.51 s (2.4×). One thread runs as fast as before.
+  Single-pass detection is unchanged.
+- `StageTimings` of multi-scale and adaptive calls: the proposal, fit/decode
+  and finalize fields are documented as work summed over every tier and
+  candidate, which with `parallel` can exceed the wall-clock `total_ms`.
+  `ringgrid-dev bench` reports the entry point, the thread count and this
+  meaning with its numbers.
 - New per-fit benchmark `cargo bench -p ringgrid --features study --bench
   photometric_fit` (thread CPU time, so it holds under load) and a
   regression test pinning the fit outputs of its scenes.

@@ -342,4 +342,22 @@ mod tests {
         let unlabeled = MarkerRecord::default();
         assert_eq!(resolve(&unlabeled, decode(id)).map(|r| r.0), Some(Some(id)));
     }
+
+    /// On a plain target recovery never replaces a ring: the target carries
+    /// no codewords, so a refit never decodes (`decode.rs`), and its markers
+    /// carry no ID to keep. Finalize runs the fixup on every target; there it
+    /// only flags, and the output contract drops an inner-as-outer ring.
+    #[test]
+    fn recovery_never_replaces_a_plain_targets_ring() {
+        let target = TargetLayout::rect_24x24();
+        assert!(!target.is_coded());
+        let cell = &target.cells()[0];
+        let labeled = MarkerRecord {
+            grid_coord: Some([cell.coord.u, cell.coord.v]),
+            ..MarkerRecord::default()
+        };
+        for marker in [labeled, MarkerRecord::default()] {
+            assert!(resolve_recovered_id(0, &marker, &target, &OUTER, None, 10.0, 0.2).is_none());
+        }
+    }
 }

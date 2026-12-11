@@ -137,7 +137,7 @@ pub(crate) fn residual_samples(
                 }
                 d_inner = nearest(inner);
                 d_outer = nearest(outer);
-                for disc in model.ink_discs {
+                for disc in &model.ink_discs {
                     let un = [u[0] - disc.center[0], u[1] - disc.center[1]];
                     let rn = un[0].hypot(un[1]);
                     if rn < 1e-9 {

@@ -255,7 +255,7 @@ pub(crate) fn norm_cdf(z: f64) -> f64 {
     norm_cdf_pdf(z).0
 }
 
-/// Value and first derivatives of a blurred step `Phi(d / sigma)`.
+/// Value and first derivatives of a blurred step `Phi(d / s)`.
 #[derive(Clone, Copy)]
 struct Step {
     value: f64,
@@ -263,19 +263,17 @@ struct Step {
     slope: f64,
     /// d value / d log(sigma)
     dlog_sigma: f64,
-    /// d value / d radius (image px) at fixed `d`: the curvature terms only.
+    /// d value / d radius at fixed `d`: the curvature terms only.
     dradius: f64,
 }
 
-#[inline]
-fn step(d: f64, sigma: f64) -> Step {
-    step_curved(d, sigma, f64::INFINITY)
-}
-
-/// Blurred step across a circular edge of image-space radius `radius_px`,
-/// `d` positive outside the circle: `Phi(z (1 - ε²/4) + ε/2)` with
-/// `z = d / sigma` and `ε = sigma / radius_px`, the blurred disc to second
-/// order in ε (the same for a dark disc and a light hole).
+/// Blurred step across a circular edge of radius `R = 1 / inv_radius`
+/// (`inv_radius = 0` for a straight edge), at signed distance `d` from it
+/// (positive outside the circle), blurred by a Gaussian of standard deviation
+/// `s` (`inv_s = 1 / s`) across it; `d`, `s` and `R` in one unit (the fit
+/// uses board mm). `Phi(z (1 - ε²/4) + ε/2)` with `z = d / s` and
+/// `ε = s / R`, the blurred disc to second order in ε (the same for a dark
+/// disc and a light hole).
 ///
 /// Across the edge the disc boundary bends away by `t² / 2R` at tangential
 /// offset `t`, so the outside fraction is `E[Phi(z + ε τ² / 2 + O(ε³))]`
@@ -287,14 +285,14 @@ fn step(d: f64, sigma: f64) -> Step {
 /// `σ = 0.3 r0` (first order alone: −0.26 %; −3 % at `σ = 0.4 r0` either
 /// way, where the hole is blurred as a whole and no local expansion holds).
 #[inline]
-fn step_curved(d: f64, sigma: f64, radius_px: f64) -> Step {
+fn step_curved(d: f64, s: f64, inv_s: f64, inv_radius: f64) -> Step {
     // Beyond `MAX_EDGE_CURVATURE` the expansion carries no accuracy; holding
     // ε there keeps the edge width positive.
-    let curvature = sigma / radius_px;
+    let curvature = s * inv_radius;
     let curved = curvature <= MAX_EDGE_CURVATURE;
     let eps = curvature.min(MAX_EDGE_CURVATURE);
     let width = 1.0 - 0.25 * eps * eps;
-    let z = d / sigma;
+    let z = d * inv_s;
     let arg = z * width + 0.5 * eps;
     if arg > EDGE_REACH_SIGMAS {
         return Step {
@@ -317,14 +315,14 @@ fn step_curved(d: f64, sigma: f64, radius_px: f64) -> Step {
     let (darg_dls, darg_dr) = if curved {
         (
             0.5 * eps - z * (1.0 + 0.25 * eps * eps),
-            0.5 * eps / radius_px * (z * eps - 1.0),
+            0.5 * eps * inv_radius * (z * eps - 1.0),
         )
     } else {
         (-z * width, 0.0)
     };
     Step {
         value: cdf,
-        slope: pdf * width / sigma,
+        slope: pdf * width * inv_s,
         dlog_sigma: pdf * darg_dls,
         dradius: pdf * darg_dr,
     }
@@ -438,7 +436,8 @@ impl PatternEval {
 
 /// The PSF: a Gaussian of covariance `sigma^2 [[1 + a, b], [b, 1 - a]]`,
 /// `aniso = [a, b]` (isotropic when zero). Across a straight edge with image
-/// normal `g` it blurs like a 1-D Gaussian of `sigma sqrt(g^T S g / |g|^2)`.
+/// normal `g` it blurs like a 1-D Gaussian of `sigma sqrt(g^T S g / |g|^2)`
+/// px (see [`Local::edge`]).
 #[derive(Clone, Copy)]
 struct Blur {
     sigma: f64,
@@ -446,35 +445,86 @@ struct Blur {
 }
 
 impl Blur {
-    /// Effective sigma across an edge with image gradient `g` (norm `gnorm`)
-    /// and the derivatives of its log in `aniso`.
-    #[inline]
-    fn along(&self, g: [f64; 2], gnorm: f64) -> (f64, [f64; 2]) {
-        if gnorm <= 0.0 {
-            return (self.sigma, [0.0; 2]);
-        }
-        let (nx, ny) = (g[0] / gnorm, g[1] / gnorm);
-        let c2 = nx * nx - ny * ny;
-        let s2 = 2.0 * nx * ny;
-        let q = 1.0 + self.aniso[0] * c2 + self.aniso[1] * s2;
-        (self.sigma * q.sqrt(), [0.5 * c2 / q, 0.5 * s2 / q])
-    }
-
     /// The largest effective sigma over directions.
     fn max_sigma(&self) -> f64 {
         self.sigma * (1.0 + self.aniso[0].hypot(self.aniso[1])).sqrt()
     }
 }
 
-/// A board-space edge at one pixel: its covector `dq/dy`, image gradient
-/// norm (mm per px) and blur across it.
+/// A board-space edge at one pixel: its covector `v = dq/dy` (`q` the board
+/// distance across the edge) and the PSF's blur across it, in board mm.
 #[derive(Clone, Copy)]
 struct Edge {
     v: [f64; 2],
-    gnorm: f64,
-    sigma: f64,
-    /// d log(sigma) / d aniso.
+    /// Standard deviation of the blur across the edge, board mm: the
+    /// effective PSF sigma (px) times the image gradient norm `|dq/dx|` (mm
+    /// per px).
+    s: f64,
+    inv_s: f64,
+    /// d log(s) / d aniso.
     dlog_aniso: [f64; 2],
+}
+
+/// The local geometry of one pixel: `du/dy` and the correction `C`, with the
+/// PSF of the pass.
+struct Local<'a> {
+    j: [[f64; 2]; 2],
+    c: &'a [[f64; 2]; 2],
+    blur: &'a Blur,
+}
+
+impl Local<'_> {
+    /// The covector `v = J^T n` of a board-space edge with unit normal `n`,
+    /// its image gradient `g = C^T v` (mm per px), `|g|^2`, and
+    /// `|g|^2 q = g^T S g / sigma^2` (`q` the PSF's variance factor along
+    /// `g`): `s = sigma sqrt(|g|^2 q)`.
+    #[inline]
+    fn edge_parts(&self, n: [f64; 2]) -> ([f64; 2], [f64; 2], f64, f64) {
+        let (j, c) = (&self.j, self.c);
+        let v = [
+            j[0][0] * n[0] + j[1][0] * n[1],
+            j[0][1] * n[0] + j[1][1] * n[1],
+        ];
+        let g = [
+            c[0][0] * v[0] + c[1][0] * v[1],
+            c[0][1] * v[0] + c[1][1] * v[1],
+        ];
+        let (g00, g11, g01) = (g[0] * g[0], g[1] * g[1], g[0] * g[1]);
+        let gsq = g00 + g11;
+        let a = self.blur.aniso;
+        let gq = gsq + a[0] * (g00 - g11) + 2.0 * a[1] * g01;
+        (v, g, gsq, gq)
+    }
+
+    /// The edge from its parts; `None` when the map is degenerate across it
+    /// (`|g|` below 1e-12 mm per px).
+    #[inline]
+    fn finish(&self, v: [f64; 2], g: [f64; 2], gsq: f64, gq: f64) -> Option<Edge> {
+        if gsq < 1e-24 {
+            return None;
+        }
+        let sigma = self.blur.sigma;
+        let s = sigma * gq.sqrt();
+        let inv_s = 1.0 / s;
+        // d log s / d a = (g0^2 - g1^2) / (2 |g|^2 q), d log s / d b =
+        // g0 g1 / (|g|^2 q), and 1 / (|g|^2 q) = sigma^2 / s^2.
+        let inv_gq = sigma * sigma * inv_s * inv_s;
+        Some(Edge {
+            v,
+            s,
+            inv_s,
+            dlog_aniso: [
+                0.5 * (g[0] * g[0] - g[1] * g[1]) * inv_gq,
+                g[0] * g[1] * inv_gq,
+            ],
+        })
+    }
+
+    #[inline]
+    fn edge(&self, n: [f64; 2]) -> Option<Edge> {
+        let (v, g, gsq, gq) = self.edge_parts(n);
+        self.finish(v, g, gsq, gq)
+    }
 }
 
 /// Transition of the angular code indicator at a sector boundary.
@@ -551,14 +601,22 @@ impl CodeBand {
     }
 }
 
-struct Model<'a> {
+struct Model {
     h_inv: Mat3,
     h0: [f64; 2],
     code: Option<CodeBand>,
-    ink_discs: &'a [InkDisc],
+    ink_discs: Vec<Disc>,
 }
 
-impl Model<'_> {
+/// An [`InkDisc`] with its curvature.
+#[derive(Clone, Copy)]
+struct Disc {
+    center: [f64; 2],
+    radius: f64,
+    inv_radius: f64,
+}
+
+impl Model {
     /// `u = H^-1(y)` and its Jacobian `du/dy`.
     #[inline]
     fn unproject(&self, y: [f64; 2]) -> Option<([f64; 2], [[f64; 2]; 2])> {
@@ -589,11 +647,14 @@ impl Model<'_> {
             sigma: prm.log_sigma.exp(),
             aniso: prm.aniso,
         };
+        let reach = EDGE_REACH_SIGMAS * blur.sigma;
         PatternAt {
             model: self,
             prm,
             blur,
             reach_sigmas: EDGE_REACH_SIGMAS * blur.max_sigma(),
+            reach_sq: reach * reach,
+            inv_radii: prm.radii.map(|r| 1.0 / r),
         }
     }
 }
@@ -601,11 +662,16 @@ impl Model<'_> {
 /// The pattern model at one parameter point, with everything that depends on
 /// the parameters alone computed once per pass over the patch.
 struct PatternAt<'p> {
-    model: &'p Model<'p>,
+    model: &'p Model,
     prm: &'p Params,
     blur: Blur,
     /// `EDGE_REACH_SIGMAS` times the largest PSF sigma over directions (px).
     reach_sigmas: f64,
+    /// `(EDGE_REACH_SIGMAS sigma)^2`: an edge is out of reach where its
+    /// distance `d` has `d^2 > reach_sq |g|^2 q` (see [`Local::edge_parts`]).
+    reach_sq: f64,
+    /// `1 / r` of the print radii.
+    inv_radii: [f64; 4],
 }
 
 impl PatternAt<'_> {
@@ -619,29 +685,9 @@ impl PatternAt<'_> {
             model.h0[1] + c[1][0] * dx[0] + c[1][1] * dx[1],
         ];
         let (u, j) = model.unproject(y)?;
+        let local = Local { j, c, blur: &blur };
 
-        // A board-space edge with unit normal `n` (board frame): its covector
-        // `dq/dy`, its image-space gradient norm `|C^T J^T n|` and its blur.
-        let edge = |n: [f64; 2]| -> Edge {
-            let v = [
-                j[0][0] * n[0] + j[1][0] * n[1],
-                j[0][1] * n[0] + j[1][1] * n[1],
-            ];
-            let g = [
-                c[0][0] * v[0] + c[1][0] * v[1],
-                c[0][1] * v[0] + c[1][1] * v[1],
-            ];
-            let gnorm = g[0].hypot(g[1]);
-            let (sigma, dlog_aniso) = blur.along(g, gnorm);
-            Edge {
-                v,
-                gnorm,
-                sigma,
-                dlog_aniso,
-            }
-        };
-
-        let rho = u[0].hypot(u[1]);
+        let rho = (u[0] * u[0] + u[1] * u[1]).sqrt();
         let mut out = PatternEval {
             p: 0.0,
             grad_y: [0.0; 2],
@@ -653,15 +699,11 @@ impl PatternAt<'_> {
             // At the exact centre the pattern is flat paper.
             return Some(out);
         }
-        let er = edge([u[0] / rho, u[1] / rho]);
-        if er.gnorm < 1e-12 {
-            return None;
-        }
-        // Image px per board mm along the radial direction is 1 / (dρ/dx).
-        let inv_g = 1.0 / er.gnorm;
-        let rq = [er.v[0] * inv_g, er.v[1] * inv_g]; // d(dist)/dy for radial edges
+        let inv_rho = 1.0 / rho;
+        let (v, g, gsq, gq) = local.edge_parts([u[0] * inv_rho, u[1] * inv_rho]);
+        let er = local.finish(v, g, gsq, gq)?;
         let r = &prm.radii;
-        let s = |k: usize| step_curved((rho - r[k]) * inv_g, er.sigma, r[k] * inv_g);
+        let s = |k: usize| step_curved(rho - r[k], er.s, er.inv_s, self.inv_radii[k]);
 
         // Ink annulus [r0, r3]: Phi(d0) - Phi(d3).
         let s0 = s(0);
@@ -669,11 +711,11 @@ impl PatternAt<'_> {
         out.p = s0.value - s3.value;
         let mut radial_slope = s0.slope - s3.slope;
         let mut radial_dls = s0.dlog_sigma - s3.dlog_sigma;
-        out.d_radii[0] = (s0.dradius - s0.slope) * inv_g;
+        out.d_radii[0] = s0.dradius - s0.slope;
 
-        // Board-mm reach of a blurred edge (gnorm is mm per image px), with
+        // Board-mm reach of a blurred edge (|g| is mm per image px), with
         // slack for the anisotropy of the local map.
-        let reach_mm = self.reach_sigmas * er.gnorm * 1.5;
+        let reach_mm = self.reach_sigmas * gsq.sqrt() * 1.5;
 
         // Code band [r1, r2] times the angular paper indicator.
         if let Some(code) = &model.code {
@@ -681,7 +723,7 @@ impl PatternAt<'_> {
             let s2 = s(2);
             let band = s1.value - s2.value;
             if band > 1e-9 || s1.slope != 0.0 || s2.slope != 0.0 {
-                let ang = code.angular(u, reach_mm, &edge);
+                let ang = code.angular(u, reach_mm, self.reach_sq, &local);
                 out.p -= band * ang.theta;
                 radial_slope -= (s1.slope - s2.slope) * ang.theta;
                 radial_dls -= (s1.dlog_sigma - s2.dlog_sigma) * ang.theta;
@@ -690,25 +732,25 @@ impl PatternAt<'_> {
                     out.grad_y[k] -= band * ang.grad_y[k];
                     out.d_aniso[k] -= band * ang.d_aniso[k];
                 }
-                out.d_radii[1] = (s1.slope - s1.dradius) * inv_g * ang.theta;
-                out.d_radii[2] = (s2.dradius - s2.slope) * inv_g * ang.theta;
+                out.d_radii[1] = (s1.slope - s1.dradius) * ang.theta;
+                out.d_radii[2] = (s2.dradius - s2.slope) * ang.theta;
             }
         }
-        out.grad_y[0] += radial_slope * rq[0];
-        out.grad_y[1] += radial_slope * rq[1];
+        out.grad_y[0] += radial_slope * er.v[0];
+        out.grad_y[1] += radial_slope * er.v[1];
         out.add_dlog_sigma(radial_dls, &er);
 
-        add_ink_discs(model.ink_discs, u, reach_mm, &edge, &mut out);
+        add_ink_discs(&model.ink_discs, u, reach_mm, &local, &mut out);
         Some(out)
     }
 }
 
 /// Add the blurred coverage of the surrounding ink discs.
 fn add_ink_discs(
-    ink_discs: &[InkDisc],
+    ink_discs: &[Disc],
     u: [f64; 2],
     reach_mm: f64,
-    edge: &dyn Fn([f64; 2]) -> Edge,
+    local: &Local<'_>,
     out: &mut PatternEval,
 ) {
     for disc in ink_discs {
@@ -728,18 +770,14 @@ fn add_ink_discs(
             continue;
         }
         let rho_n = rho_sq.sqrt();
-        let e = edge([un[0] / rho_n, un[1] / rho_n]);
-        if e.gnorm < 1e-12 {
+        let inv_rho_n = 1.0 / rho_n;
+        let Some(e) = local.edge([un[0] * inv_rho_n, un[1] * inv_rho_n]) else {
             continue;
-        }
-        let sn = step_curved(
-            (rho_n - disc.radius) / e.gnorm,
-            e.sigma,
-            disc.radius / e.gnorm,
-        );
+        };
+        let sn = step_curved(rho_n - disc.radius, e.s, e.inv_s, disc.inv_radius);
         out.p += 1.0 - sn.value;
-        out.grad_y[0] -= sn.slope * e.v[0] / e.gnorm;
-        out.grad_y[1] -= sn.slope * e.v[1] / e.gnorm;
+        out.grad_y[0] -= sn.slope * e.v[0];
+        out.grad_y[1] -= sn.slope * e.v[1];
         out.add_dlog_sigma(-sn.dlog_sigma, &e);
     }
 }
@@ -755,7 +793,7 @@ struct Angular {
 impl CodeBand {
     /// Blurred paper indicator of the code sectors at board point `u`, with its
     /// gradient in `y` and derivatives in the blur parameters.
-    fn angular(&self, u: [f64; 2], reach_mm: f64, edge: &dyn Fn([f64; 2]) -> Edge) -> Angular {
+    fn angular(&self, u: [f64; 2], reach_mm: f64, reach_sq: f64, local: &Local<'_>) -> Angular {
         let mut out = Angular {
             theta: self.bits[self.sector(u)],
             grad_y: [0.0; 2],
@@ -773,19 +811,19 @@ impl CodeBand {
             if t_mm.abs() > reach_mm {
                 continue;
             }
-            let e = edge(n);
-            if e.gnorm < 1e-12 {
+            let (v, g, gsq, gq) = local.edge_parts(n);
+            // Beyond EDGE_REACH_SIGMAS blur widths, before the square root.
+            if t_mm * t_mm > reach_sq * gq {
                 continue;
             }
-            let t = t_mm / e.gnorm;
-            if t.abs() > EDGE_REACH_SIGMAS * e.sigma {
+            let Some(e) = local.finish(v, g, gsq, gq) else {
                 continue;
-            }
-            let st = step(t, e.sigma);
-            let heaviside = if t >= 0.0 { 1.0 } else { 0.0 };
+            };
+            let st = step_curved(t_mm, e.s, e.inv_s, 0.0);
+            let heaviside = if t_mm >= 0.0 { 1.0 } else { 0.0 };
             out.theta += tr.delta * (st.value - heaviside);
-            out.grad_y[0] += tr.delta * st.slope * e.v[0] / e.gnorm;
-            out.grad_y[1] += tr.delta * st.slope * e.v[1] / e.gnorm;
+            out.grad_y[0] += tr.delta * st.slope * e.v[0];
+            out.grad_y[1] += tr.delta * st.slope * e.v[1];
             let dls = tr.delta * st.dlog_sigma;
             out.dlog_sigma += dls;
             out.d_aniso[0] += dls * e.dlog_aniso[0];
@@ -808,20 +846,28 @@ fn local_jacobian(map: &Mat3) -> [[f64; 2]; 2] {
     j
 }
 
-fn build_model<'a>(problem: &'a PhotometricProblem<'_>) -> Option<Model<'a>> {
+fn build_model(problem: &PhotometricProblem<'_>) -> Option<Model> {
     let h_inv = mat3_inverse(&problem.local_map)?;
     let h0 = homography_project_rows(&problem.local_map, [0.0, 0.0])?;
     Some(Model {
         h_inv,
         h0,
         code: problem.codeword.map(CodeBand::new),
-        ink_discs: problem.ink_discs,
+        ink_discs: problem
+            .ink_discs
+            .iter()
+            .map(|d| Disc {
+                center: d.center,
+                radius: d.radius,
+                inv_radius: 1.0 / d.radius,
+            })
+            .collect(),
     })
 }
 
 /// Gather the patch: pixels whose seed board radius is within the marker plus
 /// margin, minus saturated pixels and their 8-neighbours.
-fn collect_patch(problem: &PhotometricProblem<'_>, model: &Model<'_>) -> (Vec<PatchPixel>, f64) {
+fn collect_patch(problem: &PhotometricProblem<'_>, model: &Model) -> (Vec<PatchPixel>, f64) {
     let gray = problem.gray;
     let (w, h) = gray.dimensions();
     let r_max = problem.radii[3] + problem.patch_margin_mm;
@@ -1163,7 +1209,7 @@ struct Accumulated {
 /// Evaluate the model over the patch and accumulate the Huber-weighted normal
 /// equations in one pass (no per-pixel Jacobian storage).
 fn accumulate(
-    model: &Model<'_>,
+    model: &Model,
     pixels: &[PatchPixel],
     prm: &Params,
     layout: &Layout,
@@ -1248,7 +1294,7 @@ fn prior_terms(layout: &Layout, prior: &Params) -> (DVector<f64>, DVector<f64>) 
 /// squares; returns the parameters with the solution and the residual sum of
 /// squares.
 fn solve_linear(
-    model: &Model<'_>,
+    model: &Model,
     pixels: &[PatchPixel],
     prm: &Params,
     layout: &Layout,
@@ -1282,8 +1328,8 @@ fn solve_linear(
 }
 
 /// The fixed parts of one marker's fit.
-struct Fitting<'a> {
-    model: Model<'a>,
+struct Fitting {
+    model: Model,
     pixels: Vec<PatchPixel>,
     layout: Layout,
     prior_info: DVector<f64>,
@@ -1300,7 +1346,7 @@ struct Solution {
     converged: bool,
 }
 
-impl Fitting<'_> {
+impl Fitting {
     fn accumulate(&self, prm: &Params, scale: f64) -> Result<Accumulated, PhotometricFailure> {
         accumulate(&self.model, &self.pixels, prm, &self.layout, scale)
             .ok_or(PhotometricFailure::DegenerateMap)
@@ -1521,10 +1567,12 @@ mod tests {
             (2.5, 1.0, 20.0),
             (-0.4, 0.8, f64::INFINITY),
         ] {
-            let s = step_curved(d, sigma, radius);
+            let step =
+                |d: f64, sigma: f64, radius: f64| step_curved(d, sigma, 1.0 / sigma, 1.0 / radius);
+            let s = step(d, sigma, radius);
             let central = |f: &dyn Fn(f64) -> f64| (f(h) - f(-h)) / (2.0 * h);
-            let fd_d = central(&|e| step_curved(d + e, sigma, radius).value);
-            let fd_ls = central(&|e| step_curved(d, sigma * e.exp(), radius).value);
+            let fd_d = central(&|e| step(d + e, sigma, radius).value);
+            let fd_ls = central(&|e| step(d, sigma * e.exp(), radius).value);
             assert!((s.slope - fd_d).abs() < 1e-6, "slope {} vs {fd_d}", s.slope);
             assert!(
                 (s.dlog_sigma - fd_ls).abs() < 1e-6,
@@ -1532,7 +1580,7 @@ mod tests {
                 s.dlog_sigma
             );
             if radius.is_finite() {
-                let fd_r = central(&|e| step_curved(d, sigma, radius + e).value);
+                let fd_r = central(&|e| step(d, sigma, radius + e).value);
                 assert!(
                     (s.dradius - fd_r).abs() < 1e-6,
                     "dradius {} vs {fd_r}",

@@ -46,7 +46,7 @@ pub(super) struct FitUncertainty {
 
 impl FitUncertainty {
     pub(super) fn estimate(
-        fitting: &Fitting<'_>,
+        fitting: &Fitting,
         sol: &Solution,
         sigma: f64,
     ) -> Result<Self, PhotometricFailure> {
@@ -80,7 +80,7 @@ impl FitUncertainty {
     }
 }
 
-impl Fitting<'_> {
+impl Fitting {
     /// Parameter covariance assuming white residuals: inverse Fisher
     /// information with the noise variance estimated from the weighted
     /// residuals; also returns that variance.
@@ -126,7 +126,7 @@ struct ResidualGrid {
 
 impl ResidualGrid {
     /// Build the grid for the solution; `a_inv` is `(J^T W J + s^2 P)^-1`.
-    fn new(fitting: &Fitting<'_>, sol: &Solution, a_inv: &DMatrix<f64>) -> Option<Self> {
+    fn new(fitting: &Fitting, sol: &Solution, a_inv: &DMatrix<f64>) -> Option<Self> {
         let n = fitting.layout.n();
         let (reported, n_reported) = fitting.layout.reported();
         let reported = &reported[..n_reported];
@@ -445,7 +445,7 @@ fn fit_noise_acf(stats: &[([i64; 2], LagStats)]) -> Option<NoiseAcf> {
 /// centre and is not mistaken for noise, while stationary noise splits evenly
 /// between the symmetric and antisymmetric parts.
 fn sandwich_covariance(
-    fitting: &Fitting<'_>,
+    fitting: &Fitting,
     sol: &Solution,
     cov: &DMatrix<f64>,
     s2: f64,

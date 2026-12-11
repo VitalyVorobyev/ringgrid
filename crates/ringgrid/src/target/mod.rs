@@ -27,6 +27,8 @@ pub use lattice::{HexGeometry, LatticeGeometry, RectGeometry};
 pub use layout::{OriginDots, TargetCell, TargetLayout};
 pub use page::{PageOrientation, PageSize, PageSpec};
 pub use ring::{CodedRingSpec, MarkerCoding, RingGeometry};
+// The CLI recipe schema shares `code_period`'s serde default with the target.
+#[cfg(feature = "cli")]
 pub(crate) use ring::{default_code_period, is_default_code_period};
 pub use schema::TARGET_SCHEMA_VERSION;
 #[cfg(feature = "schemars")]

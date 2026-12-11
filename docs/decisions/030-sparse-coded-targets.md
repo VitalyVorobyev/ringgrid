@@ -90,19 +90,18 @@ Rules, stage by stage (`pipeline/finalize/`, `detector/completion.rs`):
   `None` on a cell without one. A decode naming another cell — including any
   decode on a cell without an ID — takes the ring out of the labeling
   (ADR-023 contradicted-decode rule, now on every cell).
-- **Join + completion.** An anchored board (any coding) lets decoded dropped
-  rings join and grows then sweeps with the labeler's dropped rings as the
-  adoption pool; an unanchored labeling (plain only) grows in its relative
-  frame. Completion targets every board cell with `id: Option<usize>`;
-  `require_perfect_decode` applies to cells with an ID, a refit that decodes
-  on a cell without one is rejected (`DecodeOnUncodedCell`), and local support
-  is required by cells with an ID and by every refit of the board sweep.
-  For an anchored plain target this is new (it used to grow without the pool
-  and without the sweep). Measured on the GT-checked plain views
-  (`plain_partial_views`, `plain_anchor_blur`): 6 of 18 change, +53 cells
-  (largest centre error 0.78 px), one view also drops 20 (net +11); every
-  reported position stays within a quarter spacing of the truth. The
-  target-matrix benchmark's plain cases are identical.
+- **Join + completion.** A board anchored by decoded IDs (dense or sparse)
+  lets decoded dropped rings join and grows then sweeps with the labeler's
+  dropped rings as the adoption pool. Completion targets every board cell
+  with `id: Option<usize>`; `require_perfect_decode` applies to cells with an
+  ID, a refit that decodes on a cell without one is rejected
+  (`DecodeOnUncodedCell`), and local support is required by cells with an ID
+  and by every refit of the board sweep. A plain target keeps its own
+  completion unchanged: anchored by origin dots it only grows (no pool, no
+  sweep); unanchored it grows in its relative frame. Giving plain targets the
+  pool and sweep changed 6 of 18 GT-checked plain views (+53 cells, −20 in
+  one, re-adopted centres moved up to 0.6 px) without evidence that it is
+  more precise; that study is ALGO-030 (`docs/backlog.md`).
 - **Correspondence sync** (`finalize/common.rs`). In the absolute frame a
   marker with an ID takes that ID's cell; an ID that contradicts the marker's
   label is cleared with the label. A marker without an ID keeps its label

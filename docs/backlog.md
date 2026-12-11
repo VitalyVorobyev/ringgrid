@@ -92,6 +92,35 @@ uncertainty are wanted next to the centre.
   measurement (point or knife-edge target) or a capture with a known focus
   field, to model the tilted-sensor defocus PSF and its centre convention.
 
+- `ALGO-030` · P2 · todo — **Anchored plain targets: adopt dropped rings /
+  board sweep in completion.** Boards anchored by decoded IDs (dense or
+  sparse coded, ADR-030) complete by growing with the grid labeler's
+  dropped rings as an adoption pool, then sweeping the whole board; an
+  anchored plain target (origin dots) only grows, without pool or sweep —
+  kept so in #142 deliberately. Evidence so far, giving plain targets the
+  coded path, on the GT-checked plain views (`plain_partial_views`,
+  `plain_anchor_blur`; 6 of 18 views changed, every reported position
+  within a quarter spacing of the truth; errors in px against the
+  projected truth):
+
+  | view | cells base → unified | lost / gained | gained max err | mean err | max err |
+  |---|---|---|---|---|---|
+  | hex window | 164 → 166 | 0 / 2 | 0.047 | 0.133 → 0.130 | 1.479 → 1.479 |
+  | blur view A | 482 → 493 | 20 / 31 | 0.628 | 0.249 → 0.256 | 0.751 → 0.751 |
+  | rect 20×16 | 305 → 308 | 0 / 3 | 0.211 | 0.103 → 0.104 | 1.085 → 1.085 |
+  | rect 14×11 (b) | 141 → 142 | 0 / 1 | 0.111 | 0.145 → 0.136 | 0.754 → 0.509 |
+  | rect 14×11 (a) | 138 → 152 | 0 / 14 | 0.289 | 0.169 → 0.158 | 0.498 → 0.410 |
+  | blur view B | 497 → 499 | 0 / 2 | 0.776 | 0.309 → 0.310 | 1.280 → 1.280 |
+
+  Cells present in both runs moved by up to 0.6 px (5–55 per view); their
+  mean error fell in 4 views and rose in 2 (0.226 → 0.252, 0.082 → 0.114).
+  Counted on those tests: 123 rings re-adopted, 11 sweep refits; the
+  target-matrix benchmark's plain cases never fire either. Open question:
+  does an adopted ring's original fit beat a completion refit at the same
+  cell (the inferred cause of the moved centres — trace it), and does the
+  sweep's lost/gained reshuffle survive a per-marker GT comparison over a
+  wider sweep of blur, tilt and ring size?
+
 ## API / Interface Tracking
 
 - Rust API backlog direction: add file-oriented JSON/SVG/PNG target-generation API in `ringgrid` crate using direct board geometry args.

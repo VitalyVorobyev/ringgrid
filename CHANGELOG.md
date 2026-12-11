@@ -35,8 +35,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     join, completion, correspondence sync, marker fixup) decides per cell
     whether an ID is expected instead of per target; a decode on a plain cell,
     or naming another cell, takes the ring out of the labeling. A view whose
-    codes cannot anchor it is reported without labels. Fully coded targets
-    detect as before (golden snapshots and rtv3d detections identical).
+    codes cannot anchor it is reported without labels. Fully coded and plain
+    targets detect as before (golden snapshots, rtv3d and every plain test
+    scene identical).
 - `parallel` cargo feature of `ringgrid` (off by default): the photometric
   stage runs its independent per-marker fits (print-radii subset, centre fits,
   cubic-background retries) on rayon's global thread pool, sized by
@@ -51,12 +52,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   decodes to anchor; fully coded targets are unchanged (ADR-027, ADR-030).
 - ID correction runs only on hex targets whose coded cells have coded
   neighbours, so never on sparse targets.
-- An anchored plain target (origin dots resolved) completes like a coded
-  one: it grows the patch re-adopting the rings the grid labeler dropped,
-  then sweeps the whole board. Partial and oblique plain views report a few
-  more cells (6 of 18 GT-checked test views changed: +53 cells, −20 in one
-  of them, every reported position correct); full frontal views and the
-  target-matrix benchmark are unchanged.
 - `DetectedMarker::{id, grid_coord, board_xy_mm}` and `BoardFrame` are
   documented in terms of cells: on an anchored board every labeled marker has
   a cell, and the ID is the cell's when it carries one.

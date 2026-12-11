@@ -5,6 +5,11 @@ Assigns codeword IDs to hex-lattice board positions such that hex-adjacent
 markers have maximally dissimilar codewords (highest minimum cyclic Hamming
 distance). Uses greedy initialization followed by simulated annealing.
 
+On a sparse coded board (``code_period`` k > 1, ADR-030) the positions are the
+coded cells only and "adjacent" means k lattice steps apart; the written
+``id_assignment`` has one entry per coded cell, in generation order. A sparse
+board uses few words (N < M), so this also picks a well-separated subset.
+
 Works for any board size N and codebook size M:
   - N < M: select best N codewords from M (greedy + SA with replace moves)
   - N = M: pure permutation optimization (SA with swap moves only)
@@ -27,7 +32,7 @@ from pathlib import Path
 
 import numpy as np
 
-from target_json import load_hex_coded_spec
+from target_json import HEX_DIRECTIONS, coded_hex_positions, load_hex_coded_spec
 
 BITS = 16
 MASK = (1 << BITS) - 1
@@ -68,32 +73,17 @@ def compute_distance_matrix(codewords: list[int]) -> np.ndarray:
     return dist
 
 
-def generate_hex_positions(rows: int, long_row_cols: int) -> list[tuple[int, int]]:
-    """Generate (q, r) hex axial coordinates matching board_layout.rs."""
-    short_row_cols = long_row_cols - 1
-    mid = rows // 2
-    positions = []
-    for row_idx in range(rows):
-        r = row_idx - mid
-        if rows == 1 or ((r + long_row_cols - 1) & 1) == 0:
-            n_cols = long_row_cols
-        else:
-            n_cols = short_row_cols
-        q_start = -((r + n_cols - 1) // 2)
-        for col_idx in range(n_cols):
-            q = q_start + col_idx
-            positions.append((q, r))
-    return positions
+def build_adjacency(positions: list[tuple[int, int]], step: int = 1) -> dict[int, list[int]]:
+    """Return adjacency list: pos_idx -> list of neighbor pos_idxs.
 
-
-def build_adjacency(positions: list[tuple[int, int]]) -> dict[int, list[int]]:
-    """Return adjacency list: pos_idx -> list of neighbor pos_idxs."""
+    Neighbours are ``step`` lattice steps apart: the code period on a sparse
+    board, whose nearest coded cells are those k-step neighbours.
+    """
     pos_set = {pos: idx for idx, pos in enumerate(positions)}
     adj: dict[int, list[int]] = defaultdict(list)
-    hex_dirs = [(1, 0), (-1, 0), (0, 1), (0, -1), (1, -1), (-1, 1)]
     for idx, (q, r) in enumerate(positions):
-        for dq, dr in hex_dirs:
-            j = pos_set.get((q + dq, r + dr))
+        for dq, dr in HEX_DIRECTIONS:
+            j = pos_set.get((q + step * dq, r + step * dr))
             if j is not None:
                 adj[idx].append(j)
     return adj
@@ -329,9 +319,7 @@ def main() -> None:
 
     spec = load_hex_coded_spec(args.board)
 
-    rows = spec["lattice"]["rows"]
-    long_row_cols = spec["lattice"]["long_row_cols"]
-    positions = generate_hex_positions(rows, long_row_cols)
+    positions, period = coded_hex_positions(spec)
     n_positions = len(positions)
 
     codewords = load_codebook(Path(args.codebook), args.profile)
@@ -341,10 +329,10 @@ def main() -> None:
         print(f"ERROR: board has {n_positions} positions but codebook ({args.profile}) has only {n_codewords} codewords", file=sys.stderr)
         sys.exit(1)
 
-    adj = build_adjacency(positions)
+    adj = build_adjacency(positions, period)
     n_edges = sum(len(nbs) for nbs in adj.values()) // 2
 
-    print(f"Board: {n_positions} positions, {n_edges} adjacent pairs", file=sys.stderr)
+    print(f"Board: {n_positions} coded positions (code_period {period}), {n_edges} adjacent pairs", file=sys.stderr)
     print(f"Codebook: {args.profile} ({n_codewords} codewords)", file=sys.stderr)
     print(f"Computing {n_codewords}x{n_codewords} distance matrix...", file=sys.stderr)
 

@@ -54,7 +54,7 @@
   "target_matrix_benchmark": {
     "script": "tools/run_target_matrix_benchmark.sh",
     "output": "tools/out/target_matrix_benchmark/summary.json",
-    "description": "One synthetic case per target combination beyond the hex-coded benchmarks (rect/hex x plain/coded x dots, plus an Extended-codebook board), rendered like the library's printed target. rect_plain_* are the former rect_benchmark dots/no_dots modes with unchanged parameters and thresholds; their recall floor absorbs rare upstream detect_grid labeling variance. hex_plain_nodots also gates coord_accuracy_up_to_mirror so a regression to mirrored relative-frame labels (coord_accuracy drops, up_to_mirror stays 1.0) is distinguishable from inconsistent labels. decoded_fraction = share of markers that came from fit-decode (their own fitted ring: decoded, or identified by the anchored grid) rather than from completion.",
+    "description": "One synthetic case per target combination beyond the hex-coded benchmarks (rect/hex x plain/coded x dots, plus an Extended-codebook board and sparse coded boards, code_period 2/3, incl. a 60x60 board only possible sparse), rendered like the library's printed target. rect_plain_* are the former rect_benchmark dots/no_dots modes with unchanged parameters and thresholds; their recall floor absorbs rare upstream detect_grid labeling variance. hex_plain_nodots also gates coord_accuracy_up_to_mirror so a regression to mirrored relative-frame labels (coord_accuracy drops, up_to_mirror stays 1.0) is distinguishable from inconsistent labels. decoded_fraction = share of markers that came from fit-decode (their own fitted ring: decoded, or identified by the anchored grid) rather than from completion.",
     "modes": {
       "rect_plain_dots": {
         "min_precision": 1.0,
@@ -112,6 +112,60 @@
         "min_decoded_fraction": 0.685,
         "min_ext_recall": 1.0,
         "min_ext_decoded_rate": 0.544
+      },
+      "rect_sparse_k2": {
+        "min_precision": 1.0,
+        "min_recall": 0.99,
+        "max_center_mean_px": 0.084,
+        "min_coord_accuracy": 1.0,
+        "min_origin_resolution_rate": 1.0,
+        "min_origin_correct_rate": 1.0,
+        "max_h_vs_gt_mean_px": 0.052,
+        "min_id_accuracy": 1.0,
+        "max_total_id_wrong": 0,
+        "max_total_plain_id_violations": 0,
+        "min_decoded_fraction": 0.97
+      },
+      "rect_sparse_k3": {
+        "min_precision": 1.0,
+        "min_recall": 0.99,
+        "max_center_mean_px": 0.084,
+        "min_coord_accuracy": 1.0,
+        "min_origin_resolution_rate": 1.0,
+        "min_origin_correct_rate": 1.0,
+        "max_h_vs_gt_mean_px": 0.052,
+        "min_id_accuracy": 1.0,
+        "max_total_id_wrong": 0,
+        "max_total_plain_id_violations": 0,
+        "min_decoded_fraction": 0.97
+      },
+      "hex_sparse_k3": {
+        "min_precision": 1.0,
+        "min_recall": 0.99,
+        "max_center_mean_px": 0.085,
+        "min_coord_accuracy": 1.0,
+        "min_origin_resolution_rate": 1.0,
+        "min_origin_correct_rate": 1.0,
+        "max_h_vs_gt_mean_px": 0.053,
+        "min_id_accuracy": 1.0,
+        "max_total_id_wrong": 0,
+        "max_total_plain_id_violations": 0,
+        "min_decoded_fraction": 0.97
+      },
+      "rect_sparse_k3_extended": {
+        "min_precision": 1.0,
+        "min_recall": 0.985,
+        "max_center_mean_px": 0.093,
+        "min_coord_accuracy": 1.0,
+        "min_origin_resolution_rate": 1.0,
+        "min_origin_correct_rate": 1.0,
+        "max_h_vs_gt_mean_px": 0.052,
+        "min_id_accuracy": 1.0,
+        "max_total_id_wrong": 0,
+        "max_total_plain_id_violations": 0,
+        "min_decoded_fraction": 0.8,
+        "min_ext_recall": 0.95,
+        "min_ext_decoded_rate": 0.78
       }
     }
   },

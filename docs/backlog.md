@@ -121,6 +121,26 @@ uncertainty are wanted next to the centre.
   sweep's lost/gained reshuffle survive a per-marker GT comparison over a
   wider sweep of blur, tilt and ring size?
 
+- `ALGO-031` · P2 · todo — **Origin dots as a second anchor on sparse coded
+  targets.** A sparse coded board anchors only by decoded IDs, and fewer codes
+  anchor in fewer images: no board frame in 18 % of images for C, 24 % for S2
+  and 32 % for S3 (dotted plain boards: 0), concentrated at low resolution
+  and high blur ([study](studies/sparse-coding-ablation.md), arm S). In an
+  unanchored image the plain cells lose their labels too. Origin dots are the
+  obvious second anchoring source but coded targets may not carry fiducials
+  today (ADR-021, ADR-030 decision 4). Open: allow fiducials on sparse coded
+  targets (validation, anchor stage taking dots when votes are insufficient),
+  and measure the anchored fraction in the same sweep.
+
+- `ALGO-032` · P3 · todo — **Unexplained 3–4 % plain-cell gap, sparse vs P1.**
+  Under `projective-center` the plain cells of a sparse board have 3–4 % higher
+  centre RMS than the same cells of the filled-footprint plain board P1
+  (S2/P1 1.03 [1.03, 1.04], S3/P1 1.04 [1.03, 1.05]; 1.05–1.06 tilted), with
+  identical ink. S and P1 differ in neighbours' code bands and in origin dots;
+  the cause is untested. Open: separate the two (plain board with code-band
+  neighbours vs dotted sparse), then decide whether detection should treat
+  plain cells of a coded target differently.
+
 ## API / Interface Tracking
 
 - Rust API backlog direction: add file-oriented JSON/SVG/PNG target-generation API in `ringgrid` crate using direct board geometry args.

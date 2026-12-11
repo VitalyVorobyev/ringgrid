@@ -40,6 +40,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   not its position in projective-grid's symmetry table, so it no longer
   depends on that table's order (#131).
 
+### Security
+
+- Lockfiles (workspace and the Python, WASM and C bindings) move to
+  `serde_json` 1.0.157 for RUSTSEC-2026-0649 and RUSTSEC-2026-0650 (#135).
+
 ## [0.19.2] - 2026-12-06
 
 ### Changed

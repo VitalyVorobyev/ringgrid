@@ -50,12 +50,13 @@ fn apply_marker_fixup(
     markers: &mut Vec<MarkerRecord>,
     config: &DetectConfig,
     mapper: Option<&dyn PixelMapper>,
+    frame: BoardFrame,
 ) {
     let recovery = &config.advanced.inner_as_outer_recovery;
     if recovery.enable {
         annotate_radius_ratios(markers, config);
         try_recover_inner_as_outer(gray, markers, config, mapper);
-        sync_marker_board_correspondence(markers, &config.target);
+        sync_marker_board_correspondence(markers, &config.target, frame);
     }
     let removed = remove_axis_ratio_outliers(markers);
     if removed > 0 {

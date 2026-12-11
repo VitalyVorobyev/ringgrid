@@ -309,20 +309,24 @@ fn restore_unreportable(
     );
 }
 
-/// Public board-frame contract: millimeter positions only in the absolute
-/// board frame — a wrong millimeter position is worse than none. Returns the
-/// frame of the labeled outputs.
-fn enforce_frame_contract(
-    markers: &mut [MarkerRecord],
-    anchored: bool,
-) -> crate::pipeline::BoardFrame {
+/// Frame of a grid labeling: absolute once the board is anchored (decoded
+/// IDs or origin dots), else the canonical relative frame (plain targets).
+fn labeling_frame(anchored: bool) -> crate::pipeline::BoardFrame {
     if anchored {
-        return crate::pipeline::BoardFrame::Absolute;
+        crate::pipeline::BoardFrame::Absolute
+    } else {
+        crate::pipeline::BoardFrame::RelativeCanonical
     }
-    for m in markers.iter_mut() {
-        m.board_xy_mm = None;
+}
+
+/// Public board-frame contract: millimeter positions only in the absolute
+/// board frame — a wrong millimeter position is worse than none.
+fn enforce_frame_contract(markers: &mut [MarkerRecord], frame: crate::pipeline::BoardFrame) {
+    if frame == crate::pipeline::BoardFrame::RelativeCanonical {
+        for m in markers.iter_mut() {
+            m.board_xy_mm = None;
+        }
     }
-    crate::pipeline::BoardFrame::RelativeCanonical
 }
 
 /// Result when no grid can be labeled (or, on a target whose cells carry
@@ -427,8 +431,9 @@ pub(super) fn finalize_grid_result(
     let anchored =
         anchored || reanchor_completed(gray, &mut final_markers, config, mapper, &mut h_current);
     let anchor_elapsed = anchor_elapsed + retry_start.elapsed();
+    let frame = labeling_frame(anchored);
     // ID-keyed recovery + axis-ratio filter, before the final H.
-    apply_marker_fixup(gray, &mut final_markers, config, mapper);
+    apply_marker_fixup(gray, &mut final_markers, config, mapper, frame);
     drop_unmappable_markers_with_warning(&mut final_markers, mapper);
 
     let (final_h_mat, final_ransac) = phase_final_h(
@@ -438,7 +443,7 @@ pub(super) fn finalize_grid_result(
         config,
     );
     // Labels against IDs (see `sync_marker_board_correspondence`).
-    sync_marker_board_correspondence_with_logging(&mut final_markers, &config.target);
+    sync_marker_board_correspondence_with_logging(&mut final_markers, &config.target, frame);
 
     // Precision-first geometric verification in the working frame, over all
     // labeled markers including completed ones.
@@ -447,7 +452,8 @@ pub(super) fn finalize_grid_result(
         map_centers_to_image(&mut final_markers, mapper);
     }
     annotate_radius_ratios(&mut final_markers, config);
-    let board_frame = Some(enforce_frame_contract(&mut final_markers, anchored));
+    enforce_frame_contract(&mut final_markers, frame);
+    let board_frame = Some(frame);
 
     let result = PipelineResult {
         markers: final_markers,

@@ -12,7 +12,8 @@
 
 use image::GrayImage;
 
-use crate::proposal::{ProposalConfig, find_ellipse_centers};
+use super::proposals::ProposalImage;
+use crate::proposal::ProposalConfig;
 
 // Geometric series of candidate probe radii covering diameters ~8–220 px.
 // 20 values from r=4 to r=110, factor ≈ 1.196 per step.
@@ -126,7 +127,12 @@ fn dominant_probe_radius(
 /// # Returns
 /// A `Vec<f32>` of dominant code-band radii (one per informative proposal),
 /// possibly empty if the image has no usable gradient structure.
-pub(crate) fn scale_probe(gray: &GrayImage, k_proposals: usize, n_theta: usize) -> Vec<f32> {
+pub(crate) fn scale_probe(
+    image: &ProposalImage<'_>,
+    k_proposals: usize,
+    n_theta: usize,
+) -> Vec<f32> {
+    let gray = image.gray();
     // Fixed wide proposal config: decouple from any user scale prior.
     let probe_proposal_cfg = ProposalConfig {
         r_min: 2.0,
@@ -140,7 +146,7 @@ pub(crate) fn scale_probe(gray: &GrayImage, k_proposals: usize, n_theta: usize) 
         radius_step: 1,
     };
 
-    let proposals = find_ellipse_centers(gray, &probe_proposal_cfg);
+    let proposals = image.full_resolution(&probe_proposal_cfg);
     let candidates = probe_radii();
     let n_theta = n_theta.max(4);
 
@@ -168,7 +174,7 @@ mod tests {
     #[test]
     fn scale_probe_empty_image_returns_empty() {
         let gray = GrayImage::new(64, 64);
-        let result = scale_probe(&gray, 10, 16);
+        let result = scale_probe(&ProposalImage::new(&gray), 10, 16);
         // Blank image has no gradient structure; probe should return nothing
         // or at most a few spurious values — just must not panic.
         let _ = result;

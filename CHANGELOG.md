@@ -28,8 +28,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     plain cells; the CLI recipe takes `code_period`; new `ringgrid example`
     recipes `hex_coded_k2`, `hex_coded_k3`, `rect_coded_k2`, `rect_coded_k3`
     and `rect_coded_k3_large`. Python `Coded16.code_period`.
-  - Detection does not use the plain cells of a sparse target yet: its coded
-    cells decode and anchor, and the plain rings are reported without a label.
+  - Detection identifies every cell of a sparse target: coded cells decode
+    and anchor the board, and every labeled ring — coded or plain — is
+    reported with its `grid_coord` and `board_xy_mm` in the absolute frame;
+    `id` is the cell's ID, `None` on plain cells. The back half (identify,
+    join, completion, correspondence sync, marker fixup) decides per cell
+    whether an ID is expected instead of per target; a decode on a plain cell,
+    or naming another cell, takes the ring out of the labeling. A view whose
+    codes cannot anchor it is reported without labels. Fully coded and plain
+    targets detect as before (golden snapshots unchanged).
 - `parallel` cargo feature of `ringgrid` (off by default): the photometric
   stage runs its independent per-marker fits (print-radii subset, centre fits,
   cubic-background retries) on rayon's global thread pool, sized by
@@ -38,6 +45,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   WebAssembly package does not.
 
 ### Changed
+
+- The anchor's chance model counts the target's coded cells (the cells a
+  misread can name) instead of all cells: sparse targets need more agreeing
+  decodes to anchor; fully coded targets are unchanged (ADR-027, ADR-030).
+- ID correction runs only on hex targets whose coded cells have coded
+  neighbours, so never on sparse targets.
+- `DetectedMarker::{id, grid_coord, board_xy_mm}` and `BoardFrame` are
+  documented in terms of cells: on an anchored board every labeled marker has
+  a cell, and the ID is the cell's when it carries one.
 
 - **Breaking:** `TargetValidationError::CodebookCapacityExceeded` reports
   `n_coded_cells` (was `n_cells`), and `IdAssignmentLength::expected` is the

@@ -104,6 +104,18 @@ The largest square board has `k · ⌊√N⌋` cells per side. For example, a
 `rect_coded_k3_large` example recipe is a 100 × 100 board (10 000 markers,
 1 156 coded, `extended`).
 
+**Detecting a sparse target.** The coded cells' decodes anchor the board; then
+every labeled ring, coded or plain, is identified by its cell and reported with
+`grid_coord` and `board_xy_mm` in the absolute frame, and with the cell's `id`
+(`None` on plain cells). A view needs enough decodes to anchor — the anchor
+counts how many coded cells a misread could name, so a board with few coded
+cells asks for more agreeing decodes (3–5 for 23 coded cells, where a fully
+coded 203-cell board needs 3). A view with too few codes, such as a small crop
+showing one coded cell, is reported without labels rather than with a guessed
+placement. The [photometric](../detection-pipeline/photometric-center.md)
+stage does not refine plain cells of a sparse target yet; they keep their
+projective centres.
+
 ## Fiducials
 
 `OriginFiducials { dot_radius_mm }` are dark filled dots printed in the lattice

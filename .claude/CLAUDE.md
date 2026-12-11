@@ -159,11 +159,11 @@ crates/ringgrid/src/
 6. **Dedup** (`detector/dedup.rs`) — spatial + ID-based deduplication
 7. **Projective Center** (`detector/center_correction.rs`) — correct fit-decode marker centers (once per marker)
 8. **Grid Labeling** (`pipeline/assign.rs`) — label every fitted ring, decoded or not, with lattice coords (relative frame)
-9. **Anchor + Identify** (`pipeline/anchor.rs`, `finalize/grid.rs`) — decoded IDs vote for the board placement (coded; a vote counts only for symmetries whose predicted code rotation matches the decoded one) or origin dots verify it (plain); each labeled ring takes its cell's ID (a contradicting decode is overridden)
-10. **Join + Completion** (`finalize/grid.rs`, `detector/completion.rs`) — decoded dropped rings join via RANSAC; completion grows from the patch, adopting dropped rings before refitting missing cells
+9. **Anchor + Identify** (`pipeline/anchor.rs`, `finalize/grid.rs`) — decoded IDs vote for the board placement (targets with codes; a vote counts only for symmetries whose predicted code rotation matches the decoded one; the chance model counts coded cells) or origin dots verify it (plain); each labeled ring takes its cell's ID — `None` on a cell without one (plain targets, uncoded cells of a sparse target, ADR-030); a ring whose decode names another cell leaves the labeling
+10. **Join + Completion** (`finalize/grid.rs`, `detector/completion.rs`) — on an anchored board decoded dropped rings join via RANSAC; completion grows from the patch then sweeps every board cell, adopting dropped rings before refitting missing cells; gates are per cell (decode required on cells with an ID, forbidden on cells without)
 11. **Final H Refit + Geometric Verify** (`finalize/common.rs`, `pipeline/geometric_verify.rs`)
 
-Fallback (`finalize/fallback.rs`) when no grid is labeled (coded: and anchored): hex ID correction (`detector/id_correction/`) → global RANSAC filter over decodes → completion; with fewer than 6 consistent decodes, markers without H. Stages 1–6 in `pipeline/fit_decode.rs`, 7–11 in `pipeline/finalize/`, sequencing in `pipeline/run.rs`.
+Fallback (`finalize/fallback.rs`) when no grid is labeled (targets with codes: and anchored): hex ID correction (`detector/id_correction/`, only where coded cells have coded neighbours — never sparse targets) → global RANSAC filter over decodes → completion; with fewer than 6 consistent decodes, markers without IDs, labels or H. Markers are identified by cell (`grid_coord` + `board_xy_mm`); `id` is a per-cell attribute — never branch the back half on `is_coded()` where the question is "does this cell carry an ID?" (`TargetLayout::id_of`). Stages 1–6 in `pipeline/fit_decode.rs`, 7–11 in `pipeline/finalize/`, sequencing in `pipeline/run.rs`.
 
 ### Multi-scale / adaptive pipeline
 

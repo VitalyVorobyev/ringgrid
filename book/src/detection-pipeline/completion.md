@@ -1,8 +1,8 @@
 # Completion & Final Refit
 
-The completion stage attempts to detect markers that the initial pipeline missed — typically markers at the image periphery, under heavy blur, or with low contrast. It runs after grid labeling and origin anchoring (or, in the decode-anchored fallback, after ID correction and the global homography filter). It predicts where missing markers should be and attempts conservative local fits at those locations. On the grid-first path a cell first adopts an already-fitted ring the grid labeler dropped when one lies within the reprojection gate (or half its own outer radius) of the cell's seed, and only then refits; coded completion grows from the labeled patch one lattice ring per round before one sweep over the whole board.
+The completion stage attempts to detect markers that the initial pipeline missed — typically markers at the image periphery, under heavy blur, or with low contrast. It runs after grid labeling and origin anchoring (or, in the decode-anchored fallback, after ID correction and the global homography filter). It predicts where missing markers should be and attempts conservative local fits at those locations. On the grid-first path a cell first adopts an already-fitted ring the grid labeler dropped when one lies within the reprojection gate (or half its own outer radius) of the cell's seed, and only then refits; on an anchored board completion grows from the labeled patch one lattice ring per round before one sweep over the whole board.
 
-Completion is **coordinate-keyed** and lattice-generic: it targets undetected target *cells*, identified by lattice coordinate, with the cell's ID on coded targets (`CompletionScope`, `complete_with_h`). Coded and plain paths share the same fit/gate machinery.
+Completion is **coordinate-keyed** and lattice-generic: it targets undetected target *cells*, identified by lattice coordinate, each with its ID when it carries one (`CompletionScope`, `complete_with_h`). Every cell runs the same fit/gate machinery; the gates that depend on the code follow the cell, not the target: a cell with an ID needs local support from labeled neighbours and, under `require_perfect_decode`, a decode; a refit that decodes on a cell without an ID (a plain target's cells, the uncoded cells of a [sparse coded target](../targets/target-model.md)) is rejected, since a filled footprint has no code band.
 
 ## Completion Algorithm
 
@@ -12,7 +12,7 @@ For each target cell that was **not** detected in the initial pipeline:
 2. **Expected size**: take the median outer radius of the nearest fitted rings as the cell's expected radius; the refit's edge search reaches 1.4× that radius (the per-ray expected-radius gate), whatever the scale prior
 3. **Boundary check**: skip if that reach plus `image_margin_px` crosses the image edge
 4. **Local fit**: run edge sampling and RANSAC ellipse fitting around the projected center
-5. **Decode**: attempt code decoding at the fitted position (coded targets)
+5. **Decode**: attempt code decoding at the fitted position (targets with codes)
 6. **Gate**: accept the detection only if it passes conservative quality gates
 
 ## Conservative Gates
@@ -39,12 +39,12 @@ The completion stage uses a three-level fallback chain to predict each missing m
 
 The neighbor-midpoint seed was added via the `projective-grid` crate integration. On the rtv3d validation dataset it provides +5--6 additional decoded markers across strategies.
 
-## Plain-Target Completion and Patch Growth
+## Patch Growth
 
-Plain targets run the same fit and gate machinery, keyed by lattice coordinate (`complete_with_h`). Whether or not the [origin was resolved](../targets/origin-fiducials.md), the labeled patch is **grown** iteratively: each round attempts the cells inside the current patch bounding box expanded by one lattice ring, so every seed is predicted from labeled neighbours and predictions improve as the patch fills, up to a bounded number of rounds.
+The labeled patch is **grown** iteratively: each round attempts the cells inside the current patch bounding box expanded by one lattice ring, so every seed is predicted from labeled neighbours and predictions improve as the patch fills, up to a bounded number of rounds.
 
-- **Anchored** (origin resolved): growth in the board frame, over the board's cells. A single sweep over the whole board, in board order, would seed the cells far from the patch by extrapolating from the refits just made; under strong perspective that chain lands on the neighbouring ring and labels it with this cell.
-- **Unanchored** (relative frame): growth in the relative frame, recovering the cells the topological labeler dropped without assuming a board extent.
+- **Anchored** (decoded IDs or [origin dots](../targets/origin-fiducials.md) placed the board): growth in the board frame, over the board's cells, then one sweep over the whole board in which every refit needs local support. Sweeping first, in board order, would seed the cells far from the patch by extrapolating from the refits just made; under strong perspective that chain lands on the neighbouring ring and labels it with this cell.
+- **Unanchored** (plain target, relative frame): growth in the relative frame, recovering the cells the topological labeler dropped without assuming a board extent.
 
 ## Cells Held by Unreportable Rings
 

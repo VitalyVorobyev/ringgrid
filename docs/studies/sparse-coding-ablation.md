@@ -287,6 +287,20 @@ x, y), per arm. The full set (all 32 conditions x 3 arms x 2 methods) is in
 
 ## Findings
 
+**Headline for sparse boards: anchoring.** Images in which the pipeline
+reported no board frame (of 320 per arm): C 58 (18 %), S2 77 (24 %), S3 101
+(32 %), against 0 for the plain boards with origin dots. They are concentrated
+at low resolution and high blur (see *Arm S*), and there a sparse board's plain
+cells lose their labels too. Centre precision of sparse cells is not the
+limiting factor (S/C 1.00-1.01 on coded cells).
+
+**Open question.** Origin dots as a second anchoring source on sparse coded
+targets are the obvious mitigation and are not implemented: coded targets may
+not carry fiducials today (ADR-021, ADR-030). Separately, the plain cells of a
+sparse board are 3-4 % worse than P1's under projective centres (S2/P1 1.03,
+S3/P1 1.04) with identical ink, and that gap is unexplained. Both are tracked
+in `docs/backlog.md` (ALGO-031, ALGO-032).
+
 Measured facts (every number is from the tables above):
 
 1. No wrong labels and no false positives occurred in any arm, method or

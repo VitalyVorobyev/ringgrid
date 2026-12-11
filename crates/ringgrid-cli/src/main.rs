@@ -1484,7 +1484,8 @@ struct CliBenchArgs {
     refine: Option<ringgrid::CircleRefinementMethod>,
 
     /// Time the adaptive entry point (`detect_adaptive`) instead of the
-    /// single-pass one.
+    /// single-pass one. Its stage times are summed over the scale tiers and
+    /// candidates, which run in parallel; `total_ms` stays wall clock.
     #[arg(long)]
     adaptive: bool,
 }
@@ -1515,8 +1516,20 @@ struct BenchImageReport {
 struct BenchReport {
     repeats: usize,
     source: String,
+    /// Detection entry point timed: `detect` (single pass) or `detect_adaptive`.
+    entry_point: &'static str,
+    /// Threads in the pool the parallel stages run on (`RAYON_NUM_THREADS`).
+    threads: usize,
+    /// How the per-image stage fields relate to `total_ms`.
+    stage_timing: &'static str,
     images: Vec<BenchImageReport>,
 }
+
+const SINGLE_PASS_STAGE_TIMING: &str = "wall clock: the stages run one after another and sum to \
+     about total_ms";
+const ADAPTIVE_STAGE_TIMING: &str = "work: proposal, fit_decode and finalize are each summed over \
+     every scale tier and adaptive candidate, which run in parallel, so they can sum to more \
+     than total_ms (wall clock); photometric runs once";
 
 /// Median of a sample set (sorts in place). Returns 0.0 for an empty slice.
 fn median(samples: &mut [f64]) -> f64 {
@@ -1634,6 +1647,17 @@ fn run_bench(args: &CliBenchArgs) -> CliResult<()> {
     let report = BenchReport {
         repeats,
         source: format!("ringgrid-dev bench --repeats {repeats}"),
+        entry_point: if args.adaptive {
+            "detect_adaptive"
+        } else {
+            "detect"
+        },
+        threads: rayon::current_num_threads(),
+        stage_timing: if args.adaptive {
+            ADAPTIVE_STAGE_TIMING
+        } else {
+            SINGLE_PASS_STAGE_TIMING
+        },
         images,
     };
     let json = serde_json::to_string_pretty(&report)?;

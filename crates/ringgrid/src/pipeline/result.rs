@@ -286,12 +286,11 @@ pub struct DetectionDiagnostics {
     /// Homography RANSAC statistics, if a homography was fitted.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub ransac: Option<crate::homography::RansacStats>,
-    /// Per-stage wall-clock timing for single-pass detection, if measured.
+    /// Per-stage timing of the detection call, if measured.
     ///
-    /// Populated by single-pass
-    /// [`Detector::detect_with_diagnostics`](crate::Detector::detect_with_diagnostics);
-    /// `None` for multi-scale / adaptive detection, which fans out across scale
-    /// tiers and has no single three-stage breakdown.
+    /// Populated by single-pass, multi-scale and adaptive detection; see
+    /// [`StageTimings`] for what the stage fields mean when a call runs
+    /// several scale tiers or adaptive candidates.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub timings: Option<StageTimings>,
     /// Printed radii of the markers estimated by the photometric stage, in
@@ -308,29 +307,38 @@ pub struct DetectionDiagnostics {
     pub photometric_print_radii_mm: Option<[f64; 4]>,
 }
 
-/// Wall-clock timing for the major detection stages, in milliseconds.
+/// Timing for the major detection stages, in milliseconds.
 ///
 /// Returned inside [`DetectionDiagnostics`] from
 /// [`Detector::detect_with_diagnostics`](crate::Detector::detect_with_diagnostics)
-/// and from the multi-scale / adaptive entry points. The stage fields sum to
-/// approximately [`total_ms`](Self::total_ms); `total_ms` additionally captures
-/// minor inter-stage overhead. Multi-scale and adaptive detection report each
-/// stage summed over every scale tier (and adaptive candidate) they run, so
-/// the stage fields there are total work, while `total_ms` stays wall time.
+/// and from the multi-scale / adaptive entry points.
+///
+/// [`total_ms`](Self::total_ms) is always the wall-clock time of the whole
+/// call. For single-pass detection the stages run one after another, so the
+/// stage fields sum to approximately `total_ms` (which additionally captures
+/// minor inter-stage overhead).
+///
+/// Multi-scale and adaptive detection run the proposal, fit/decode and
+/// finalize stages once per scale tier (and adaptive candidate). Each of those
+/// fields is the stage's time **summed over every tier and candidate** — the
+/// work done, independent of how it was scheduled. With the `parallel` cargo
+/// feature the tiers and candidates run concurrently, so the summed stage
+/// times can exceed `total_ms`; without it they run one after another and
+/// their sum stays below `total_ms`. The photometric stage runs once per call
+/// in either case.
 ///
 /// Timing uses a platform-portable clock and is therefore available on native
 /// and WASM targets alike.
 #[derive(Debug, Clone, Copy, Default, serde::Serialize, serde::Deserialize)]
 #[non_exhaustive]
 pub struct StageTimings {
-    /// Proposal stage (center detection) wall-clock, in milliseconds.
+    /// Proposal stage (center detection), in milliseconds.
     pub proposal_ms: f64,
     /// Fit + decode stage (outer/inner ellipse fit, codebook decode, dedup),
     /// in milliseconds.
     pub fit_decode_ms: f64,
     /// Finalize stage (center correction, grid labeling and anchoring,
-    /// completion, final H refit, geometric verify) wall-clock, in
-    /// milliseconds.
+    /// completion, final H refit, geometric verify), in milliseconds.
     pub finalize_ms: f64,
     /// Photometric centre refinement stage (including the final homography
     /// refit it triggers), in milliseconds; `0.0` when the stage did not run.

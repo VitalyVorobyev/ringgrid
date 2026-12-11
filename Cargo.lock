@@ -1831,6 +1831,7 @@ dependencies = [
  "clap",
  "image",
  "nalgebra 0.35.0",
+ "rayon",
  "ringgrid",
  "serde",
  "serde_json",

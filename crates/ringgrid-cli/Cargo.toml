@@ -23,6 +23,8 @@ serde_json = { workspace = true }
 image = { workspace = true }
 tracing = { workspace = true }
 tracing-subscriber = { workspace = true }
+# Only to report the size of the thread pool the `parallel` stages run on.
+rayon = { workspace = true }
 
 [dev-dependencies]
 nalgebra = { workspace = true }

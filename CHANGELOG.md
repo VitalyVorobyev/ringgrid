@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.19.3] - 2026-12-11
+
 ### Changed
 
 - `projective-grid` 0.14.4 to 0.15.0. Its 0.14.5 labeling fixes (a hex

@@ -79,6 +79,13 @@ jobs:
       - name: Test (release)
         run: cargo test --workspace --all-targets --all-features --release
 
+      # `ringgrid`'s `parallel` feature is on above (and in every workspace
+      # build: ringgrid-cli enables it). Its results must be bit-identical to
+      # the sequential build, so the same snapshots must also match with it
+      # off — `-p ringgrid` alone builds the crate with default features.
+      - name: Golden snapshots, sequential build (feature `parallel` off)
+        run: cargo test --release -p ringgrid --test golden_entry_points
+
       # On a golden mismatch the test leaves this platform's complete fresh
       # snapshot set here; download it to bless a platform you are not on.
       - name: Upload fresh golden snapshots

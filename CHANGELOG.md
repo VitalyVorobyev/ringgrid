@@ -30,6 +30,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     and `rect_coded_k3_large`. Python `Coded16.code_period`.
   - Detection does not use the plain cells of a sparse target yet: its coded
     cells decode and anchor, and the plain rings are reported without a label.
+- `parallel` cargo feature of `ringgrid` (off by default): the photometric
+  stage runs its independent per-marker fits (print-radii subset, centre fits,
+  cubic-background retries) on rayon's global thread pool, sized by
+  `RAYON_NUM_THREADS`. Results are bit-identical to the sequential build. The
+  `cli` feature, `ringgrid-cli`, and the Python and C bindings enable it; the
+  WebAssembly package does not.
 
 ### Changed
 

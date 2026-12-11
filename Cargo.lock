@@ -1803,6 +1803,7 @@ dependencies = [
  "projective-grid",
  "radsym",
  "rand 0.10.2",
+ "rayon",
  "schemars",
  "serde",
  "serde_json",

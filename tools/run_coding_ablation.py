@@ -1,16 +1,22 @@
 #!/usr/bin/env python3
 """Matched coding ablation: coded rings vs plain rings, nothing else varied.
 
-Three arms render the same rect lattice, image size, pose, blur and noise
+Arms render the same rect lattice, image size, pose, blur and noise
 realisation (identical seeds, and the framing pinned with ``--board_span_mm``
 so the arms' differing marker radii cannot rescale the scene):
 
   C   coded16, radii (R, r), ring width w   -> ink edges r-h, r+h, R-h, R+h
   P1  plain,  outer R+h, inner r-h          -> coded footprint with the gap inked
   P2  plain,  outer R,   inner r            -> thin plain annulus
+  S2, S3  sparse coded16 (code_period 2, 3) -> C's marker on every k-th row and
+          column, P1's filled footprint on every other cell (ADR-030)
 
 (h = w/2.) Plain arms carry the origin-dot triad that the existing plain
-target-matrix cases use; the coded arm is anchored by its IDs. Centre error is
+target-matrix cases use; the coded and sparse arms are anchored by their IDs.
+The sparse arms are run with ``--refine projective-center`` only (photometric
+refinement of sparse plain cells is not implemented yet: they would keep their
+projective centres) and are reported per cell kind: their coded cells against
+C and their plain cells against P1, on the same image and cell. Centre error is
 scored identically in all arms: ``score_detect_target.match_by_center`` pairs
 detections to ground-truth cells by position, so the error is detection centre
 minus the true image of the cell centre whatever the marker kind.
@@ -56,19 +62,25 @@ SPAN_MM = (COLS - 1) * PITCH_MM + 2.0 * (R_MM + H_MM)  # same for every arm
 FILL = 0.7  # gen_synth.make_random_homography: board spans 70% of the image
 
 ARMS = ("C", "P1", "P2")
+SPARSE_ARMS = {"S2": 2, "S3": 3}  # arm -> code_period
 METHODS = {"proj": "projective-center", "phot": "photometric"}
+SPARSE_METHODS = ("proj",)
 POSES = {"frontal": 0.3, "tilted": 3.0}  # gen_synth_target --tilt_strength
 BLURS = (0.5, 1.0, 2.0, 3.0)
 DIAMETERS = (16, 24, 32, 48)  # nominal outer diameter 2R in px
 MIN_COMMON = 300  # fewer commonly-scored markers: no paired ratio is reported
+SPARSE_MIN_COMMON = 100  # a k = 3 board has 16 coded cells: ~160 per 10 images
 NOISE_SIGMA = 0.01  # of the 0..1 intensity range (about 2.5 grey levels)
 
 
 def arm_spec(arm: str) -> dict:
     lattice = {"kind": "rect", "rows": ROWS, "cols": COLS, "pitch_mm": PITCH_MM}
-    if arm == "C":
+    if arm == "C" or arm in SPARSE_ARMS:
         marker = {"outer_radius_mm": R_MM, "inner_radius_mm": SMALL_R_MM}
-        extra = {"coding": {"kind": "coded16", "ring_width_mm": W_MM}}
+        coding = {"kind": "coded16", "ring_width_mm": W_MM}
+        if arm in SPARSE_ARMS:
+            coding["code_period"] = SPARSE_ARMS[arm]
+        extra = {"coding": coding}
     else:
         if arm == "P1":
             marker = {
@@ -123,7 +135,8 @@ def run_task(task: dict) -> dict:
     marker_d = 2.0 * spec["marker"]["outer_radius_mm"] * scale
     env = {**os.environ, "RAYON_NUM_THREADS": "1"}
 
-    records = {m: [] for m in METHODS}
+    methods = {m: METHODS[m] for m in task["methods"]}
+    records = {m: [] for m in methods}
     for idx in range(task["n_images"]):
         gt = generate_one_sample(idx, out, args, board, rng)
         # Local anisotropy of the board->image map at the visible cell centres.
@@ -138,7 +151,7 @@ def run_task(task: dict) -> dict:
             J = (H[:2, :2] - np.outer(p[:2] / w, H[2, :2])) / w
             sv = np.linalg.svd(J, compute_uv=False)
             aniso.append(float(sv[0] / sv[1]))
-        for m, refine in METHODS.items():
+        for m, refine in methods.items():
             det = out / f"det_{m}_{idx:04d}.json"
             r = subprocess.run(
                 [str(BIN), "detect", "--target", str(spec_path), "--image",
@@ -161,7 +174,6 @@ def score_image(gt, pred, aniso, gate_px=8.0):
     preds = pred.get("detected_markers", [])
     frame = pred.get("board_frame")
     matches = match_by_center(cells, preds, gate_px)
-    coded = "codebook_profile" in gt
 
     pairs = []
     for m in matches:
@@ -178,6 +190,7 @@ def score_image(gt, pred, aniso, gate_px=8.0):
     for m, (pc, gc) in zip(matches, pairs):
         pr = preds[m["pred_idx"]]
         c = cells[m["gt_idx"]]
+        coded = "id" in c  # a sparse target has plain cells next to coded ones
         wrong = False
         if pc is not None and rot is not None:
             (a, b), (cc, dd) = rot
@@ -188,14 +201,17 @@ def score_image(gt, pred, aniso, gate_px=8.0):
         unlabelled = (pr.get("id") is None) if coded else (pc is None)
         if coded and pr.get("id") is not None and pr["id"] != c["id"]:
             wrong = True
+        if not coded and pr.get("id") is not None:
+            wrong = True  # a plain cell must carry no ID
         gx, gy = c["true_image_center"]
         rows.append({
             "cell": m["gt_idx"], "dx": pr["center"][0] - gx,
             "dy": pr["center"][1] - gy, "wrong": wrong,
-            "unlabelled": unlabelled,
+            "unlabelled": unlabelled, "coded": coded,
         })
     return {
         "n_visible": sum(1 for c in cells if c["visible"]),
+        "n_visible_coded": sum(1 for c in cells if c["visible"] and "id" in c),
         "n_pred": len(preds), "frame": frame,
         "aniso_median": float(np.median(aniso)), "aniso_max": float(np.max(aniso)),
         "rows": rows,
@@ -249,31 +265,46 @@ def _boot_rms(per, n_boot, seed=0):
     return np.sqrt(s / np.maximum(n, 1))
 
 
-def paired(arm_imgs):
+def of_kind(imgs, coded):
+    """The images reduced to their coded (or plain) cells, for a sparse arm.
+
+    ``n_pred`` is set to the kept rows, so false positives (which belong to no
+    cell kind) are reported on the whole arm only.
+    """
+    out = []
+    for i in imgs:
+        rows = [r for r in i["rows"] if r["coded"] == coded]
+        n_vis = i["n_visible_coded"] if coded else i["n_visible"] - i["n_visible_coded"]
+        out.append({**i, "rows": rows, "n_visible": n_vis, "n_pred": len(rows)})
+    return out
+
+
+def paired(arm_imgs, arms=ARMS, pairs=(("C", "P1"), ("C", "P2"), ("P1", "P2")),
+           min_common=MIN_COMMON):
     """RMS on the cells every arm scored (same image, same cell, label right)."""
-    n_img = len(arm_imgs[ARMS[0]])
+    n_img = len(arm_imgs[arms[0]])
     keep = []
     for i in range(n_img):
-        sets = [{r["cell"] for r in usable(arm_imgs[a][i])} for a in ARMS]
+        sets = [{r["cell"] for r in usable(arm_imgs[a][i])} for a in arms]
         keep.append(set.intersection(*sets))
     per = {}
-    for a in ARMS:
+    for a in arms:
         rows = []
         for i in range(n_img):
             s = sum(r["dx"] ** 2 + r["dy"] ** 2 for r in usable(arm_imgs[a][i])
                     if r["cell"] in keep[i])
             rows.append((s, len(keep[i])))
         per[a] = np.array(rows, dtype=float)
-    n = int(per[ARMS[0]][:, 1].sum())
-    if n < MIN_COMMON:
+    n = int(per[arms[0]][:, 1].sum())
+    if n < min_common:
         return None
     rng = np.random.RandomState(1)
     idx = rng.randint(0, n_img, size=(1000, n_img))
     boots = {a: np.sqrt(per[a][idx, 0].sum(1) / np.maximum(per[a][idx, 1].sum(1), 1))
-             for a in ARMS}
-    rms = {a: math.sqrt(per[a][:, 0].sum() / n) for a in ARMS}
+             for a in arms}
+    rms = {a: math.sqrt(per[a][:, 0].sum() / n) for a in arms}
     out = {"n_common": n, "rms": rms}
-    for num, den in (("C", "P1"), ("C", "P2"), ("P1", "P2")):
+    for num, den in pairs:
         lr = np.log(boots[num] / boots[den])
         lr = lr[np.isfinite(lr)]
         out[f"{num}/{den}"] = {
@@ -295,7 +326,10 @@ def fmt_ratio(r):
 
 def aggregate_ratio(cells, key, sel=lambda c: True):
     """Geometric mean of per-condition ratios and its SE (conditions independent)."""
-    sub = [c["paired"][key] for c in cells if sel(c) and c["paired"]]
+    return aggregate_pairs([c["paired"][key] for c in cells if sel(c) and c["paired"]])
+
+
+def aggregate_pairs(sub):
     if not sub:
         return None
     lr = np.array([math.log(s["ratio"]) for s in sub])
@@ -385,6 +419,100 @@ def build_tables(results):
     return "\n".join(L)
 
 
+def sparse_condition(arm_imgs):
+    """Per-cell-kind statistics of the sparse arms of one condition.
+
+    Coded cells are paired with arm C and plain cells with P1 (same image, same
+    cell, both labelled correctly): the sparse board's coded cell should be as
+    good as a fully coded one, its plain cell as good as the filled-footprint
+    plain arm.
+    """
+    out = {}
+    for sa in SPARSE_ARMS:
+        coded = of_kind(arm_imgs[sa], True)
+        plain = of_kind(arm_imgs[sa], False)
+        out[sa] = {
+            "all": arm_stats(arm_imgs[sa]),
+            "coded": {
+                "stats": arm_stats(coded),
+                "paired": paired({sa: coded, "C": arm_imgs["C"]}, (sa, "C"),
+                                 ((sa, "C"),), SPARSE_MIN_COMMON),
+            },
+            "plain": {
+                "stats": arm_stats(plain),
+                "paired": paired({sa: plain, "P1": arm_imgs["P1"]}, (sa, "P1"),
+                                 ((sa, "P1"),), SPARSE_MIN_COMMON),
+            },
+        }
+    return out
+
+
+def build_sparse_tables(results, n_images):
+    """Arm S: the sparse boards next to C / P1 (projective-center only)."""
+    cells = [c for c in results if "sparse" in c]
+    L = ["### Arm S: sparse boards (`projective-center`)\n",
+         "Each sparse board (k = 2: 36 of 144 cells coded; k = 3: 16) is scored per "
+         "cell kind. `S/C` is the RMS ratio of its coded cells to the same cells "
+         "on the fully coded board, `S/P1` of its plain cells to the same cells on "
+         "the filled-footprint plain board (cells both scored, 95% cluster-bootstrap "
+         "interval, `*` = excludes 1). Plain cells of S carry no origin dots and are "
+         "labelled through the ID-anchored grid.\n"]
+    L.append("| arm | D | blur | pose | n coded / plain | RMS coded | RMS plain "
+             "| S/C (coded cells) | S/P1 (plain cells) | recall | unlabelled (all cells) | frames unresolved |")
+    L.append("|---|---|---|---|---|---|---|---|---|---|---|---|")
+
+    def rms(st):
+        return f"{st['rms']:.3f}±{st['rms_se']:.3f}" if "rms" in st else "-"
+
+    for sa in SPARSE_ARMS:
+        for c in cells:
+            e = c["sparse"][sa]
+            cp, pp = e["coded"]["paired"], e["plain"]["paired"]
+            L.append(
+                f"| {sa} | {c['d']} | {c['blur']} | {c['pose']} | "
+                f"{e['coded']['stats']['n_scored']} / {e['plain']['stats']['n_scored']} | "
+                f"{rms(e['coded']['stats'])} | {rms(e['plain']['stats'])} | "
+                f"{fmt_ratio(cp[f'{sa}/C']) if cp else '-'} | "
+                f"{fmt_ratio(pp[f'{sa}/P1']) if pp else '-'} | "
+                f"{e['all']['recall']:.2f} | {e['all']['n_unlabelled']} | "
+                f"{e['all']['n_frame_none']} |")
+    L.append("")
+    L.append("#### Geometric-mean RMS ratio over conditions (both arms resolved, >= "
+             f"{SPARSE_MIN_COMMON} common markers)\n")
+    L.append("| arm | slice | S/C, coded cells | S/P1, plain cells | conditions (coded, plain) |")
+    L.append("|---|---|---|---|---|")
+    slices = [("all", lambda c: True)] + [
+        (f"pose={p}", (lambda p: lambda c: c["pose"] == p)(p)) for p in POSES]
+    for sa in SPARSE_ARMS:
+        for name, sel in slices:
+            cs = aggregate_pairs([c["sparse"][sa]["coded"]["paired"][f"{sa}/C"]
+                                  for c in cells if sel(c) and c["sparse"][sa]["coded"]["paired"]])
+            ps = aggregate_pairs([c["sparse"][sa]["plain"]["paired"][f"{sa}/P1"]
+                                  for c in cells if sel(c) and c["sparse"][sa]["plain"]["paired"]])
+            L.append(f"| {sa} | {name} | {fmt_ratio(cs) if cs else '-'} | "
+                     f"{fmt_ratio(ps) if ps else '-'} | "
+                     f"{cs['n'] if cs else 0}, {ps['n'] if ps else 0} |")
+    L.append("")
+    L.append("#### Recall and anchoring per arm (`projective-center`, all conditions)\n")
+    L.append("`images unresolved` = images where the pipeline reported no board frame; "
+             "`unlabelled` = matched markers without the label their kind needs (an ID "
+             "on a coded cell, a lattice label on a plain cell); `wrong` = wrong IDs or "
+             "cells, and any ID on a plain cell.\n")
+    L.append("| arm | images | images unresolved | recall | matched unlabelled | wrong | false pos |")
+    L.append("|---|---|---|---|---|---|---|")
+    for a in (*ARMS, *SPARSE_ARMS):
+        sts = [c["arms"][a] if a in ARMS else c["sparse"][a]["all"]
+               for c in results if c["method"] == "proj"]
+        vis = sum(x["n_visible"] for x in sts)
+        L.append(
+            f"| {a} | {n_images * len(sts)} | {sum(x['n_frame_none'] for x in sts)} | "
+            f"{sum(x['recall'] * x['n_visible'] for x in sts) / vis:.3f} | "
+            f"{sum(x['n_unlabelled'] for x in sts)} | {sum(x['n_wrong'] for x in sts)} | "
+            f"{sum(x['n_false_pos'] for x in sts)} |")
+    L.append("")
+    return "\n".join(L)
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--out_dir", default="tools/out/coding_ablation")
@@ -402,12 +530,13 @@ def main():
     out_root = Path(args.out_dir)
     tasks = []
     for (di, d), pose, (bi, blur), arm in product(
-        enumerate(DIAMETERS), args.poses, enumerate(BLURS), ARMS
+        enumerate(DIAMETERS), args.poses, enumerate(BLURS), (*ARMS, *SPARSE_ARMS)
     ):
         if d not in args.diameters or blur not in args.blurs:
             continue
         tasks.append({
             "d": d, "pose": pose, "blur": blur, "arm": arm,
+            "methods": list(SPARSE_METHODS if arm in SPARSE_ARMS else METHODS),
             "n_images": args.n_images, "force": args.force,
             "seed": seed_for(di, pose, bi, args.seed),
             "out": str(out_root / f"d{d}_{pose}_b{blur}" / arm),
@@ -427,7 +556,12 @@ def main():
         for m in METHODS:
             arm_imgs = {a: by[(d, pose, blur, a)][m] for a in ARMS}
             first = arm_imgs["C"]
+            sparse = {}
+            if m in SPARSE_METHODS:
+                sparse = {"sparse": sparse_condition(
+                    {**arm_imgs, **{a: by[(d, pose, blur, a)][m] for a in SPARSE_ARMS}})}
             results.append({
+                **sparse,
                 "d": d, "pose": pose, "blur": blur, "method": m,
                 "aniso_median": float(np.median([i["aniso_median"] for i in first])),
                 "aniso_max": float(np.max([i["aniso_max"] for i in first])),
@@ -435,7 +569,7 @@ def main():
                 "paired": paired(arm_imgs),
             })
     json.dump(results, open(out_root / "results.json", "w"), indent=1)
-    tables = build_tables(results)
+    tables = build_tables(results) + "\n" + build_sparse_tables(results, args.n_images)
     (out_root / "tables.md").write_text(tables)
     print(tables)
 

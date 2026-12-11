@@ -70,6 +70,9 @@ Everything else is shared and fixed:
   grid (4 diameters x 4 blurs x 2 poses x 3 arms x 10 images x 2 methods)
   ran in about 3 minutes on a 12-core machine.
 
+A fourth arm, S, added after ADR-030 landed sparse targets, is described and
+reported in *Arm S: sparse boards* below; the three-arm sections are unchanged.
+
 ## Reproduce
 
 ```bash
@@ -340,6 +343,88 @@ Interpretation (not separately tested here):
   penalty is a few percent on average and of mixed sign, so little centre
   precision is expected to be at stake; under projective-center a thin plain
   ring would be expected to help.
+
+## Arm S: sparse boards
+
+Added with the sparse target model (ADR-030). The question: is a sparse board's
+plain cell as good as the filled-footprint plain arm P1 (same ink), and are its
+coded cells as good as arm C?
+
+- Arms S2 and S3: the arm-C board (same 12 x 12 lattice, radii, ring width,
+  scene, seeds, no origin dots) with `code_period` 2 (36 of 144 cells coded)
+  and 3 (16 coded). Coded cells carry the C marker; every other cell is the
+  filled footprint, i.e. P1's marker. Anchoring is by decoded IDs only.
+- `--refine projective-center` only. The sparse plain cells have no
+  photometric model yet (a later PR); `--refine photometric` on a sparse
+  board would leave its plain cells at their projective centres, so that
+  arm-by-method cell is not reported.
+- Scoring is the existing one, per cell kind: a coded cell needs the right ID,
+  a plain cell needs the right lattice label and **no ID** (an ID on a plain
+  cell counts as wrong). Coded cells of S are paired with the same cells of
+  C, plain cells with the same cells of P1 (same image, same cell, both scored;
+  the minimum common count is 100 instead of 300, since a k = 3 board has 16
+  coded cells, about 160 per 10 images). Grid, seeds and the 26 conditions are
+  the same as above, 10 images each. Numbers are one run (seeds fixed).
+- Full per-condition table: `tables.md` from the reproduction command.
+
+### RMS ratio to the matched arm (geometric mean over conditions)
+
+| arm | slice | coded cells, S/C | plain cells, S/P1 | conditions (coded, plain) |
+|---|---|---|---|---|
+| S2 | all | 1.01 [0.99, 1.02] | 1.03 [1.03, 1.04]* | 26, 26 |
+| S2 | frontal | 1.00 [0.98, 1.01] | 1.02 [1.01, 1.03]* | 13, 13 |
+| S2 | tilted | 1.02 [1.00, 1.05] | 1.05 [1.04, 1.06]* | 13, 13 |
+| S3 | all | 1.00 [0.99, 1.01] | 1.04 [1.03, 1.05]* | 17, 26 |
+| S3 | frontal | 1.01 [0.99, 1.02] | 1.02 [1.01, 1.03]* | 11, 13 |
+| S3 | tilted | 0.99 [0.96, 1.01] | 1.06 [1.05, 1.07]* | 6, 13 |
+
+(`*`: interval excludes 1. Only conditions in which the sparse board is
+resolved and at least 100 cells are common enter; S3 coded cells therefore
+cover 17 of 26 conditions.) Representative absolute RMS (px), frontal, blur 1:
+D = 32: C 0.065, P1 0.066, S2 coded 0.066 / plain 0.064, S3 coded 0.061 /
+plain 0.065; D = 48: C 0.065, P1 0.065, S2 0.063 / 0.066, S3 0.069 / 0.065.
+
+### Recall and anchoring
+
+All conditions, `projective-center`, 320 images per arm (32 conditions x 10):
+
+| arm | images with no board frame | recall (matched / visible) | matched, unlabelled | wrong | false pos |
+|---|---|---|---|---|---|
+| C | 58 | 0.847 | 5148 | 0 | 0 |
+| P1 | 0 | 0.888 | 0 | 0 | 0 |
+| P2 | 0 | 0.884 | 0 | 0 | 0 |
+| S2 | 77 | 0.845 | 7168 | 0 | 0 |
+| S3 | 101 | 0.827 | 9338 | 0 | 0 |
+
+### Reading
+
+Measured:
+
+1. The coded cells of a sparse board locate their centre as well as a fully
+   coded board's: S/C = 1.01 [0.99, 1.02] (k = 2) and 1.00 [0.99, 1.01]
+   (k = 3); no interval excludes 1 overall.
+2. Its plain cells are slightly *worse* than P1's, by 3-4 % in RMS (S2/P1 =
+   1.03 [1.03, 1.04], S3/P1 = 1.04 [1.03, 1.05]), more under tilt (1.05-1.06)
+   and in the blurred / tilted corner (up to 1.10-1.16 in single conditions).
+   The difference is small but significant; the plain cells are not
+   indistinguishable from P1. I did not test why, so I do not attribute it:
+   S and P1 differ in more than the cell's own ink (neighbouring cells of S
+   carry code bands and S has no origin dots).
+3. No wrong ID, no wrong cell, no ID on a plain cell and no false positive in
+   any condition. Failures are fail-closed: an unanchored image reports no
+   board frame and no labels.
+4. Anchoring is the cost of sparsity. With fewer codes the board anchors in
+   fewer images: no frame in 18 % of images for C, 24 % for S2 and 32 % for
+   S3, all in the low-resolution / high-blur corner (D = 16 at blur >= 2 for
+   every coded arm; S3 also at D = 24-32 with blur 2-3 and tilted D = 16,
+   blur 0.5-1, where C and S2 still resolve). In an unanchored sparse image the
+   plain cells lose their labels too, while the plain arms (which carry origin
+   dots) anchored in every image; that is a property of the target kind, not
+   of the cell marker. Overall recall is about equal (0.845 S2 vs 0.847 C)
+   or lower (0.827 S3).
+
+Not tested: a sparse board with origin dots (not allowed on coded targets,
+ADR-030), larger boards, photometric refinement of plain cells.
 
 ## Limitations
 

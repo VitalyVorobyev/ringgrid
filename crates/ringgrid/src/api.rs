@@ -701,9 +701,27 @@ mod tests {
             ];
             for timings in timed {
                 let t = timings.expect("multi-scale entry points surface timings");
-                assert!(t.proposal_ms > 0.0 && t.fit_decode_ms > 0.0 && t.finalize_ms > 0.0);
-                assert!(t.total_ms >= t.photometric_ms);
-                assert_eq!(t.photometric_ms > 0.0, photometric);
+                // Invariants only. A stage that runs on (nearly) nothing can
+                // legitimately measure 0.0 within the clock's resolution
+                // (~40 ns ticks on macOS), and this marker-free image gives
+                // the photometric stage nothing to do, so no stage time is
+                // asserted strictly positive. That the stage ran exactly once
+                // per call is checked in `pipeline::run`'s tests.
+                let stages = [
+                    t.proposal_ms,
+                    t.fit_decode_ms,
+                    t.finalize_ms,
+                    t.photometric_ms,
+                ];
+                assert!(
+                    stages.iter().all(|ms| ms.is_finite() && *ms >= 0.0),
+                    "{t:?}"
+                );
+                assert!(t.total_ms.is_finite() && t.total_ms > 0.0, "{t:?}");
+                assert!(t.total_ms + 1e-6 >= stages.iter().sum::<f64>(), "{t:?}");
+                if !photometric {
+                    assert_eq!(t.photometric_ms, 0.0, "{t:?}");
+                }
             }
         }
     }

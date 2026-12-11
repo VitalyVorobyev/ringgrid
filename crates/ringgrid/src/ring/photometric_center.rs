@@ -489,6 +489,9 @@ struct Transition {
 /// The paper sectors of a coded marker's code band.
 struct CodeBand {
     bits: [f64; CODE_SECTORS],
+    /// Normal `[-sin a, cos a]` of the boundary ray of sector `s`, at angle
+    /// `a = -pi + s 2pi / 16`: positive counter-clockwise of the ray.
+    normals: [[f64; 2]; CODE_SECTORS],
     transitions: Vec<Transition>,
 }
 
@@ -499,20 +502,52 @@ impl CodeBand {
             *b = f64::from((codeword >> s) & 1);
         }
         let dtheta = 2.0 * std::f64::consts::PI / CODE_SECTORS as f64;
+        let dirs: [[f64; 2]; CODE_SECTORS] = std::array::from_fn(|s| {
+            let a = -std::f64::consts::PI + s as f64 * dtheta;
+            [a.cos(), a.sin()]
+        });
         let transitions = (0..CODE_SECTORS)
             .filter_map(|s| {
                 let before = bits[(s + CODE_SECTORS - 1) % CODE_SECTORS];
                 let delta = bits[s] - before;
-                (delta != 0.0).then(|| {
-                    let a = -std::f64::consts::PI + s as f64 * dtheta;
-                    Transition {
-                        dir: [a.cos(), a.sin()],
-                        delta,
-                    }
+                (delta != 0.0).then_some(Transition {
+                    dir: dirs[s],
+                    delta,
                 })
             })
             .collect();
-        Self { bits, transitions }
+        Self {
+            bits,
+            normals: dirs.map(|d| [-d[1], d[0]]),
+            transitions,
+        }
+    }
+
+    /// Index of the code sector containing board point `u` (sectors start at
+    /// angle `-pi`, counter-clockwise): a binary search over the boundary
+    /// rays by the side of each ray `u` lies on. The same sector as
+    /// `floor((atan2(u) + pi) 16 / 2pi)` except within rounding of a
+    /// boundary, where it agrees with the sign of the boundary distance the
+    /// angular indicator uses.
+    #[inline]
+    fn sector(&self, u: [f64; 2]) -> usize {
+        let ccw = |s: usize| {
+            let n = self.normals[s];
+            n[0] * u[0] + n[1] * u[1] >= 0.0
+        };
+        // The ray at angle 0 (sector 8's boundary) splits the circle in
+        // halves; within a half, each boundary splits the remaining range.
+        let mut s = if ccw(CODE_SECTORS / 2) {
+            CODE_SECTORS / 2
+        } else {
+            0
+        };
+        for step in [4, 2, 1] {
+            if ccw(s + step) {
+                s += step;
+            }
+        }
+        s
     }
 }
 
@@ -709,14 +744,6 @@ fn add_ink_discs(
     }
 }
 
-/// Index of the code sector containing board point `u` (sectors start at
-/// angle `-pi`, counter-clockwise).
-fn sector_index(u: [f64; 2]) -> usize {
-    let pos = (u[1].atan2(u[0]) + std::f64::consts::PI) / (2.0 * std::f64::consts::PI)
-        * CODE_SECTORS as f64;
-    (pos.floor() as isize).rem_euclid(CODE_SECTORS as isize) as usize
-}
-
 /// The blurred paper indicator of a code band at one board point.
 struct Angular {
     theta: f64,
@@ -730,7 +757,7 @@ impl CodeBand {
     /// gradient in `y` and derivatives in the blur parameters.
     fn angular(&self, u: [f64; 2], reach_mm: f64, edge: &dyn Fn([f64; 2]) -> Edge) -> Angular {
         let mut out = Angular {
-            theta: self.bits[sector_index(u)],
+            theta: self.bits[self.sector(u)],
             grad_y: [0.0; 2],
             dlog_sigma: 0.0,
             d_aniso: [0.0; 2],
@@ -1512,6 +1539,30 @@ mod tests {
                     s.dradius
                 );
             }
+        }
+    }
+
+    /// The comparison-based sector lookup is the `atan2` one wherever a point
+    /// is not within rounding of a sector boundary.
+    #[test]
+    fn sector_lookup_matches_atan2() {
+        use rand::{RngExt, SeedableRng};
+        let code = CodeBand::new(CODEWORD);
+        let mut rng = rand::rngs::StdRng::seed_from_u64(3);
+        let tau = 2.0 * std::f64::consts::PI;
+        for _ in 0..200_000 {
+            let u: [f64; 2] = [rng.random_range(-6.0..6.0), rng.random_range(-6.0..6.0)];
+            let pos = (u[1].atan2(u[0]) + std::f64::consts::PI) / tau * CODE_SECTORS as f64;
+            if (pos - pos.round()).abs() < 1e-9 {
+                continue;
+            }
+            let want = (pos.floor() as isize).rem_euclid(CODE_SECTORS as isize) as usize;
+            assert_eq!(code.sector(u), want, "{u:?}");
+        }
+        // Points on the boundary rays themselves, slightly off.
+        for s in 0..CODE_SECTORS {
+            let a = -std::f64::consts::PI + (s as f64 + 0.5) * tau / CODE_SECTORS as f64;
+            assert_eq!(code.sector([4.0 * a.cos(), 4.0 * a.sin()]), s);
         }
     }
 

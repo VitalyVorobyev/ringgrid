@@ -1,9 +1,7 @@
 //! Per-pixel residuals of a finished fit, for studying where the intensity
 //! model fails (`study` feature).
 
-use super::{
-    PhotometricFit, PhotometricProblem, build_model, collect_patch, photometry, sector_index,
-};
+use super::{PhotometricFit, PhotometricProblem, build_model, collect_patch, photometry};
 
 /// One patch pixel of a fit, with its residual and its position in marker
 /// coordinates. Diagnostic data for studying where the intensity model fails
@@ -111,7 +109,7 @@ pub(crate) fn residual_samples(
                 let mut all = vec![d(0), d(3)];
                 if let Some(code) = &model.code {
                     // r1 and r2 are edges only where the code sector is paper.
-                    if code.bits[sector_index(u)] > 0.5 {
+                    if code.bits[code.sector(u)] > 0.5 {
                         inner.push(-d(1));
                         outer.push(d(2));
                         all.push(d(1));

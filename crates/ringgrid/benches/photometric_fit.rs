@@ -8,9 +8,9 @@
 //! single-threaded, and on a shared machine wall time swings by 2x with the
 //! load while CPU time does not include the time the thread waited.
 
+use cpu_time::ThreadTime;
 use criterion::measurement::{Measurement, ValueFormatter, WallTime};
 use criterion::{BenchmarkId, Criterion, criterion_group, criterion_main};
-use cpu_time::ThreadTime;
 use ringgrid::photometric_bench::SyntheticFit;
 use std::hint::black_box;
 use std::time::Duration;

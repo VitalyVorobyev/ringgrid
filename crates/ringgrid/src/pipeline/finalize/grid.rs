@@ -435,7 +435,6 @@ pub(super) fn finalize_grid_result(
     // ID-keyed recovery + axis-ratio filter, before the final H.
     apply_marker_fixup(gray, &mut final_markers, config, mapper, frame);
     drop_unmappable_markers_with_warning(&mut final_markers, mapper);
-
     let (final_h_mat, final_ransac) = phase_final_h(
         &final_markers,
         Some(h_current),
@@ -453,7 +452,6 @@ pub(super) fn finalize_grid_result(
     }
     annotate_radius_ratios(&mut final_markers, config);
     enforce_frame_contract(&mut final_markers, frame);
-    let board_frame = Some(frame);
 
     let result = PipelineResult {
         markers: final_markers,
@@ -461,7 +459,7 @@ pub(super) fn finalize_grid_result(
         homography_frame,
         image_size,
         homography: final_h_mat.as_ref().map(matrix3_to_array),
-        board_frame,
+        board_frame: Some(frame),
         ransac: final_ransac,
         ..PipelineResult::default()
     };

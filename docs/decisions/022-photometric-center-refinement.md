@@ -90,7 +90,9 @@ Blur*). It replaces the diagnostics field `PhotometricMetrics::blur_sigma_px`.
 - **Rendering + convolution** — an order of magnitude slower for a bias
   already below 0.03 px at blur 4 px.
 - **Quadratic paper level by default** — costs precision on clean markers.
-- **Default on** — ≈6–15 ms per fit in release.
+- **Default on** — ≈2.5–6 ms per fit in release at a 20 px outer radius,
+  10–26 ms at 45 px (thread CPU time, Apple M4 Pro under load; see the
+  [study](../studies/photometric-center.md#cost-per-fit)).
 - **Parallel models per target kind** — one derived pattern covers every kind.
 - **Isotropic PSF only** — kept as the special case of the anisotropic one.
 - **Tapered ACF or cross-product HAC covariance** — ill-conditioned; 0.74 on

@@ -1,9 +1,7 @@
 //! Per-pixel residuals of a finished fit, for studying where the intensity
 //! model fails (`study` feature).
 
-use super::{
-    PhotometricFit, PhotometricProblem, build_model, collect_patch, photometry, sector_index,
-};
+use super::{PhotometricFit, PhotometricProblem, build_model, collect_patch, photometry};
 
 /// One patch pixel of a fit, with its residual and its position in marker
 /// coordinates. Diagnostic data for studying where the intensity model fails
@@ -76,11 +74,12 @@ pub(crate) fn residual_samples(
     let r_out = r[3];
     let c = &prm.c;
     let mut out = Vec::with_capacity(pixels.len());
+    let pat = model.at(prm);
     for px in &pixels {
-        let Some(pe) = model.pattern(px.x, prm) else {
+        let Some(ink) = pat.value(px.x) else {
             continue;
         };
-        let (value, _) = photometry(&prm.lin, px.xi, pe.p);
+        let (value, _) = photometry(&prm.lin, px.xi, ink);
         let dx = [px.x[0] - prm.p[0], px.x[1] - prm.p[1]];
         let y = [
             model.h0[0] + c[0][0] * dx[0] + c[0][1] * dx[1],
@@ -110,7 +109,7 @@ pub(crate) fn residual_samples(
                 let mut all = vec![d(0), d(3)];
                 if let Some(code) = &model.code {
                     // r1 and r2 are edges only where the code sector is paper.
-                    if code.bits[sector_index(u)] > 0.5 {
+                    if code.bits[code.sector(u)] > 0.5 {
                         inner.push(-d(1));
                         outer.push(d(2));
                         all.push(d(1));
@@ -138,7 +137,7 @@ pub(crate) fn residual_samples(
                 }
                 d_inner = nearest(inner);
                 d_outer = nearest(outer);
-                for disc in model.ink_discs {
+                for disc in &model.ink_discs {
                     let un = [u[0] - disc.center[0], u[1] - disc.center[1]];
                     let rn = un[0].hypot(un[1]);
                     if rn < 1e-9 {
@@ -161,7 +160,7 @@ pub(crate) fn residual_samples(
             y: px.x[1] as i32,
             observed: px.value as f32,
             model: value as f32,
-            ink: pe.p as f32,
+            ink: ink as f32,
             radius: (rho / r_out) as f32,
             angle: u[1].atan2(u[0]) as f32,
             d_inner: d_inner as f32,

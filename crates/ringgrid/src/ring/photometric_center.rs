@@ -255,7 +255,7 @@ pub(crate) fn norm_cdf(z: f64) -> f64 {
     norm_cdf_pdf(z).0
 }
 
-/// Value and first derivatives of a blurred step `Phi(d / sigma)`.
+/// Value and first derivatives of a blurred step `Phi(d / s)`.
 #[derive(Clone, Copy)]
 struct Step {
     value: f64,
@@ -263,19 +263,17 @@ struct Step {
     slope: f64,
     /// d value / d log(sigma)
     dlog_sigma: f64,
-    /// d value / d radius (image px) at fixed `d`: the curvature terms only.
+    /// d value / d radius at fixed `d`: the curvature terms only.
     dradius: f64,
 }
 
-#[inline]
-fn step(d: f64, sigma: f64) -> Step {
-    step_curved(d, sigma, f64::INFINITY)
-}
-
-/// Blurred step across a circular edge of image-space radius `radius_px`,
-/// `d` positive outside the circle: `Phi(z (1 - ε²/4) + ε/2)` with
-/// `z = d / sigma` and `ε = sigma / radius_px`, the blurred disc to second
-/// order in ε (the same for a dark disc and a light hole).
+/// Blurred step across a circular edge of radius `R = 1 / inv_radius`
+/// (`inv_radius = 0` for a straight edge), at signed distance `d` from it
+/// (positive outside the circle), blurred by a Gaussian of standard deviation
+/// `s` (`inv_s = 1 / s`) across it; `d`, `s` and `R` in one unit (the fit
+/// uses board mm). `Phi(z (1 - ε²/4) + ε/2)` with `z = d / s` and
+/// `ε = s / R`, the blurred disc to second order in ε (the same for a dark
+/// disc and a light hole).
 ///
 /// Across the edge the disc boundary bends away by `t² / 2R` at tangential
 /// offset `t`, so the outside fraction is `E[Phi(z + ε τ² / 2 + O(ε³))]`
@@ -286,15 +284,18 @@ fn step(d: f64, sigma: f64) -> Step {
 /// annulus without noise, the free inner radius is within 0.03 % up to
 /// `σ = 0.3 r0` (first order alone: −0.26 %; −3 % at `σ = 0.4 r0` either
 /// way, where the hole is blurred as a whole and no local expansion holds).
+///
+/// `D` selects the derivatives in the blur and the radius; without them
+/// (`D = false`) they are zero and the value and slope are the same.
 #[inline]
-fn step_curved(d: f64, sigma: f64, radius_px: f64) -> Step {
+fn step_curved<const D: bool>(d: f64, s: f64, inv_s: f64, inv_radius: f64) -> Step {
     // Beyond `MAX_EDGE_CURVATURE` the expansion carries no accuracy; holding
     // ε there keeps the edge width positive.
-    let curvature = sigma / radius_px;
+    let curvature = s * inv_radius;
     let curved = curvature <= MAX_EDGE_CURVATURE;
     let eps = curvature.min(MAX_EDGE_CURVATURE);
     let width = 1.0 - 0.25 * eps * eps;
-    let z = d / sigma;
+    let z = d * inv_s;
     let arg = z * width + 0.5 * eps;
     if arg > EDGE_REACH_SIGMAS {
         return Step {
@@ -313,18 +314,27 @@ fn step_curved(d: f64, sigma: f64, radius_px: f64) -> Step {
         };
     }
     let (cdf, pdf) = norm_cdf_pdf(arg);
+    let slope = pdf * width * inv_s;
+    if !D {
+        return Step {
+            value: cdf,
+            slope,
+            dlog_sigma: 0.0,
+            dradius: 0.0,
+        };
+    }
     // d arg / d log sigma and d arg / d radius (ε = sigma / radius when not held).
     let (darg_dls, darg_dr) = if curved {
         (
             0.5 * eps - z * (1.0 + 0.25 * eps * eps),
-            0.5 * eps / radius_px * (z * eps - 1.0),
+            0.5 * eps * inv_radius * (z * eps - 1.0),
         )
     } else {
         (-z * width, 0.0)
     };
     Step {
         value: cdf,
-        slope: pdf * width / sigma,
+        slope,
         dlog_sigma: pdf * darg_dls,
         dradius: pdf * darg_dr,
     }
@@ -438,7 +448,8 @@ impl PatternEval {
 
 /// The PSF: a Gaussian of covariance `sigma^2 [[1 + a, b], [b, 1 - a]]`,
 /// `aniso = [a, b]` (isotropic when zero). Across a straight edge with image
-/// normal `g` it blurs like a 1-D Gaussian of `sigma sqrt(g^T S g / |g|^2)`.
+/// normal `g` it blurs like a 1-D Gaussian of `sigma sqrt(g^T S g / |g|^2)`
+/// px (see [`Local::edge`]).
 #[derive(Clone, Copy)]
 struct Blur {
     sigma: f64,
@@ -446,35 +457,91 @@ struct Blur {
 }
 
 impl Blur {
-    /// Effective sigma across an edge with image gradient `g` (norm `gnorm`)
-    /// and the derivatives of its log in `aniso`.
-    #[inline]
-    fn along(&self, g: [f64; 2], gnorm: f64) -> (f64, [f64; 2]) {
-        if gnorm <= 0.0 {
-            return (self.sigma, [0.0; 2]);
-        }
-        let (nx, ny) = (g[0] / gnorm, g[1] / gnorm);
-        let c2 = nx * nx - ny * ny;
-        let s2 = 2.0 * nx * ny;
-        let q = 1.0 + self.aniso[0] * c2 + self.aniso[1] * s2;
-        (self.sigma * q.sqrt(), [0.5 * c2 / q, 0.5 * s2 / q])
-    }
-
     /// The largest effective sigma over directions.
     fn max_sigma(&self) -> f64 {
         self.sigma * (1.0 + self.aniso[0].hypot(self.aniso[1])).sqrt()
     }
 }
 
-/// A board-space edge at one pixel: its covector `dq/dy`, image gradient
-/// norm (mm per px) and blur across it.
+/// A board-space edge at one pixel: its covector `v = dq/dy` (`q` the board
+/// distance across the edge) and the PSF's blur across it, in board mm.
 #[derive(Clone, Copy)]
 struct Edge {
     v: [f64; 2],
-    gnorm: f64,
-    sigma: f64,
-    /// d log(sigma) / d aniso.
+    /// Standard deviation of the blur across the edge, board mm: the
+    /// effective PSF sigma (px) times the image gradient norm `|dq/dx|` (mm
+    /// per px).
+    s: f64,
+    inv_s: f64,
+    /// d log(s) / d aniso.
     dlog_aniso: [f64; 2],
+}
+
+/// The local geometry of one pixel: `du/dy` and the correction `C`, with the
+/// PSF of the pass.
+struct Local<'a> {
+    j: [[f64; 2]; 2],
+    c: &'a [[f64; 2]; 2],
+    blur: &'a Blur,
+}
+
+impl Local<'_> {
+    /// The covector `v = J^T n` of a board-space edge with unit normal `n`,
+    /// its image gradient `g = C^T v` (mm per px), `|g|^2`, and
+    /// `|g|^2 q = g^T S g / sigma^2` (`q` the PSF's variance factor along
+    /// `g`): `s = sigma sqrt(|g|^2 q)`.
+    #[inline]
+    fn edge_parts(&self, n: [f64; 2]) -> ([f64; 2], [f64; 2], f64, f64) {
+        let (j, c) = (&self.j, self.c);
+        let v = [
+            j[0][0] * n[0] + j[1][0] * n[1],
+            j[0][1] * n[0] + j[1][1] * n[1],
+        ];
+        let g = [
+            c[0][0] * v[0] + c[1][0] * v[1],
+            c[0][1] * v[0] + c[1][1] * v[1],
+        ];
+        let (g00, g11, g01) = (g[0] * g[0], g[1] * g[1], g[0] * g[1]);
+        let gsq = g00 + g11;
+        let a = self.blur.aniso;
+        let gq = gsq + a[0] * (g00 - g11) + 2.0 * a[1] * g01;
+        (v, g, gsq, gq)
+    }
+
+    /// The edge from its parts; `None` when the map is degenerate across it
+    /// (`|g|` below 1e-12 mm per px). `dlog_aniso` only when `D`.
+    #[inline]
+    fn finish<const D: bool>(&self, v: [f64; 2], g: [f64; 2], gsq: f64, gq: f64) -> Option<Edge> {
+        if gsq < 1e-24 {
+            return None;
+        }
+        let sigma = self.blur.sigma;
+        let s = sigma * gq.sqrt();
+        let inv_s = 1.0 / s;
+        // d log s / d a = (g0^2 - g1^2) / (2 |g|^2 q), d log s / d b =
+        // g0 g1 / (|g|^2 q), and 1 / (|g|^2 q) = sigma^2 / s^2.
+        let dlog_aniso = if D {
+            let inv_gq = sigma * sigma * inv_s * inv_s;
+            [
+                0.5 * (g[0] * g[0] - g[1] * g[1]) * inv_gq,
+                g[0] * g[1] * inv_gq,
+            ]
+        } else {
+            [0.0; 2]
+        };
+        Some(Edge {
+            v,
+            s,
+            inv_s,
+            dlog_aniso,
+        })
+    }
+
+    #[inline]
+    fn edge<const D: bool>(&self, n: [f64; 2]) -> Option<Edge> {
+        let (v, g, gsq, gq) = self.edge_parts(n);
+        self.finish::<D>(v, g, gsq, gq)
+    }
 }
 
 /// Transition of the angular code indicator at a sector boundary.
@@ -489,6 +556,9 @@ struct Transition {
 /// The paper sectors of a coded marker's code band.
 struct CodeBand {
     bits: [f64; CODE_SECTORS],
+    /// Normal `[-sin a, cos a]` of the boundary ray of sector `s`, at angle
+    /// `a = -pi + s 2pi / 16`: positive counter-clockwise of the ray.
+    normals: [[f64; 2]; CODE_SECTORS],
     transitions: Vec<Transition>,
 }
 
@@ -499,31 +569,71 @@ impl CodeBand {
             *b = f64::from((codeword >> s) & 1);
         }
         let dtheta = 2.0 * std::f64::consts::PI / CODE_SECTORS as f64;
+        let dirs: [[f64; 2]; CODE_SECTORS] = std::array::from_fn(|s| {
+            let a = -std::f64::consts::PI + s as f64 * dtheta;
+            [a.cos(), a.sin()]
+        });
         let transitions = (0..CODE_SECTORS)
             .filter_map(|s| {
                 let before = bits[(s + CODE_SECTORS - 1) % CODE_SECTORS];
                 let delta = bits[s] - before;
-                (delta != 0.0).then(|| {
-                    let a = -std::f64::consts::PI + s as f64 * dtheta;
-                    Transition {
-                        dir: [a.cos(), a.sin()],
-                        delta,
-                    }
+                (delta != 0.0).then_some(Transition {
+                    dir: dirs[s],
+                    delta,
                 })
             })
             .collect();
-        Self { bits, transitions }
+        Self {
+            bits,
+            normals: dirs.map(|d| [-d[1], d[0]]),
+            transitions,
+        }
+    }
+
+    /// Index of the code sector containing board point `u` (sectors start at
+    /// angle `-pi`, counter-clockwise): a binary search over the boundary
+    /// rays by the side of each ray `u` lies on. The same sector as
+    /// `floor((atan2(u) + pi) 16 / 2pi)` except within rounding of a
+    /// boundary, where it agrees with the sign of the boundary distance the
+    /// angular indicator uses.
+    #[inline]
+    fn sector(&self, u: [f64; 2]) -> usize {
+        let ccw = |s: usize| {
+            let n = self.normals[s];
+            n[0] * u[0] + n[1] * u[1] >= 0.0
+        };
+        // The ray at angle 0 (sector 8's boundary) splits the circle in
+        // halves; within a half, each boundary splits the remaining range.
+        let mut s = if ccw(CODE_SECTORS / 2) {
+            CODE_SECTORS / 2
+        } else {
+            0
+        };
+        for step in [4, 2, 1] {
+            if ccw(s + step) {
+                s += step;
+            }
+        }
+        s
     }
 }
 
-struct Model<'a> {
+struct Model {
     h_inv: Mat3,
     h0: [f64; 2],
     code: Option<CodeBand>,
-    ink_discs: &'a [InkDisc],
+    ink_discs: Vec<Disc>,
 }
 
-impl Model<'_> {
+/// An [`InkDisc`] with its curvature.
+#[derive(Clone, Copy)]
+struct Disc {
+    center: [f64; 2],
+    radius: f64,
+    inv_radius: f64,
+}
+
+impl Model {
     /// `u = H^-1(y)` and its Jacobian `du/dy`.
     #[inline]
     fn unproject(&self, y: [f64; 2]) -> Option<([f64; 2], [[f64; 2]; 2])> {
@@ -548,42 +658,67 @@ impl Model<'_> {
         Some((u, j))
     }
 
-    /// Ink coverage and derivatives at pixel `x`.
-    fn pattern(&self, x: [f64; 2], prm: &Params) -> Option<PatternEval> {
+    /// The pattern at parameters `prm`, ready to evaluate pixel by pixel.
+    fn at<'p>(&'p self, prm: &'p Params) -> PatternAt<'p> {
         let blur = Blur {
             sigma: prm.log_sigma.exp(),
             aniso: prm.aniso,
         };
+        let reach = EDGE_REACH_SIGMAS * blur.sigma;
+        PatternAt {
+            model: self,
+            prm,
+            blur,
+            reach_sigmas: EDGE_REACH_SIGMAS * blur.max_sigma(),
+            reach_sq: reach * reach,
+            inv_radii: prm.radii.map(|r| 1.0 / r),
+        }
+    }
+}
+
+/// The pattern model at one parameter point, with everything that depends on
+/// the parameters alone computed once per pass over the patch.
+struct PatternAt<'p> {
+    model: &'p Model,
+    prm: &'p Params,
+    blur: Blur,
+    /// `EDGE_REACH_SIGMAS` times the largest PSF sigma over directions (px).
+    reach_sigmas: f64,
+    /// `(EDGE_REACH_SIGMAS sigma)^2`: an edge is out of reach where its
+    /// distance `d` has `d^2 > reach_sq |g|^2 q` (see [`Local::edge_parts`]).
+    reach_sq: f64,
+    /// `1 / r` of the print radii.
+    inv_radii: [f64; 4],
+}
+
+impl PatternAt<'_> {
+    /// Ink coverage at pixel `x` (the value of [`Self::eval`] without its
+    /// derivatives, to the bit).
+    #[inline]
+    fn value(&self, x: [f64; 2]) -> Option<f64> {
+        self.pattern::<false>(x).map(|pe| pe.p)
+    }
+
+    /// Ink coverage and derivatives at pixel `x`.
+    #[inline]
+    fn eval(&self, x: [f64; 2]) -> Option<PatternEval> {
+        self.pattern::<true>(x)
+    }
+
+    /// Ink coverage at pixel `x`, with its derivatives when `D` (zero
+    /// otherwise). One implementation for both, so the value cannot diverge.
+    fn pattern<const D: bool>(&self, x: [f64; 2]) -> Option<PatternEval> {
+        let (model, prm, blur) = (self.model, self.prm, self.blur);
         let dx = [x[0] - prm.p[0], x[1] - prm.p[1]];
         let c = &prm.c;
         let y = [
-            self.h0[0] + c[0][0] * dx[0] + c[0][1] * dx[1],
-            self.h0[1] + c[1][0] * dx[0] + c[1][1] * dx[1],
+            model.h0[0] + c[0][0] * dx[0] + c[0][1] * dx[1],
+            model.h0[1] + c[1][0] * dx[0] + c[1][1] * dx[1],
         ];
-        let (u, j) = self.unproject(y)?;
+        let (u, j) = model.unproject(y)?;
+        let local = Local { j, c, blur: &blur };
 
-        // A board-space edge with unit normal `n` (board frame): its covector
-        // `dq/dy`, its image-space gradient norm `|C^T J^T n|` and its blur.
-        let edge = |n: [f64; 2]| -> Edge {
-            let v = [
-                j[0][0] * n[0] + j[1][0] * n[1],
-                j[0][1] * n[0] + j[1][1] * n[1],
-            ];
-            let g = [
-                c[0][0] * v[0] + c[1][0] * v[1],
-                c[0][1] * v[0] + c[1][1] * v[1],
-            ];
-            let gnorm = g[0].hypot(g[1]);
-            let (sigma, dlog_aniso) = blur.along(g, gnorm);
-            Edge {
-                v,
-                gnorm,
-                sigma,
-                dlog_aniso,
-            }
-        };
-
-        let rho = u[0].hypot(u[1]);
+        let rho = (u[0] * u[0] + u[1] * u[1]).sqrt();
         let mut out = PatternEval {
             p: 0.0,
             grad_y: [0.0; 2],
@@ -595,15 +730,11 @@ impl Model<'_> {
             // At the exact centre the pattern is flat paper.
             return Some(out);
         }
-        let er = edge([u[0] / rho, u[1] / rho]);
-        if er.gnorm < 1e-12 {
-            return None;
-        }
-        // Image px per board mm along the radial direction is 1 / (dρ/dx).
-        let inv_g = 1.0 / er.gnorm;
-        let rq = [er.v[0] * inv_g, er.v[1] * inv_g]; // d(dist)/dy for radial edges
+        let inv_rho = 1.0 / rho;
+        let (v, g, gsq, gq) = local.edge_parts([u[0] * inv_rho, u[1] * inv_rho]);
+        let er = local.finish::<D>(v, g, gsq, gq)?;
         let r = &prm.radii;
-        let s = |k: usize| step_curved((rho - r[k]) * inv_g, er.sigma, r[k] * inv_g);
+        let s = |k: usize| step_curved::<D>(rho - r[k], er.s, er.inv_s, self.inv_radii[k]);
 
         // Ink annulus [r0, r3]: Phi(d0) - Phi(d3).
         let s0 = s(0);
@@ -611,87 +742,84 @@ impl Model<'_> {
         out.p = s0.value - s3.value;
         let mut radial_slope = s0.slope - s3.slope;
         let mut radial_dls = s0.dlog_sigma - s3.dlog_sigma;
-        out.d_radii[0] = (s0.dradius - s0.slope) * inv_g;
+        if D {
+            out.d_radii[0] = s0.dradius - s0.slope;
+        }
 
-        // Board-mm reach of a blurred edge (gnorm is mm per image px), with
+        // Board-mm reach of a blurred edge (|g| is mm per image px), with
         // slack for the anisotropy of the local map.
-        let reach_mm = EDGE_REACH_SIGMAS * blur.max_sigma() * er.gnorm * 1.5;
+        let reach_mm = self.reach_sigmas * gsq.sqrt() * 1.5;
 
         // Code band [r1, r2] times the angular paper indicator.
-        if let Some(code) = &self.code {
+        if let Some(code) = &model.code {
             let s1 = s(1);
             let s2 = s(2);
             let band = s1.value - s2.value;
             if band > 1e-9 || s1.slope != 0.0 || s2.slope != 0.0 {
-                let ang = code.angular(u, reach_mm, &edge);
+                let ang = code.angular::<D>(u, reach_mm, self.reach_sq, &local);
                 out.p -= band * ang.theta;
-                radial_slope -= (s1.slope - s2.slope) * ang.theta;
-                radial_dls -= (s1.dlog_sigma - s2.dlog_sigma) * ang.theta;
-                out.dlog_sigma -= band * ang.dlog_sigma;
-                for k in 0..2 {
-                    out.grad_y[k] -= band * ang.grad_y[k];
-                    out.d_aniso[k] -= band * ang.d_aniso[k];
+                if D {
+                    radial_slope -= (s1.slope - s2.slope) * ang.theta;
+                    radial_dls -= (s1.dlog_sigma - s2.dlog_sigma) * ang.theta;
+                    out.dlog_sigma -= band * ang.dlog_sigma;
+                    for k in 0..2 {
+                        out.grad_y[k] -= band * ang.grad_y[k];
+                        out.d_aniso[k] -= band * ang.d_aniso[k];
+                    }
+                    out.d_radii[1] = (s1.slope - s1.dradius) * ang.theta;
+                    out.d_radii[2] = (s2.dradius - s2.slope) * ang.theta;
                 }
-                out.d_radii[1] = (s1.slope - s1.dradius) * inv_g * ang.theta;
-                out.d_radii[2] = (s2.dradius - s2.slope) * inv_g * ang.theta;
             }
         }
-        out.grad_y[0] += radial_slope * rq[0];
-        out.grad_y[1] += radial_slope * rq[1];
-        out.add_dlog_sigma(radial_dls, &er);
+        if D {
+            out.grad_y[0] += radial_slope * er.v[0];
+            out.grad_y[1] += radial_slope * er.v[1];
+            out.add_dlog_sigma(radial_dls, &er);
+        }
 
-        self.add_ink_discs(u, reach_mm, &edge, &mut out);
+        add_ink_discs::<D>(&model.ink_discs, u, reach_mm, &local, &mut out);
         Some(out)
-    }
-
-    /// Add the blurred coverage of the surrounding ink discs.
-    fn add_ink_discs(
-        &self,
-        u: [f64; 2],
-        reach_mm: f64,
-        edge: &dyn Fn([f64; 2]) -> Edge,
-        out: &mut PatternEval,
-    ) {
-        for disc in self.ink_discs {
-            let un = [u[0] - disc.center[0], u[1] - disc.center[1]];
-            let rho_sq = un[0] * un[0] + un[1] * un[1];
-            let outer = disc.radius + reach_mm;
-            if rho_sq > outer * outer {
-                continue;
-            }
-            let inner = disc.radius - reach_mm;
-            if inner > 0.0 && rho_sq < inner * inner {
-                // Deep inside the disc: solid ink.
-                out.p += 1.0;
-                continue;
-            }
-            if rho_sq < 1e-18 {
-                continue;
-            }
-            let rho_n = rho_sq.sqrt();
-            let e = edge([un[0] / rho_n, un[1] / rho_n]);
-            if e.gnorm < 1e-12 {
-                continue;
-            }
-            let sn = step_curved(
-                (rho_n - disc.radius) / e.gnorm,
-                e.sigma,
-                disc.radius / e.gnorm,
-            );
-            out.p += 1.0 - sn.value;
-            out.grad_y[0] -= sn.slope * e.v[0] / e.gnorm;
-            out.grad_y[1] -= sn.slope * e.v[1] / e.gnorm;
-            out.add_dlog_sigma(-sn.dlog_sigma, &e);
-        }
     }
 }
 
-/// Index of the code sector containing board point `u` (sectors start at
-/// angle `-pi`, counter-clockwise).
-fn sector_index(u: [f64; 2]) -> usize {
-    let pos = (u[1].atan2(u[0]) + std::f64::consts::PI) / (2.0 * std::f64::consts::PI)
-        * CODE_SECTORS as f64;
-    (pos.floor() as isize).rem_euclid(CODE_SECTORS as isize) as usize
+/// Add the blurred coverage of the surrounding ink discs (and its
+/// derivatives when `D`).
+fn add_ink_discs<const D: bool>(
+    ink_discs: &[Disc],
+    u: [f64; 2],
+    reach_mm: f64,
+    local: &Local<'_>,
+    out: &mut PatternEval,
+) {
+    for disc in ink_discs {
+        let un = [u[0] - disc.center[0], u[1] - disc.center[1]];
+        let rho_sq = un[0] * un[0] + un[1] * un[1];
+        let outer = disc.radius + reach_mm;
+        if rho_sq > outer * outer {
+            continue;
+        }
+        let inner = disc.radius - reach_mm;
+        if inner > 0.0 && rho_sq < inner * inner {
+            // Deep inside the disc: solid ink.
+            out.p += 1.0;
+            continue;
+        }
+        if rho_sq < 1e-18 {
+            continue;
+        }
+        let rho_n = rho_sq.sqrt();
+        let inv_rho_n = 1.0 / rho_n;
+        let Some(e) = local.edge::<D>([un[0] * inv_rho_n, un[1] * inv_rho_n]) else {
+            continue;
+        };
+        let sn = step_curved::<D>(rho_n - disc.radius, e.s, e.inv_s, disc.inv_radius);
+        out.p += 1.0 - sn.value;
+        if D {
+            out.grad_y[0] -= sn.slope * e.v[0];
+            out.grad_y[1] -= sn.slope * e.v[1];
+            out.add_dlog_sigma(-sn.dlog_sigma, &e);
+        }
+    }
 }
 
 /// The blurred paper indicator of a code band at one board point.
@@ -704,10 +832,16 @@ struct Angular {
 
 impl CodeBand {
     /// Blurred paper indicator of the code sectors at board point `u`, with its
-    /// gradient in `y` and derivatives in the blur parameters.
-    fn angular(&self, u: [f64; 2], reach_mm: f64, edge: &dyn Fn([f64; 2]) -> Edge) -> Angular {
+    /// gradient in `y` and derivatives in the blur parameters when `D`.
+    fn angular<const D: bool>(
+        &self,
+        u: [f64; 2],
+        reach_mm: f64,
+        reach_sq: f64,
+        local: &Local<'_>,
+    ) -> Angular {
         let mut out = Angular {
-            theta: self.bits[sector_index(u)],
+            theta: self.bits[self.sector(u)],
             grad_y: [0.0; 2],
             dlog_sigma: 0.0,
             d_aniso: [0.0; 2],
@@ -723,19 +857,22 @@ impl CodeBand {
             if t_mm.abs() > reach_mm {
                 continue;
             }
-            let e = edge(n);
-            if e.gnorm < 1e-12 {
+            let (v, g, gsq, gq) = local.edge_parts(n);
+            // Beyond EDGE_REACH_SIGMAS blur widths, before the square root.
+            if t_mm * t_mm > reach_sq * gq {
                 continue;
             }
-            let t = t_mm / e.gnorm;
-            if t.abs() > EDGE_REACH_SIGMAS * e.sigma {
+            let Some(e) = local.finish::<D>(v, g, gsq, gq) else {
                 continue;
-            }
-            let st = step(t, e.sigma);
-            let heaviside = if t >= 0.0 { 1.0 } else { 0.0 };
+            };
+            let st = step_curved::<D>(t_mm, e.s, e.inv_s, 0.0);
+            let heaviside = if t_mm >= 0.0 { 1.0 } else { 0.0 };
             out.theta += tr.delta * (st.value - heaviside);
-            out.grad_y[0] += tr.delta * st.slope * e.v[0] / e.gnorm;
-            out.grad_y[1] += tr.delta * st.slope * e.v[1] / e.gnorm;
+            if !D {
+                continue;
+            }
+            out.grad_y[0] += tr.delta * st.slope * e.v[0];
+            out.grad_y[1] += tr.delta * st.slope * e.v[1];
             let dls = tr.delta * st.dlog_sigma;
             out.dlog_sigma += dls;
             out.d_aniso[0] += dls * e.dlog_aniso[0];
@@ -758,20 +895,28 @@ fn local_jacobian(map: &Mat3) -> [[f64; 2]; 2] {
     j
 }
 
-fn build_model<'a>(problem: &'a PhotometricProblem<'_>) -> Option<Model<'a>> {
+fn build_model(problem: &PhotometricProblem<'_>) -> Option<Model> {
     let h_inv = mat3_inverse(&problem.local_map)?;
     let h0 = homography_project_rows(&problem.local_map, [0.0, 0.0])?;
     Some(Model {
         h_inv,
         h0,
         code: problem.codeword.map(CodeBand::new),
-        ink_discs: problem.ink_discs,
+        ink_discs: problem
+            .ink_discs
+            .iter()
+            .map(|d| Disc {
+                center: d.center,
+                radius: d.radius,
+                inv_radius: 1.0 / d.radius,
+            })
+            .collect(),
     })
 }
 
 /// Gather the patch: pixels whose seed board radius is within the marker plus
 /// margin, minus saturated pixels and their 8-neighbours.
-fn collect_patch(problem: &PhotometricProblem<'_>, model: &Model<'_>) -> (Vec<PatchPixel>, f64) {
+fn collect_patch(problem: &PhotometricProblem<'_>, model: &Model) -> (Vec<PatchPixel>, f64) {
     let gray = problem.gray;
     let (w, h) = gray.dimensions();
     let r_max = problem.radii[3] + problem.patch_margin_mm;
@@ -1050,13 +1195,13 @@ const N_MAX: usize = N_GEOM + N_ANISO + N_LIN + 3;
 /// Residual and Jacobian row (`d model / d params`, active entries first) of
 /// one pixel.
 fn pixel_row(
-    model: &Model<'_>,
+    pat: &PatternAt<'_>,
     px: &PatchPixel,
-    prm: &Params,
     layout: &Layout,
     row: &mut [f64; N_MAX],
 ) -> Option<f64> {
-    let pe = model.pattern(px.x, prm)?;
+    let prm = pat.prm;
+    let pe = pat.eval(px.x)?;
     let (value, a) = photometry(&prm.lin, px.xi, pe.p);
     let c = &prm.c;
     let gy = pe.grad_y;
@@ -1089,6 +1234,17 @@ fn pixel_row(
     Some(px.value - value)
 }
 
+/// Huber loss of a residual.
+#[inline]
+fn huber_cost(r: f64, k_huber: f64) -> f64 {
+    let ar = r.abs();
+    if ar <= k_huber {
+        0.5 * r * r
+    } else {
+        k_huber * (ar - 0.5 * k_huber)
+    }
+}
+
 /// Huber IRLS weight of a residual.
 #[inline]
 fn huber_weight(r: f64, k_huber: f64) -> f64 {
@@ -1096,9 +1252,16 @@ fn huber_weight(r: f64, k_huber: f64) -> f64 {
     if ar <= k_huber { 1.0 } else { k_huber / ar }
 }
 
-/// Robust normal equations over the patch at one parameter point.
+/// The model's residuals and Jacobian over the patch at one parameter point,
+/// and the robust normal equations at one residual scale.
+///
+/// The rows are kept, so a new scale re-weights them ([`Self::weigh`])
+/// without evaluating the model again, and the covariance reads them; the
+/// buffers are reused from one evaluation to the next.
 struct Accumulated {
     residuals: Vec<f64>,
+    /// Jacobian rows, `n` per pixel in patch order.
+    rows: Vec<f64>,
     /// `J^T W J` (no noise scaling).
     jtwj: DMatrix<f64>,
     /// `J^T W r`.
@@ -1110,54 +1273,170 @@ struct Accumulated {
     wsum: f64,
 }
 
-/// Evaluate the model over the patch and accumulate the Huber-weighted normal
-/// equations in one pass (no per-pixel Jacobian storage).
-fn accumulate(
-    model: &Model<'_>,
-    pixels: &[PatchPixel],
-    prm: &Params,
-    layout: &Layout,
-    scale: f64,
-) -> Option<Accumulated> {
-    let n = layout.n();
-    let k_huber = HUBER_K * scale;
-    let mut residuals = Vec::with_capacity(pixels.len());
-    let mut h = [[0.0f64; N_MAX]; N_MAX];
-    let mut g = [0.0f64; N_MAX];
-    let mut robust_cost = 0.0;
-    let mut wrss = 0.0;
-    let mut wsum = 0.0;
-    let mut row = [0.0f64; N_MAX];
-    for px in pixels {
-        let r = pixel_row(model, px, prm, layout, &mut row)?;
-        residuals.push(r);
-        let ar = r.abs();
-        let w = huber_weight(r, k_huber);
-        robust_cost += if ar <= k_huber {
-            0.5 * r * r
-        } else {
-            k_huber * (ar - 0.5 * k_huber)
-        };
-        wrss += w * r * r;
-        wsum += w;
-        for i in 0..n {
-            let wi = w * row[i];
-            g[i] += wi * r;
-            for j in 0..=i {
-                h[i][j] += wi * row[j];
-            }
+impl Accumulated {
+    fn new() -> Self {
+        Self {
+            residuals: Vec::new(),
+            rows: Vec::new(),
+            jtwj: DMatrix::zeros(0, 0),
+            jtwr: DVector::zeros(0),
+            robust_cost: 0.0,
+            wrss: 0.0,
+            wsum: 0.0,
         }
     }
-    let jtwj = DMatrix::from_fn(n, n, |i, j| if j <= i { h[i][j] } else { h[j][i] });
-    let jtwr = DVector::from_fn(n, |i, _| g[i]);
-    Some(Accumulated {
-        residuals,
-        jtwj,
-        jtwr,
-        robust_cost,
-        wrss,
-        wsum,
-    })
+
+    /// Evaluate the model over the patch at `prm` (residuals and Jacobian
+    /// rows; the normal equations are left to [`Self::weigh`]); `None` where
+    /// the map is degenerate.
+    fn evaluate(
+        &mut self,
+        model: &Model,
+        pixels: &[PatchPixel],
+        prm: &Params,
+        layout: &Layout,
+    ) -> Option<()> {
+        let n = layout.n();
+        self.residuals.clear();
+        self.rows.clear();
+        let mut row = [0.0f64; N_MAX];
+        let pat = model.at(prm);
+        for px in pixels {
+            self.residuals.push(pixel_row(&pat, px, layout, &mut row)?);
+            self.rows.extend_from_slice(&row[..n]);
+        }
+        Some(())
+    }
+
+    /// The Huber-weighted normal equations of the stored rows at `scale`.
+    fn weigh(&mut self, n: usize, scale: f64) {
+        let k_huber = HUBER_K * scale;
+        let mut normal = NormalEquations::new(n);
+        let (mut robust_cost, mut wrss, mut wsum) = (0.0, 0.0, 0.0);
+        let mut row = [0.0f64; N_MAX];
+        for (&r, jac) in self.residuals.iter().zip(self.rows.chunks_exact(n)) {
+            let w = huber_weight(r, k_huber);
+            robust_cost += huber_cost(r, k_huber);
+            wrss += w * r * r;
+            wsum += w;
+            row[..n].copy_from_slice(jac);
+            normal.add(&row, w, r);
+        }
+        (self.jtwj, self.jtwr) = normal.finish();
+        self.robust_cost = robust_cost;
+        self.wrss = wrss;
+        self.wsum = wsum;
+    }
+
+    /// Residual and Jacobian row of patch pixel `k`.
+    fn pixel(&self, k: usize, n: usize) -> (f64, &[f64]) {
+        (self.residuals[k], &self.rows[k * n..(k + 1) * n])
+    }
+}
+
+/// Lane width of the tiles of [`NormalEquations`].
+const LANES: usize = 8;
+/// [`N_MAX`] rounded up to whole tiles.
+const N_PAD: usize = N_MAX.div_ceil(LANES) * LANES;
+/// Pixels whose rows are buffered before they are added to the sums.
+const ROW_BLOCK: usize = 8;
+
+/// `J^T W J` (lower triangle) and `J^T W r`, summed pixel by pixel.
+///
+/// Rows are buffered [`ROW_BLOCK`] at a time and added tile by tile, each
+/// tile of `J^T W J` held in registers across the block instead of being
+/// loaded and stored for every pixel. Every entry still receives the same
+/// products in pixel order, so the sums are those of the plain rank-1
+/// updates to the bit.
+struct NormalEquations {
+    n: usize,
+    /// Rows `i`, columns `j <= i` hold the sums; the rest of each tile is
+    /// scratch.
+    h: [[f64; N_PAD]; N_MAX],
+    g: [f64; N_MAX],
+    /// `w row_i` and `row_j` of the buffered pixels.
+    w_rows: [[f64; N_PAD]; ROW_BLOCK],
+    rows: [[f64; N_PAD]; ROW_BLOCK],
+    buffered: usize,
+}
+
+impl NormalEquations {
+    fn new(n: usize) -> Self {
+        Self {
+            n,
+            h: [[0.0; N_PAD]; N_MAX],
+            g: [0.0; N_MAX],
+            w_rows: [[0.0; N_PAD]; ROW_BLOCK],
+            rows: [[0.0; N_PAD]; ROW_BLOCK],
+            buffered: 0,
+        }
+    }
+
+    /// Add one pixel: Jacobian row `row` (first `n` entries), weight `w`,
+    /// residual `r`.
+    #[inline]
+    fn add(&mut self, row: &[f64; N_MAX], w: f64, r: f64) {
+        let n = self.n;
+        let b = self.buffered;
+        for i in 0..n {
+            let wi = w * row[i];
+            self.g[i] += wi * r;
+            self.w_rows[b][i] = wi;
+        }
+        self.rows[b][..n].copy_from_slice(&row[..n]);
+        self.buffered += 1;
+        if self.buffered == ROW_BLOCK {
+            self.flush();
+        }
+    }
+
+    /// Add the buffered rows to the sums.
+    fn flush(&mut self) {
+        let (n, nb) = (self.n, self.buffered);
+        for i in 0..n {
+            // Tiles covering columns 0..=i.
+            for j0 in (0..=i).step_by(LANES) {
+                let mut acc: [f64; LANES] = self.h[i][j0..j0 + LANES].try_into().unwrap();
+                for p in 0..nb {
+                    let wi = self.w_rows[p][i];
+                    let rj = &self.rows[p][j0..j0 + LANES];
+                    for l in 0..LANES {
+                        acc[l] += wi * rj[l];
+                    }
+                }
+                self.h[i][j0..j0 + LANES].copy_from_slice(&acc);
+            }
+        }
+        self.buffered = 0;
+    }
+
+    /// `J^T W J` (symmetric) and `J^T W r`.
+    fn finish(mut self) -> (DMatrix<f64>, DVector<f64>) {
+        self.flush();
+        let (n, h, g) = (self.n, &self.h, &self.g);
+        (
+            DMatrix::from_fn(n, n, |i, j| if j <= i { h[i][j] } else { h[j][i] }),
+            DVector::from_fn(n, |i, _| g[i]),
+        )
+    }
+}
+
+/// The robust cost `sum huber(r)` of [`Accumulated::evaluate`] (to the bit), from the
+/// model value alone: what a Levenberg–Marquardt trial step needs to be
+/// accepted or rejected. Not used by the solver: a value-only pass costs
+/// 0.31–0.58 of a full one (`value_pass_cost_ratio`), more than the share of
+/// trial steps that are rejected (about 0.3), so evaluating trials value
+/// first and the Jacobian only on acceptance would be slower.
+#[cfg(test)]
+fn robust_cost(model: &Model, pixels: &[PatchPixel], prm: &Params, scale: f64) -> Option<f64> {
+    let k_huber = HUBER_K * scale;
+    let pat = model.at(prm);
+    let mut cost = 0.0;
+    for px in pixels {
+        let (value, _) = photometry(&prm.lin, px.xi, pat.value(px.x)?);
+        cost += huber_cost(px.value - value, k_huber);
+    }
+    Some(cost)
 }
 
 fn median_abs(v: &[f64]) -> f64 {
@@ -1197,28 +1476,33 @@ fn prior_terms(layout: &Layout, prior: &Params) -> (DVector<f64>, DVector<f64>) 
 /// squares; returns the parameters with the solution and the residual sum of
 /// squares.
 fn solve_linear(
-    model: &Model<'_>,
+    model: &Model,
     pixels: &[PatchPixel],
     prm: &Params,
     layout: &Layout,
 ) -> Option<(Params, f64)> {
-    let mut ata = nalgebra::SMatrix::<f64, N_LIN, N_LIN>::zeros();
-    let mut atb = nalgebra::SVector::<f64, N_LIN>::zeros();
+    // The normal equations of the active coefficients only.
+    let active = layout.lin;
+    let mut normal = NormalEquations::new(active.len());
+    let mut row = [0.0f64; N_MAX];
     let mut btb = 0.0;
+    let pat = model.at(prm);
     for px in pixels {
-        let pe = model.pattern(px.x, prm)?;
-        let row = nalgebra::SVector::<f64, N_LIN>::from(lin_row(px.xi, pe.p));
-        ata += row * row.transpose();
-        atb += row * px.value;
+        let full = lin_row(px.xi, pat.value(px.x)?);
+        for (r, &k) in row.iter_mut().zip(active) {
+            *r = full[k];
+        }
+        normal.add(&row, 1.0, px.value);
         btb += px.value * px.value;
     }
+    let (ata_active, atb_active) = normal.finish();
     // Inactive coefficients are pinned to zero.
-    for k in 0..N_LIN {
-        if !layout.lin.contains(&k) {
-            ata.row_mut(k).fill(0.0);
-            ata.column_mut(k).fill(0.0);
-            ata[(k, k)] = 1.0;
-            atb[k] = 0.0;
+    let mut ata = nalgebra::SMatrix::<f64, N_LIN, N_LIN>::identity();
+    let mut atb = nalgebra::SVector::<f64, N_LIN>::zeros();
+    for (a, &ka) in active.iter().enumerate() {
+        atb[ka] = atb_active[a];
+        for (b, &kb) in active.iter().enumerate() {
+            ata[(ka, kb)] = ata_active[(a, b)];
         }
     }
     let sol = ata.cholesky()?.solve(&atb);
@@ -1230,8 +1514,8 @@ fn solve_linear(
 }
 
 /// The fixed parts of one marker's fit.
-struct Fitting<'a> {
-    model: Model<'a>,
+struct Fitting {
+    model: Model,
     pixels: Vec<PatchPixel>,
     layout: Layout,
     prior_info: DVector<f64>,
@@ -1248,10 +1532,24 @@ struct Solution {
     converged: bool,
 }
 
-impl Fitting<'_> {
-    fn accumulate(&self, prm: &Params, scale: f64) -> Result<Accumulated, PhotometricFailure> {
-        accumulate(&self.model, &self.pixels, prm, &self.layout, scale)
+impl Fitting {
+    /// Evaluate the model at `prm` into `acc`.
+    fn evaluate(&self, acc: &mut Accumulated, prm: &Params) -> Result<(), PhotometricFailure> {
+        acc.evaluate(&self.model, &self.pixels, prm, &self.layout)
             .ok_or(PhotometricFailure::DegenerateMap)
+    }
+
+    /// Evaluate the model at `prm` into `acc` and its normal equations at
+    /// `scale`.
+    fn accumulate(
+        &self,
+        acc: &mut Accumulated,
+        prm: &Params,
+        scale: f64,
+    ) -> Result<(), PhotometricFailure> {
+        self.evaluate(acc, prm)?;
+        acc.weigh(self.layout.n(), scale);
+        Ok(())
     }
 
     fn prior_cost(&self, v: &DVector<f64>) -> f64 {
@@ -1289,9 +1587,12 @@ impl Fitting<'_> {
         max_iterations: usize,
     ) -> Result<Solution, PhotometricFailure> {
         let n = self.layout.n();
-        let initial = self.accumulate(&prm, 1.0)?;
-        let mut scale = (MAD_TO_SIGMA * median_abs(&initial.residuals)).max(0.5);
-        let mut acc = self.accumulate(&prm, scale)?;
+        let mut acc = Accumulated::new();
+        self.evaluate(&mut acc, &prm)?;
+        let mut scale = (MAD_TO_SIGMA * median_abs(&acc.residuals)).max(0.5);
+        acc.weigh(n, scale);
+        // The trial point's evaluation; swapped with `acc` on acceptance.
+        let mut trial = Accumulated::new();
         let mut x = self.layout.pack(&prm);
         let mut cost = acc.robust_cost / (scale * scale) + self.prior_cost(&x);
         let mut lambda = 1e-3;
@@ -1320,18 +1621,18 @@ impl Fitting<'_> {
                 let delta = chol.solve(&grad);
                 let x_new = &x + &delta;
                 let prm_new = self.layout.unpack(&x_new, &prm);
-                let Ok(acc_new) = self.accumulate(&prm_new, scale) else {
+                if self.accumulate(&mut trial, &prm_new, scale).is_err() {
                     lambda *= 10.0;
                     continue;
-                };
-                let cost_new = acc_new.robust_cost * inv_s2 + self.prior_cost(&x_new);
+                }
+                let cost_new = trial.robust_cost * inv_s2 + self.prior_cost(&x_new);
                 if cost_new.is_finite() && cost_new <= cost {
                     converged = delta[0].abs().max(delta[1].abs()) < 1e-4
                         && delta[self.layout.sigma_index()].abs() < 1e-4
                         && (cost - cost_new) <= 1e-9 * cost.max(1.0);
                     x = x_new;
                     prm = prm_new;
-                    acc = acc_new;
+                    std::mem::swap(&mut acc, &mut trial);
                     cost = cost_new;
                     lambda = (lambda * 0.3).max(1e-7);
                     accepted = true;
@@ -1346,7 +1647,7 @@ impl Fitting<'_> {
             let new_scale = (MAD_TO_SIGMA * median_abs(&acc.residuals)).max(0.5);
             if iterations <= SCALE_UPDATE_ITERATIONS && (new_scale - scale).abs() > 0.02 * scale {
                 scale = new_scale;
-                acc = self.accumulate(&prm, scale)?;
+                acc.weigh(n, scale);
                 cost = acc.robust_cost / (scale * scale) + self.prior_cost(&x);
                 converged = false;
             }
@@ -1374,43 +1675,55 @@ impl PhotometricFit {
     }
 }
 
+impl Fitting {
+    /// The model, patch and parameter layout of a problem, with the seed
+    /// parameters and the masked fraction of the patch.
+    fn new(problem: &PhotometricProblem<'_>) -> Result<(Self, Params, f64), PhotometricFailure> {
+        let model = build_model(problem).ok_or(PhotometricFailure::DegenerateMap)?;
+        let (pixels, masked_fraction) = collect_patch(problem, &model);
+        let c_basis = match problem.codeword {
+            Some(_) => CBasis::full(),
+            None => CBasis::without_rotation(local_jacobian(&problem.local_map))
+                .ok_or(PhotometricFailure::DegenerateMap)?,
+        };
+        let layout = Layout::new(
+            c_basis,
+            problem.fit_radii,
+            problem.codeword.is_some(),
+            problem.cubic_background,
+            problem.anisotropic_blur,
+        );
+        if pixels.len() < 4 * layout.n() + 32 {
+            return Err(PhotometricFailure::InsufficientPixels);
+        }
+        let seed = Params {
+            p: problem.center_seed,
+            c: [[1.0, 0.0], [0.0, 1.0]],
+            log_sigma: 0.0,
+            aniso: [0.0; 2],
+            lin: [0.0; N_LIN],
+            radii: problem.radii,
+        };
+        let (prior_info, prior_mean) = prior_terms(&layout, &seed);
+        Ok((
+            Self {
+                model,
+                pixels,
+                layout,
+                prior_info,
+                prior_mean,
+            },
+            seed,
+            masked_fraction,
+        ))
+    }
+}
+
 /// Fit one marker.
 pub(crate) fn fit_marker(
     problem: &PhotometricProblem<'_>,
 ) -> Result<PhotometricFit, PhotometricFailure> {
-    let model = build_model(problem).ok_or(PhotometricFailure::DegenerateMap)?;
-    let (pixels, masked_fraction) = collect_patch(problem, &model);
-    let c_basis = match problem.codeword {
-        Some(_) => CBasis::full(),
-        None => CBasis::without_rotation(local_jacobian(&problem.local_map))
-            .ok_or(PhotometricFailure::DegenerateMap)?,
-    };
-    let layout = Layout::new(
-        c_basis,
-        problem.fit_radii,
-        problem.codeword.is_some(),
-        problem.cubic_background,
-        problem.anisotropic_blur,
-    );
-    if pixels.len() < 4 * layout.n() + 32 {
-        return Err(PhotometricFailure::InsufficientPixels);
-    }
-    let seed = Params {
-        p: problem.center_seed,
-        c: [[1.0, 0.0], [0.0, 1.0]],
-        log_sigma: 0.0,
-        aniso: [0.0; 2],
-        lin: [0.0; N_LIN],
-        radii: problem.radii,
-    };
-    let (prior_info, prior_mean) = prior_terms(&layout, &seed);
-    let fitting = Fitting {
-        model,
-        pixels,
-        layout,
-        prior_info,
-        prior_mean,
-    };
+    let (fitting, seed, masked_fraction) = Fitting::new(problem)?;
     let start = fitting.initial_params(&seed)?;
     let sol = fitting.solve(start, problem.max_iterations)?;
     let sigma = sol.prm.log_sigma.exp();
@@ -1451,222 +1764,13 @@ pub use residuals::PhotometricResidualSample;
 #[cfg(feature = "study")]
 pub(crate) use residuals::residual_samples;
 
+#[cfg(any(test, feature = "study"))]
+pub(crate) mod fixtures;
+
 #[cfg(test)]
-pub(super) mod tests {
+mod tests {
+    use super::fixtures::{SyntheticFit, *};
     use super::*;
-    use image::Luma;
-    use rand::{RngExt, SeedableRng};
-
-    /// Nominal default-board print: centerline radii 3.2 / 4.8 mm, 1.152 mm strokes.
-    pub(super) const RADII: PrintRadii = [2.624, 3.776, 4.224, 5.376];
-    pub(super) const CODEWORD: u16 = 0b1011_0010_1110_0100;
-    pub(super) const PITCH_SPACING_MM: f64 = 13.856_406;
-
-    pub(super) fn neighbors() -> Vec<InkDisc> {
-        (0..6)
-            .map(|k| {
-                let a = k as f64 * std::f64::consts::PI / 3.0;
-                InkDisc {
-                    center: [PITCH_SPACING_MM * a.cos(), PITCH_SPACING_MM * a.sin()],
-                    radius: RADII[3],
-                }
-            })
-            .collect()
-    }
-
-    /// Board-local mm → image px for a board tilted by `tilt_deg`, ≈3.45 px/mm,
-    /// marker imaged near (40, 40) of the patch.
-    pub(super) fn true_map(tilt_deg: f64, center: [f64; 2]) -> Mat3 {
-        let f = 1400.0;
-        let z = f / 3.45;
-        let (st, ct) = tilt_deg.to_radians().sin_cos();
-        // Rotation about the axis (cos 30°, sin 30°, 0), then a 10° roll.
-        let (ax, ay) = (30f64.to_radians().cos(), 30f64.to_radians().sin());
-        let t = [
-            [ct + ax * ax * (1.0 - ct), ax * ay * (1.0 - ct), ay * st],
-            [ax * ay * (1.0 - ct), ct + ay * ay * (1.0 - ct), -ax * st],
-            [-ay * st, ax * st, ct],
-        ];
-        let (sr, cr) = 10f64.to_radians().sin_cos();
-        let r = [
-            [cr * t[0][0] - sr * t[1][0], cr * t[0][1] - sr * t[1][1]],
-            [sr * t[0][0] + cr * t[1][0], sr * t[0][1] + cr * t[1][1]],
-            [t[2][0], t[2][1]],
-        ];
-        // The marker sits 60 mm off-axis so the projective terms are not zero.
-        let off = [60.0, -40.0];
-        let tx = r[0][0] * off[0] + r[0][1] * off[1];
-        let ty = r[1][0] * off[0] + r[1][1] * off[1];
-        let tz = z + r[2][0] * off[0] + r[2][1] * off[1];
-        // Image of the marker centre: (f tx / tz, f ty / tz); shift it to `center`.
-        let sx = center[0] - f * tx / tz;
-        let sy = center[1] - f * ty / tz;
-        [
-            [
-                f * r[0][0] + sx * r[2][0],
-                f * r[0][1] + sx * r[2][1],
-                f * tx + sx * tz,
-            ],
-            [
-                f * r[1][0] + sy * r[2][0],
-                f * r[1][1] + sy * r[2][1],
-                f * ty + sy * tz,
-            ],
-            [r[2][0], r[2][1], tz],
-        ]
-    }
-
-    /// Printed ink at board point `u`; `code = None` is a plain annulus.
-    fn ink(u: [f64; 2], code: Option<u16>) -> f64 {
-        let rho = u[0].hypot(u[1]);
-        for nb in neighbors() {
-            if (u[0] - nb.center[0]).hypot(u[1] - nb.center[1]) <= nb.radius {
-                return 1.0;
-            }
-        }
-        if rho < RADII[0] || rho > RADII[3] {
-            return 0.0;
-        }
-        if let Some(code) = code
-            && rho > RADII[1]
-            && rho < RADII[2]
-        {
-            let a = u[1].atan2(u[0]);
-            let s =
-                (((a + std::f64::consts::PI) / (2.0 * std::f64::consts::PI)) * 16.0).floor() as i64;
-            let s = s.rem_euclid(16) as u16;
-            return if (code >> s) & 1 == 1 { 0.0 } else { 1.0 };
-        }
-        1.0
-    }
-
-    /// Exact-geometry render: 8×8 supersampled coverage, Gaussian blur,
-    /// affine illumination, noise, 8-bit quantization.
-    fn render(
-        map: &Mat3,
-        size: u32,
-        blur: f64,
-        noise: f64,
-        seed: u64,
-        code: Option<u16>,
-    ) -> GrayImage {
-        quantize(&radiance(map, size, blur, code), size, noise, seed)
-    }
-
-    /// Noise-free radiance of the patch, row-major.
-    pub(super) fn radiance(map: &Mat3, size: u32, blur: f64, code: Option<u16>) -> Vec<f64> {
-        let inv = mat3_inverse(map).unwrap();
-        let pad = (5.0 * blur).ceil() as i64 + 2;
-        let n = size as i64 + 2 * pad;
-        let mut cov = vec![0.0f64; (n * n) as usize];
-        let ss = 8;
-        for y in 0..n {
-            for x in 0..n {
-                let mut acc = 0.0;
-                for sy in 0..ss {
-                    for sx in 0..ss {
-                        let px = (x - pad) as f64 + (sx as f64 + 0.5) / ss as f64 - 0.5;
-                        let py = (y - pad) as f64 + (sy as f64 + 0.5) / ss as f64 - 0.5;
-                        acc += ink(homography_project_rows(&inv, [px, py]).unwrap(), code);
-                    }
-                }
-                cov[(y * n + x) as usize] = acc / (ss * ss) as f64;
-            }
-        }
-        if blur > 0.0 {
-            let r = (4.0 * blur).ceil() as i64;
-            let k: Vec<f64> = (-r..=r)
-                .map(|i| (-((i * i) as f64) / (2.0 * blur * blur)).exp())
-                .collect();
-            let ks: f64 = k.iter().sum();
-            let mut tmp = vec![0.0; cov.len()];
-            for y in 0..n {
-                for x in 0..n {
-                    let mut a = 0.0;
-                    for (j, kv) in k.iter().enumerate() {
-                        let xx = (x + j as i64 - r).clamp(0, n - 1);
-                        a += kv * cov[(y * n + xx) as usize];
-                    }
-                    tmp[(y * n + x) as usize] = a / ks;
-                }
-            }
-            for y in 0..n {
-                for x in 0..n {
-                    let mut a = 0.0;
-                    for (j, kv) in k.iter().enumerate() {
-                        let yy = (y + j as i64 - r).clamp(0, n - 1);
-                        a += kv * tmp[(yy * n + x) as usize];
-                    }
-                    cov[(y * n + x) as usize] = a / ks;
-                }
-            }
-        }
-        let mut out = Vec::with_capacity((size * size) as usize);
-        for y in 0..size as i64 {
-            for x in 0..size as i64 {
-                let c = cov[((y + pad) * n + x + pad) as usize];
-                let illum = 1.0 + 0.004 * (x as f64 - 40.0);
-                out.push(105.0 * illum - 40.0 * illum * c);
-            }
-        }
-        out
-    }
-
-    /// Add Gaussian noise and quantize to 8 bits.
-    pub(super) fn quantize(radiance: &[f64], size: u32, noise: f64, seed: u64) -> GrayImage {
-        let mut rng = rand::rngs::StdRng::seed_from_u64(seed);
-        let mut img = GrayImage::new(size, size);
-        for y in 0..size {
-            for x in 0..size {
-                let v0 = radiance[(y * size + x) as usize];
-                let u1: f64 = rng.random_range(f64::EPSILON..1.0);
-                let u2: f64 = rng.random_range(0.0..1.0);
-                let g = (-2.0 * u1.ln()).sqrt() * (2.0 * std::f64::consts::PI * u2).cos();
-                let v = (v0 + noise * g).round().clamp(0.0, 255.0);
-                img.put_pixel(x, y, Luma([v as u8]));
-            }
-        }
-        img
-    }
-
-    /// A seed map with a 2 % scale and 2° rotation error, as a board
-    /// homography fitted over the whole image would carry locally.
-    pub(super) fn perturbed(map: &Mat3) -> Mat3 {
-        let (s, c) = (
-            2f64.to_radians().sin() * 1.02,
-            2f64.to_radians().cos() * 1.02,
-        );
-        let a = [[c, -s, 0.0], [s, c, 0.0], [0.0, 0.0, 1.0]];
-        let mut out = [[0.0; 3]; 3];
-        for i in 0..3 {
-            for j in 0..3 {
-                out[i][j] = (0..3).map(|k| map[i][k] * a[k][j]).sum();
-            }
-        }
-        out
-    }
-
-    pub(super) fn problem<'a>(
-        gray: &'a GrayImage,
-        map: Mat3,
-        seed: [f64; 2],
-        nbs: &'a [InkDisc],
-    ) -> PhotometricProblem<'a> {
-        PhotometricProblem {
-            gray,
-            local_map: map,
-            center_seed: seed,
-            codeword: Some(CODEWORD),
-            radii: RADII,
-            fit_radii: false,
-            cubic_background: false,
-            ink_discs: nbs,
-            anisotropic_blur: true,
-            patch_margin_mm: 1.5,
-            saturation_level: 250,
-            max_iterations: 30,
-        }
-    }
 
     #[test]
     fn step_curved_derivatives_match_finite_differences() {
@@ -1678,10 +1782,13 @@ pub(super) mod tests {
             (2.5, 1.0, 20.0),
             (-0.4, 0.8, f64::INFINITY),
         ] {
-            let s = step_curved(d, sigma, radius);
+            let step = |d: f64, sigma: f64, radius: f64| {
+                step_curved::<true>(d, sigma, 1.0 / sigma, 1.0 / radius)
+            };
+            let s = step(d, sigma, radius);
             let central = |f: &dyn Fn(f64) -> f64| (f(h) - f(-h)) / (2.0 * h);
-            let fd_d = central(&|e| step_curved(d + e, sigma, radius).value);
-            let fd_ls = central(&|e| step_curved(d, sigma * e.exp(), radius).value);
+            let fd_d = central(&|e| step(d + e, sigma, radius).value);
+            let fd_ls = central(&|e| step(d, sigma * e.exp(), radius).value);
             assert!((s.slope - fd_d).abs() < 1e-6, "slope {} vs {fd_d}", s.slope);
             assert!(
                 (s.dlog_sigma - fd_ls).abs() < 1e-6,
@@ -1689,13 +1796,61 @@ pub(super) mod tests {
                 s.dlog_sigma
             );
             if radius.is_finite() {
-                let fd_r = central(&|e| step_curved(d, sigma, radius + e).value);
+                let fd_r = central(&|e| step(d, sigma, radius + e).value);
                 assert!(
                     (s.dradius - fd_r).abs() < 1e-6,
                     "dradius {} vs {fd_r}",
                     s.dradius
                 );
             }
+        }
+    }
+
+    /// The comparison-based sector lookup is the `atan2` one wherever a point
+    /// is not within rounding of a sector boundary.
+    #[test]
+    fn sector_lookup_matches_atan2() {
+        use rand::{RngExt, SeedableRng};
+        let code = CodeBand::new(CODEWORD);
+        let mut rng = rand::rngs::StdRng::seed_from_u64(3);
+        let tau = 2.0 * std::f64::consts::PI;
+        for _ in 0..200_000 {
+            let u: [f64; 2] = [rng.random_range(-6.0..6.0), rng.random_range(-6.0..6.0)];
+            let pos = (u[1].atan2(u[0]) + std::f64::consts::PI) / tau * CODE_SECTORS as f64;
+            if (pos - pos.round()).abs() < 1e-9 {
+                continue;
+            }
+            let want = (pos.floor() as isize).rem_euclid(CODE_SECTORS as isize) as usize;
+            assert_eq!(code.sector(u), want, "{u:?}");
+        }
+        // Points on the boundary rays themselves, slightly off.
+        for s in 0..CODE_SECTORS {
+            let a = -std::f64::consts::PI + (s as f64 + 0.5) * tau / CODE_SECTORS as f64;
+            assert_eq!(code.sector([4.0 * a.cos(), 4.0 * a.sin()]), s);
+        }
+    }
+
+    /// The value-only pattern is the full one's value to the bit, and the
+    /// value-only robust cost is the normal equations' one.
+    #[test]
+    fn value_only_pattern_matches_the_full_one() {
+        for (coded, blur, fit_radii) in [(true, 1.0, true), (true, 3.0, false), (false, 2.0, true)]
+        {
+            let scene = SyntheticFit::new(coded, blur, fit_radii, false, 1.1);
+            let pb = scene.problem();
+            let (f, seed, _) = Fitting::new(&pb).unwrap();
+            let prm = f.initial_params(&seed).unwrap();
+            let pat = f.model.at(&prm);
+            for px in &f.pixels {
+                assert_eq!(
+                    pat.value(px.x).map(f64::to_bits),
+                    pat.eval(px.x).map(|e| e.p.to_bits())
+                );
+            }
+            let mut acc = Accumulated::new();
+            f.accumulate(&mut acc, &prm, 1.7).unwrap();
+            let cost = robust_cost(&f.model, &f.pixels, &prm, 1.7).unwrap();
+            assert_eq!(cost.to_bits(), acc.robust_cost.to_bits());
         }
     }
 
@@ -1786,23 +1941,6 @@ pub(super) mod tests {
         }
     }
 
-    /// `map` magnified `k` times about the image point `c`: the same marker
-    /// imaged `k` times larger.
-    fn magnified(map: &Mat3, k: f64, c: [f64; 2]) -> Mat3 {
-        let s = [
-            [k, 0.0, c[0] * (1.0 - k)],
-            [0.0, k, c[1] * (1.0 - k)],
-            [0.0, 0.0, 1.0],
-        ];
-        let mut out = [[0.0; 3]; 3];
-        for (i, row) in out.iter_mut().enumerate() {
-            for (j, v) in row.iter_mut().enumerate() {
-                *v = (0..3).map(|m| s[i][m] * map[m][j]).sum();
-            }
-        }
-        out
-    }
-
     /// A tilted plain annulus at every size from 20 to 111 px across: the
     /// fit converges within a few iterations and lands within the noise of
     /// the truth. Its rotation about the centre is fixed by the seed map
@@ -1859,7 +1997,7 @@ pub(super) mod tests {
 
 #[cfg(test)]
 mod monte_carlo {
-    use super::tests::*;
+    use super::fixtures::*;
     use super::*;
     use rand::{RngExt, SeedableRng};
 
@@ -2155,10 +2293,219 @@ mod monte_carlo {
     }
 }
 
+/// Pins the fit's numerical output on fixed synthetic problems, so that
+/// performance work on the model and the optimizer can show it leaves the
+/// result unchanged.
+#[cfg(test)]
+mod regression {
+    use super::fixtures::SyntheticFit;
+    use super::*;
+
+    /// `(coded, blur px, free radii, cubic background, magnification)`.
+    const CASES: [(bool, f64, bool, bool, f64); 18] = [
+        (true, 1.0, false, false, 1.1),
+        (true, 1.0, true, false, 1.1),
+        (true, 3.0, false, false, 1.1),
+        (true, 3.0, true, false, 1.1),
+        (false, 1.0, false, false, 1.1),
+        (false, 1.0, true, false, 1.1),
+        (false, 3.0, false, false, 1.1),
+        (false, 3.0, true, false, 1.1),
+        (true, 1.5, false, true, 1.1),
+        (true, 1.0, false, false, 2.45),
+        (true, 1.0, true, false, 2.45),
+        (true, 3.0, false, false, 2.45),
+        (true, 3.0, true, false, 2.45),
+        (false, 1.0, false, false, 2.45),
+        (false, 1.0, true, false, 2.45),
+        (false, 3.0, false, false, 2.45),
+        (false, 3.0, true, false, 2.45),
+        (false, 1.5, false, true, 2.45),
+    ];
+
+    /// What is pinned of one fit: centre x, y (px), sigma (px), anisotropy
+    /// a, b, radii r0, r1, r2 (mm), centre covariance xx, xy, yy (px²), its
+    /// white-residual counterpart xx, yy, the sigma variance (px²), and the
+    /// iteration count.
+    const N_OUT: usize = 15;
+
+    fn outputs(fit: &PhotometricFit) -> [f64; N_OUT] {
+        [
+            fit.center[0],
+            fit.center[1],
+            fit.blur.sigma_px,
+            fit.blur.anisotropy[0],
+            fit.blur.anisotropy[1],
+            fit.radii[0],
+            fit.radii[1],
+            fit.radii[2],
+            fit.center_cov[0][0],
+            fit.center_cov[0][1],
+            fit.center_cov[1][1],
+            fit.center_cov_white[0][0],
+            fit.center_cov_white[1][1],
+            fit.blur.cov[0][0],
+            fit.iterations as f64,
+        ]
+    }
+
+    /// Reference outputs, recorded on aarch64-apple-darwin before the A2
+    /// performance work (`PHOTOMETRIC_REGRESSION_PRINT=1` prints a fresh
+    /// table).
+    #[rustfmt::skip]
+    const REFERENCE: [[f64; N_OUT]; 18] = [
+        [44.310431572439285, 43.60241564422752, 1.036468679792307, -0.02198594807010741, -0.017567521999242455, 2.624, 3.776, 4.224, 7.065400433824391e-5, 3.2621960995938398e-6, 7.183650595340696e-5, 7.351652282722103e-5, 7.474693301838558e-5, 6.604693301019446e-5, 6.0],
+        [44.310606263534254, 43.602410587580955, 1.0415446513701683, -0.021365761298212514, -0.01796782530734167, 2.627416715002799, 3.7728249636688016, 4.225895317999177, 7.125890280083856e-5, 3.4064386766800504e-6, 7.193458498593012e-5, 7.412973035624915e-5, 7.483263394048408e-5, 9.393026329713914e-5, 7.0],
+        [44.28435153965655, 43.61014741011623, 3.020064910966959, -0.0015020046589086689, -0.0015137223711273137, 2.624, 3.776, 4.224, 0.0004827124868608025, -2.8828309755190016e-5, 0.00042443392684915737, 0.0005030084847587804, 0.0004422795602678865, 0.0011928850549211157, 7.0],
+        [44.28042176984371, 43.6091101555905, 3.039114293407327, -0.004224388076164866, 0.002078635368323672, 2.6284856693678265, 3.7530763250991512, 4.216183441014221, 0.0004939667879339668, -2.6417357101861066e-5, 0.0004257413016737334, 0.0005145010988301782, 0.00044343946370298883, 0.0018143432574471337, 7.0],
+        [44.29678486868635, 43.60184684940982, 1.0343036766499483, -0.03133621000678353, -0.04046594502663094, 2.624, 5.376, 5.376, 9.433958396617065e-5, -9.837501613039414e-7, 9.169021098700942e-5, 9.80949427166042e-5, 9.534010662660264e-5, 0.00010753291176439769, 6.0],
+        [44.29684987527698, 43.60187207372189, 1.034792253638033, -0.031521337614254075, -0.04040450595200367, 2.6259810727189974, 5.376, 5.376, 9.439555649689557e-5, -9.913931602381155e-7, 9.175547975860996e-5, 9.815636085318455e-5, 9.541110106956557e-5, 0.0001085432409545928, 6.0],
+        [44.28996853208966, 43.605221300210594, 3.0210551706160915, -0.0026061919017145822, -0.0054019021733535035, 2.624, 5.376, 5.376, 0.0003593273451989516, -6.166055878443223e-7, 0.0003469408119607131, 0.00037354164583415175, 0.0003606651250966909, 0.0013189597528136124, 7.0],
+        [44.28999552991523, 43.605142201967816, 3.0289561789477495, -0.0023910540562957464, -0.005437105031602022, 2.627044713695878, 5.376, 5.376, 0.0003590887669098791, -6.330932510481662e-7, 0.00034668814992542375, 0.0003734854149015034, 0.0003605876302692253, 0.0030892715754776505, 7.0],
+        [44.307433663561156, 43.609203971609936, 1.5147915129621714, -0.0076415601233920305, 0.00022163184836027365, 2.624, 3.776, 4.224, 0.00014823875269165857, 3.4622223314985796e-6, 0.00014583526987917869, 0.00015517329718833008, 0.00015265738049329594, 0.00011573415468851597, 6.0],
+        [98.30169627919338, 97.60821230547154, 1.0370233400273146, 0.0037523530490468473, -0.023515089379718756, 2.624, 3.776, 4.224, 1.831666772804859e-5, 1.2683482024038265e-6, 1.825351122502695e-5, 1.8491340680777473e-5, 1.8427581899381265e-5, 1.817869625876841e-5, 6.0],
+        [98.30205763671583, 97.60834376596986, 1.0369345784647908, 0.0037560627108534834, -0.02342456250381757, 2.6244316506273195, 3.775528406428804, 4.223173400757712, 1.842623839663301e-5, 1.3086738773862875e-6, 1.827290578525571e-5, 1.860280036592529e-5, 1.8447998506878513e-5, 1.8483227100316358e-5, 6.0],
+        [98.29779306656879, 97.6130872281456, 3.018218914951837, -0.0028455804651835817, -0.014590944255415994, 2.624, 3.776, 4.224, 7.747736856320729e-5, 1.9538510302917394e-6, 7.451313377037204e-5, 7.831554621915786e-5, 7.5319243282858e-5, 6.307010342870633e-5, 6.0],
+        [98.29905223048567, 97.61329128081175, 3.0242800813051174, -0.002889885056222888, -0.014596254469399432, 2.6273294660558904, 3.77159305128957, 4.221876440597619, 7.800951797472307e-5, 2.037817618646881e-6, 7.450605508334692e-5, 7.882439923563301e-5, 7.528433944771662e-5, 9.873765471735688e-5, 5.0],
+        [98.29553557265594, 97.60124834584735, 1.036576488285673, 0.008232119722041673, -0.018481338668689364, 2.624, 5.376, 5.376, 2.9051349996671426e-5, -1.1475698860524936e-7, 2.6925235373286204e-5, 2.9264102031697056e-5, 2.7122417212335577e-5, 2.8390958197047163e-5, 6.0],
+        [98.29554999066278, 97.60127730500574, 1.0366869343195717, 0.008215004955281241, -0.018491309252109848, 2.6244829907404994, 5.376, 5.376, 2.90478060086822e-5, -1.1476565400839436e-7, 2.6921259464956267e-5, 2.9262128796671664e-5, 2.7119892001368574e-5, 2.8417695885310746e-5, 6.0],
+        [98.296467826388, 97.60673472161535, 3.0160554680732234, -0.006858165442134246, -0.014799227731515041, 2.624, 5.376, 5.376, 9.155637616407109e-5, -3.283544983988474e-7, 8.580811434551175e-5, 9.255917499718685e-5, 8.674795360677021e-5, 0.0001098383995078222, 6.0],
+        [98.29660035135836, 97.6068018838901, 3.0183446533843323, -0.0067383793532330444, -0.014850235672023312, 2.6268405802071997, 5.376, 5.376, 9.151327122279123e-5, -3.330924832782487e-7, 8.575495638041954e-5, 9.250305642999366e-5, 8.668246105963693e-5, 0.00011207822575393312, 6.0],
+        [98.29937800966339, 97.60125013628377, 1.5274596310230468, -0.0017340591181116778, -0.018197787099412454, 2.624, 5.376, 5.376, 4.630687040335383e-5, -2.0556248250593347e-7, 4.309643042389531e-5, 4.662183521354198e-5, 4.338955882816912e-5, 4.576989218222437e-5, 6.0],
+    ];
+
+    #[test]
+    fn fit_outputs_match_the_recorded_reference() {
+        let print = std::env::var_os("PHOTOMETRIC_REGRESSION_PRINT").is_some();
+        let mut worst = [0.0f64; N_OUT];
+        for (case, &(coded, blur, fit_radii, cubic, k)) in CASES.iter().enumerate() {
+            let scene = SyntheticFit::new(coded, blur, fit_radii, cubic, k);
+            let fit = fit_marker(&scene.problem()).expect("synthetic fit");
+            let out = outputs(&fit);
+            if print {
+                println!("        {out:?},");
+                continue;
+            }
+            let want = &REFERENCE[case];
+            for (i, (got, want)) in out.iter().zip(want).enumerate() {
+                // Covariances relative, the rest absolute.
+                let dev = if (8..14).contains(&i) {
+                    (got / want - 1.0).abs()
+                } else {
+                    (got - want).abs()
+                };
+                worst[i] = worst[i].max(dev);
+            }
+        }
+        if print {
+            return;
+        }
+        eprintln!("largest deviation per output: {worst:?}");
+        // The iteration count is exact; geometry within 1e-6 px / mm and
+        // the covariances within 1e-4 relative. Changes that only reorder
+        // floating-point operations (or another platform's libm) move the
+        // fit by rounding, ~1e-12 px; a change of the optimizer's path or of
+        // the model moves it by far more.
+        assert_eq!(worst[14], 0.0, "iteration count changed");
+        for (i, &w) in worst[..8].iter().enumerate() {
+            assert!(w <= 1e-6, "output {i} deviates by {w}");
+        }
+        for (i, &w) in worst[8..14].iter().enumerate() {
+            assert!(w <= 1e-4, "covariance output {} deviates by {w}", i + 8);
+        }
+    }
+}
+
 #[cfg(test)]
 mod timing {
-    use super::tests::*;
+    use super::fixtures::*;
     use super::*;
+
+    /// Cost of a value-only pass (the robust cost of a trial step) over a
+    /// full pass (model, Jacobian and normal equations), min of interleaved
+    /// repetitions.
+    #[test]
+    #[ignore = "timing probe"]
+    fn value_pass_cost_ratio() {
+        use super::fixtures::SyntheticFit;
+        use std::hint::black_box;
+        for (coded, blur, k) in [
+            (true, 1.0, 1.1),
+            (true, 3.0, 1.1),
+            (false, 1.0, 1.1),
+            (false, 3.0, 1.1),
+            (true, 1.0, 2.45),
+            (false, 3.0, 2.45),
+        ] {
+            let scene = SyntheticFit::new(coded, blur, false, false, k);
+            let pb = scene.problem();
+            let (f, seed, _) = Fitting::new(&pb).unwrap();
+            let prm = f.initial_params(&seed).unwrap();
+            let (mut full, mut value) = (f64::MAX, f64::MAX);
+            let mut acc = Accumulated::new();
+            for _ in 0..60 {
+                let t = std::time::Instant::now();
+                f.accumulate(&mut acc, &prm, 1.0).unwrap();
+                black_box(&acc);
+                full = full.min(t.elapsed().as_secs_f64());
+                let t = std::time::Instant::now();
+                black_box(robust_cost(&f.model, &f.pixels, &prm, 1.0).unwrap());
+                value = value.min(t.elapsed().as_secs_f64());
+            }
+            eprintln!(
+                "coded {coded} blur {blur} k {k}: full {:.3} ms, value {:.3} ms, ratio {:.3}",
+                full * 1e3,
+                value * 1e3,
+                value / full
+            );
+        }
+    }
+
+    /// Split of one fit's time: setup (patch), initial blur search,
+    /// Levenberg–Marquardt, uncertainty; min of interleaved repetitions.
+    #[test]
+    #[ignore = "timing probe"]
+    fn fit_stage_split() {
+        use super::fixtures::SyntheticFit;
+        use std::hint::black_box;
+        use std::time::Instant;
+        for (coded, blur, fit_radii, cubic, k) in [
+            (true, 1.0, false, false, 1.1),
+            (true, 3.0, false, false, 1.1),
+            (false, 1.0, false, false, 1.1),
+            (false, 3.0, true, false, 1.1),
+            (true, 1.5, false, true, 1.1),
+            (true, 1.0, false, false, 2.45),
+            (false, 3.0, false, false, 2.45),
+        ] {
+            let scene = SyntheticFit::new(coded, blur, fit_radii, cubic, k);
+            let pb = scene.problem();
+            let mut best = [f64::MAX; 4];
+            for _ in 0..30 {
+                let t = Instant::now();
+                let (f, seed, _) = Fitting::new(&pb).unwrap();
+                best[0] = best[0].min(t.elapsed().as_secs_f64());
+                let t = Instant::now();
+                let start = f.initial_params(&seed).unwrap();
+                best[1] = best[1].min(t.elapsed().as_secs_f64());
+                let t = Instant::now();
+                let sol = f.solve(start, pb.max_iterations).unwrap();
+                best[2] = best[2].min(t.elapsed().as_secs_f64());
+                let t = Instant::now();
+                black_box(FitUncertainty::estimate(&f, &sol, 1.0).ok());
+                best[3] = best[3].min(t.elapsed().as_secs_f64());
+            }
+            let total: f64 = best.iter().sum();
+            eprintln!(
+                "coded {coded} blur {blur} free radii {fit_radii} cubic {cubic} k {k}: {:.2} ms = setup {:.1} % + initial {:.1} % + solve {:.1} % + uncertainty {:.1} %",
+                total * 1e3,
+                100.0 * best[0] / total,
+                100.0 * best[1] / total,
+                100.0 * best[2] / total,
+                100.0 * best[3] / total
+            );
+        }
+    }
 
     #[test]
     #[ignore = "timing probe"]

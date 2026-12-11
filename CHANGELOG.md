@@ -44,6 +44,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   coded-cell count. Both equal the cell count when every cell is coded.
 - **Breaking:** `CodedRingSpec` has the new public field `code_period`; struct
   literals add `code_period: NonZeroU32::MIN` to keep every cell coded.
+- The photometric centre fit (`--refine photometric`) is about 2.1× faster
+  per fit (geometric mean over 18 synthetic scenes, thread CPU time; now
+  2.4–6 ms at a 20 px outer radius, 10–26 ms at 45 px). Its stage on
+  `testdata/target_3_split_00.png` went from 2.2 s to 1.3 s. The pattern's
+  edges are evaluated in board millimetres with per-pass constants hoisted,
+  the code sector comes from comparisons instead of `atan2`, the initial
+  blur search uses a value-only pattern, the normal equations are summed in
+  tiles, and a fit reuses its evaluated Jacobian rows for the robust-scale
+  updates and the covariance instead of evaluating the model again. Fitted
+  centres, blur and covariances change by rounding only: at most 1.6e-10 px
+  in the golden snapshots, no marker added, dropped or relabelled.
+- New per-fit benchmark `cargo bench -p ringgrid --features study --bench
+  photometric_fit` (thread CPU time, so it holds under load) and a
+  regression test pinning the fit outputs of its scenes.
 
 ## [0.19.3] - 2026-12-11
 

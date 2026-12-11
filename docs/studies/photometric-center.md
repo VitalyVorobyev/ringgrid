@@ -229,6 +229,37 @@ The study output (`study` cargo feature, `PhotometricResidualMarker`) reports
 the residual ACF at lags 1–6 px per axis. (Until the stage moved into the
 pipeline they were fields of `PhotometricMetrics`.)
 
+### Cost per fit
+
+`cargo bench -p ringgrid --features study --bench photometric_fit` times one
+fit (seed to covariance) on 18 synthetic scenes: outer radius 20 and 45 px,
+coded and plain, blur 1 and 3 px, print radii fixed and free, and the cubic
+paper level. It measures the thread's CPU time, so the figures hold under
+load; the numbers below are criterion minima on an Apple M4 Pro at load
+average 20–35, and the regression test
+`regression::fit_outputs_match_the_recorded_reference` pins the outputs of
+the same scenes.
+
+| outer radius | blur 1 px | blur 3 px | cubic paper level |
+|---|---|---|---|
+| 20 px, coded | 3.7–4.4 ms | 5.4–5.9 ms | 4.4 ms |
+| 20 px, plain | 2.4–2.6 ms | 3.2–3.4 ms | — |
+| 45 px, coded | 14.8–15.1 ms | 15.6–25.6 ms | 21.4 ms |
+| 45 px, plain | 10.2–10.4 ms | 14.8–16.1 ms | — |
+
+Each fit is about 2.1× faster than the first implementation (geometric mean
+over the scenes, measured side by side). The time splits (the ignored
+`fit_stage_split` probe) into the initial blur search (12–27 %), the
+Levenberg–Marquardt solve (52–70 %) and the uncertainty (12–26 %). The solve
+is model passes: each evaluates the pattern and its Jacobian at every patch
+pixel and adds the pixel's rank-1 term to the normal equations; the
+value-only passes of the blur search cost 0.42–0.67 of a full pass. On
+`testdata/target_3_split_00.png` the stage fits 145 markers with
+`ringgrid-dev bench --refine photometric`, with a median of 15 full passes a
+fit (mean 16.4) after four value-only ones, where the first implementation
+ran a mean of 24.6 full passes; the stage went from 2.19–2.24 s to
+1.28–1.33 s of wall time there (three side-by-side runs at load 22–29).
+
 ### Model alternatives
 
 - **Iterated ray sampling with an erf/parabolic sub-pixel edge and a
@@ -242,8 +273,9 @@ pipeline they were fields of `PhotometricMetrics`.)
 - **Quadratic paper level by default.** Tested; it rescues glare-adjacent
   markers but costs precision on clean markers, so it is used only through
   the cubic retry.
-- **Default on.** Not yet: it costs a few ms per marker (≈6–15 ms per fit in
-  release, two passes when print radii are estimated).
+- **Default on.** Not yet: it costs a few ms per marker (≈2.5–6 ms per fit
+  in release at a 20 px outer radius, 10–26 ms at 45 px; see
+  [Cost per fit](#cost-per-fit)).
 - **Parallel models per target kind.** Rejected: the pattern is the target's
   ink layout, so one model with a derived pattern covers every kind; a plain
   marker is a coded one without a code band.

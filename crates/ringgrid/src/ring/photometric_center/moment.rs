@@ -130,8 +130,9 @@ pub(crate) fn ink_moment_center(
 mod tests {
     use super::*;
     use crate::ring::photometric_center::{
-        InkDisc, fit_marker, mat3_inverse,
-        tests::{CODEWORD, RADII, problem, quantize, radiance, true_map},
+        InkDisc, fit_marker,
+        fixtures::{CODEWORD, RADII, problem, quantize, radiance, true_map},
+        mat3_inverse,
     };
     use image::Luma;
 

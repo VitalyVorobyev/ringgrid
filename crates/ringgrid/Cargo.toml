@@ -73,6 +73,8 @@ approx = { workspace = true }
 imageproc = { workspace = true }
 rand = { workspace = true }
 criterion = "0.8"
+# Thread CPU time for the photometric fit benchmark, which runs on loaded machines.
+cpu-time = "1"
 jsonschema = { workspace = true }
 
 # Studies of the photometric fit that need its per-pixel residuals.
@@ -91,6 +93,12 @@ harness = false
 [[bench]]
 name = "detect_fixture"
 harness = false
+
+# Per-fit cost of the photometric centre fit on synthetic markers.
+[[bench]]
+name = "photometric_fit"
+harness = false
+required-features = ["study"]
 
 [[example]]
 name = "metrology_frame"

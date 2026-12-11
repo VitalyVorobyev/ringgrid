@@ -135,6 +135,14 @@ pub mod photometric_residuals {
     pub use crate::ring::photometric_center::PhotometricResidualSample;
 }
 
+/// Synthetic photometric-fit scenes for the `photometric_fit` benchmark
+/// (`study` feature). Not part of the stable API.
+#[cfg(feature = "study")]
+#[doc(hidden)]
+pub mod photometric_bench {
+    pub use crate::ring::photometric_center::fixtures::SyntheticFit;
+}
+
 // Configuration
 pub use conic::RansacConfig;
 pub use detector::{

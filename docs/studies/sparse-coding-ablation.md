@@ -1,5 +1,9 @@
 # Sparse-coding ablation: does a plain ring locate its centre better than a coded one?
 
+For the user-facing question this study feeds, which `k` to print (capacity,
+how much of the board must be in view to anchor, runtime), see
+[sparse-coded-targets.md](sparse-coded-targets.md).
+
 Step B0 of the sparse-coded-target investigation. The motivating claim is that
 plain rings give better sub-pixel centre precision than coded rings. Earlier
 comparisons varied ring size, blur, lattice and marker count together, so the

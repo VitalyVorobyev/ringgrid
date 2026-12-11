@@ -5,7 +5,9 @@
 - **Date:** 2026-12-11
 - **Author role:** pipeline-architect
 - **Supersedes:** none
-- **Evidence:** `docs/studies/sparse-coding-ablation.md` (PR #138)
+- **Evidence:** `docs/studies/sparse-coding-ablation.md` (PR #138);
+  choosing `k` (capacity, anchoring against the visible part of the board,
+  runtime): `docs/studies/sparse-coded-targets.md`
 
 ## Context
 

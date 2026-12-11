@@ -14,10 +14,16 @@ The rendering mirrors the library's printed target (``target_generation.rs``):
   radii) with a 16-sector code band between them, bright where the codeword bit
   is 1, IDs assigned in generation order (or from ``id_assignment``) and words
   read from the target's codebook profile in ``tools/codebook.json``;
+- a sparse coded target (``coding.code_period`` k >= 2, ADR-030) codes only the
+  cells whose two lattice indices are multiples of k from the first generated
+  cell; every other cell is a plain cell drawn as the coded marker's filled
+  footprint (a solid annulus from ``inner - w/2`` to ``outer + w/2``) and
+  carries no ID;
 - origin dots are filled disks at the positions the library derives.
 
 Ground truth is keyed by lattice coordinate (u, v) — axial (q, r) on hex — and,
-for coded targets, also carries the marker ID. The board frame matches
+for coded cells, also carries the marker ID (plain cells of a sparse target
+have none). The board frame matches
 ringgrid's TargetLayout: cells in generation order (top row first), the first
 cell at (0, 0) mm, +x right, +y down.
 
@@ -172,11 +178,25 @@ def load_codebook(profile: str):
     return words, data["profiles"]["base"]["n"]
 
 
-def marker_ids(coding: dict, n_cells: int):
-    """Codebook ID per cell: ``id_assignment`` when present, else sequential."""
-    ids = coding.get("id_assignment") or list(range(n_cells))
-    if len(ids) != n_cells:
-        raise ValueError(f"id_assignment has {len(ids)} entries for {n_cells} cells")
+def codes_cell(first, cell, code_period: int) -> bool:
+    """Whether ``cell`` carries a code: both lattice indices differ from the
+    first generated cell's by multiples of ``code_period``.
+
+    Mirrors ``CodedRingSpec::codes_cell``; ``tools/tests/test_gen_synth_target.py``
+    checks it against the Rust renderer. Python's ``%`` is already Euclidean for
+    a positive modulus.
+    """
+    return (cell[0] - first[0]) % code_period == 0 and (
+        (cell[1] - first[1]) % code_period == 0
+    )
+
+
+def marker_ids(coding: dict, n_coded: int):
+    """Codebook ID per coded cell, in generation order: ``id_assignment`` when
+    present, else sequential."""
+    ids = coding.get("id_assignment") or list(range(n_coded))
+    if len(ids) != n_coded:
+        raise ValueError(f"id_assignment has {len(ids)} entries for {n_coded} coded cells")
     return ids
 
 
@@ -208,12 +228,13 @@ def projected_window(H, mx, my, radius_mm, img_w, img_h):
 def ink_marker(window, dist_sq, dx, dy, marker, codeword, ring_half_width_mm):
     """Ink one marker into ``window`` (a view of the image)."""
     ro, ri = marker["outer_radius_mm"], marker["inner_radius_mm"]
+    h = ring_half_width_mm
     if codeword is None:
-        # Plain marker: filled annulus between the radii.
-        window[(dist_sq >= ri**2) & (dist_sq <= ro**2)] = INK
+        # Plain cell: a filled annulus between the radii. On a coded target
+        # (h > 0) it is the coded marker's footprint, gap inked in (ADR-030).
+        window[(dist_sq >= (ri - h) ** 2) & (dist_sq <= (ro + h) ** 2)] = INK
         return
 
-    h = ring_half_width_mm
     window[(dist_sq >= (ro - h) ** 2) & (dist_sq <= (ro + h) ** 2)] = INK
     window[(dist_sq >= (ri - h) ** 2) & (dist_sq <= (ri + h) ** 2)] = INK
     band = (dist_sq >= (ri + h) ** 2) & (dist_sq <= (ro - h) ** 2)
@@ -305,11 +326,21 @@ class Board:
         if self.coding["kind"] == "coded16":
             self.ring_half_width_mm = 0.5 * self.coding["ring_width_mm"]
             self.profile = self.coding.get("codebook_profile", "base")
+            self.code_period = int(self.coding.get("code_period", 1))
+            if self.code_period < 1:
+                raise ValueError("code_period must be at least 1")
             words, self.base_n = load_codebook(self.profile)
-            self.ids = marker_ids(self.coding, len(self.cells))
-            self.codewords = [words[i] for i in self.ids]
+            first = self.cells[0][:2]
+            coded = [
+                codes_cell(first, c[:2], self.code_period) for c in self.cells
+            ]
+            coded_ids = iter(marker_ids(self.coding, sum(coded)))
+            # Per cell, in generation order; None on a plain cell of a sparse target.
+            self.ids = [next(coded_ids) if c else None for c in coded]
+            self.codewords = [None if i is None else words[i] for i in self.ids]
         elif self.coding["kind"] == "plain":
             self.ring_half_width_mm = 0.0
+            self.code_period = None
             self.ids = None
             self.codewords = [None] * len(self.cells)
         else:
@@ -388,7 +419,7 @@ def generate_one_sample(idx, out_dir: Path, args, board: Board,
             "true_image_center": [float(ix), float(iy)],
             "visible": (0 <= ix < args.img_w) and (0 <= iy < args.img_h),
         }
-        if board.is_coded:
+        if board.is_coded and board.ids[i] is not None:
             cell["id"] = board.ids[i]
         gt_cells.append(cell)
 
@@ -423,6 +454,7 @@ def generate_one_sample(idx, out_dir: Path, args, board: Board,
     if board.is_coded:
         gt["codebook_profile"] = board.profile
         gt["codebook_base_n"] = board.base_n
+        gt["code_period"] = board.code_period
     with open(out_dir / f"gt_{idx:04d}.json", "w") as f:
         json.dump(gt, f, indent=2)
     return gt

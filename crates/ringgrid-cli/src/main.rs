@@ -1518,8 +1518,9 @@ struct BenchReport {
     source: String,
     /// Detection entry point timed: `detect` (single pass) or `detect_adaptive`.
     entry_point: &'static str,
-    /// Threads in the pool the parallel stages run on (`RAYON_NUM_THREADS`).
-    threads: usize,
+    /// Threads available to the parallel stages: `RAYON_NUM_THREADS` when
+    /// set to a positive number, else the machine's available parallelism.
+    threads_available: usize,
     /// How the per-image stage fields relate to `total_ms`.
     stage_timing: &'static str,
     images: Vec<BenchImageReport>,
@@ -1543,6 +1544,18 @@ fn median(samples: &mut [f64]) -> f64 {
     } else {
         0.5 * (samples[n / 2 - 1] + samples[n / 2])
     }
+}
+
+/// Threads the parallel stages may use, from what the user controls:
+/// `RAYON_NUM_THREADS` when set to a positive number, else the machine's
+/// available parallelism.
+fn threads_available() -> usize {
+    std::env::var("RAYON_NUM_THREADS")
+        .ok()
+        .and_then(|v| v.parse::<usize>().ok())
+        .filter(|&n| n > 0)
+        .or_else(|| std::thread::available_parallelism().ok().map(|n| n.get()))
+        .unwrap_or(1)
 }
 
 fn run_bench(args: &CliBenchArgs) -> CliResult<()> {
@@ -1652,7 +1665,7 @@ fn run_bench(args: &CliBenchArgs) -> CliResult<()> {
         } else {
             "detect"
         },
-        threads: rayon::current_num_threads(),
+        threads_available: threads_available(),
         stage_timing: if args.adaptive {
             ADAPTIVE_STAGE_TIMING
         } else {

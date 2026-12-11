@@ -94,7 +94,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `StageTimings` of multi-scale and adaptive calls: the proposal, fit/decode
   and finalize fields are documented as work summed over every tier and
   candidate, which with `parallel` can exceed the wall-clock `total_ms`.
-  `ringgrid-dev bench` reports the entry point, the thread count and this
+  `ringgrid-dev bench` reports the entry point, the threads available and this
   meaning with its numbers.
 - New per-fit benchmark `cargo bench -p ringgrid --features study --bench
   photometric_fit` (thread CPU time, so it holds under load) and a

@@ -381,7 +381,7 @@ impl Detector {
     /// The returned [`DetectionResult`] is identical to
     /// [`detect_adaptive`](Self::detect_adaptive); `diagnostics.markers` is
     /// positionally aligned 1:1 with `result.detected_markers`. Stage timings
-    /// are not measured in adaptive mode.
+    /// are summed over every candidate the adaptive search runs.
     pub fn detect_adaptive_with_diagnostics(
         &self,
         image: &GrayImage,
@@ -669,6 +669,43 @@ mod tests {
         assert!(timings.total_ms >= timings.proposal_ms);
         assert!(timings.total_ms >= timings.fit_decode_ms);
         assert!(timings.total_ms >= timings.finalize_ms);
+    }
+
+    /// Multi-scale and adaptive detection surface timings too: stages summed
+    /// over tiers/candidates, wall-clock total, and a photometric stage that
+    /// is exactly zero unless the method asks for it.
+    #[test]
+    fn multiscale_and_adaptive_populate_timings() {
+        let mut detector = Detector::new(TargetLayout::default_hex());
+        let img = draw_ring_image(128, 128, [64.0, 64.0], 24.0, 12.0);
+        let tiers = ScaleTiers::two_tier_standard();
+
+        for photometric in [false, true] {
+            detector.config_mut().circle_refinement = if photometric {
+                crate::CircleRefinementMethod::Photometric
+            } else {
+                crate::CircleRefinementMethod::ProjectiveCenter
+            };
+            let runs = [
+                detector.detect_multiscale(&img, &tiers).map(|_| ()),
+                detector.detect_adaptive(&img).map(|_| ()),
+            ];
+            assert!(runs.iter().all(Result::is_ok));
+            let timed = [
+                detector
+                    .detect_adaptive_with_diagnostics(&img)
+                    .expect("supported")
+                    .1
+                    .timings,
+                pipeline::detect_multiscale(&img, detector.config(), &tiers).timings,
+            ];
+            for timings in timed {
+                let t = timings.expect("multi-scale entry points surface timings");
+                assert!(t.proposal_ms > 0.0 && t.fit_decode_ms > 0.0 && t.finalize_ms > 0.0);
+                assert!(t.total_ms >= t.photometric_ms);
+                assert_eq!(t.photometric_ms > 0.0, photometric);
+            }
+        }
     }
 
     #[test]

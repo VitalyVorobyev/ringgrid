@@ -288,12 +288,15 @@ pub struct DetectionDiagnostics {
     pub photometric_print_radii_mm: Option<[f64; 4]>,
 }
 
-/// Wall-clock timing for the major single-pass detection stages, in milliseconds.
+/// Wall-clock timing for the major detection stages, in milliseconds.
 ///
-/// Returned inside [`DetectionDiagnostics`] from single-pass
-/// [`Detector::detect_with_diagnostics`](crate::Detector::detect_with_diagnostics).
-/// The three stage fields sum to approximately [`total_ms`](Self::total_ms);
-/// `total_ms` additionally captures minor inter-stage overhead.
+/// Returned inside [`DetectionDiagnostics`] from
+/// [`Detector::detect_with_diagnostics`](crate::Detector::detect_with_diagnostics)
+/// and from the multi-scale / adaptive entry points. The stage fields sum to
+/// approximately [`total_ms`](Self::total_ms); `total_ms` additionally captures
+/// minor inter-stage overhead. Multi-scale and adaptive detection report each
+/// stage summed over every scale tier (and adaptive candidate) they run, so
+/// the stage fields there are total work, while `total_ms` stays wall time.
 ///
 /// Timing uses a platform-portable clock and is therefore available on native
 /// and WASM targets alike.
@@ -309,8 +312,22 @@ pub struct StageTimings {
     /// completion, final H refit, geometric verify) wall-clock, in
     /// milliseconds.
     pub finalize_ms: f64,
-    /// End-to-end wall-clock for the whole single-pass detection, in milliseconds.
+    /// Photometric centre refinement stage (including the final homography
+    /// refit it triggers), in milliseconds; `0.0` when the stage did not run.
+    #[serde(default)]
+    pub photometric_ms: f64,
+    /// End-to-end wall-clock for the whole detection call, in milliseconds.
     pub total_ms: f64,
+}
+
+impl StageTimings {
+    /// Add `other`'s proposal, fit/decode and finalize time to `self`
+    /// (multi-scale and adaptive runs sum these over tiers and candidates).
+    pub(crate) fn add_stages(&mut self, other: &StageTimings) {
+        self.proposal_ms += other.proposal_ms;
+        self.fit_decode_ms += other.fit_decode_ms;
+        self.finalize_ms += other.finalize_ms;
+    }
 }
 
 impl DetectionResult {

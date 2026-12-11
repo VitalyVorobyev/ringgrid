@@ -48,10 +48,10 @@ pub(super) fn run(
     // recorded here covers fit/decode + finalize and is overwritten with the
     // full end-to-end total by the single-pass caller.
     result.timings = Some(StageTimings {
-        proposal_ms: 0.0,
         fit_decode_ms: duration_ms(fit_decode_elapsed),
         finalize_ms: duration_ms(finalize_elapsed),
         total_ms: duration_ms(total_elapsed),
+        ..StageTimings::default()
     });
 
     result
@@ -395,24 +395,36 @@ fn with_mapper(
 // ---------------------------------------------------------------------------
 
 /// Run a single scale tier through fit/decode and per-tier finalization
-/// (projective centers).
+/// (projective centers), adding the time of each stage to `timings`.
 ///
 /// Returns a raw marker list **without** grid labeling, completion, or final H
 /// refit. [`multiscale`] merges and finalizes across tiers.
 pub(crate) fn detect_premerge(
     gray: &GrayImage,
     config: &DetectConfig,
+    timings: &mut StageTimings,
 ) -> Vec<crate::detector::MarkerRecord> {
+    let proposal_start = Instant::now();
     let proposals = proposal_seeds_for_config(gray, config);
+    timings.proposal_ms += duration_ms(proposal_start.elapsed());
+
+    let fit_decode_start = Instant::now();
     let fit_markers =
         super::fit_decode::run(gray, config, None, proposals, DetectionSource::FitDecoded);
-    super::finalize::finalize_premerge(fit_markers, config)
+    timings.fit_decode_ms += duration_ms(fit_decode_start.elapsed());
+
+    let finalize_start = Instant::now();
+    let markers = super::finalize::finalize_premerge(fit_markers, config);
+    timings.finalize_ms += duration_ms(finalize_start.elapsed());
+    markers
 }
 
 /// The tier loop and merge of [`detect_multiscale`].
 fn multiscale(gray: &GrayImage, config: &DetectConfig, tiers: &ScaleTiers) -> PipelineResult {
     warn_center_correction_without_intrinsics(config, false);
 
+    let total_start = Instant::now();
+    let mut timings = StageTimings::default();
     let mut all_markers: Vec<crate::detector::MarkerRecord> = Vec::new();
 
     for tier in tiers.tiers() {
@@ -425,7 +437,7 @@ fn multiscale(gray: &GrayImage, config: &DetectConfig, tiers: &ScaleTiers) -> Pi
             "running scale tier"
         );
 
-        let tier_markers = detect_premerge(gray, &tier_config);
+        let tier_markers = detect_premerge(gray, &tier_config, &mut timings);
         tracing::debug!(n = tier_markers.len(), "tier produced markers before merge");
         all_markers.extend(tier_markers);
     }
@@ -439,6 +451,7 @@ fn multiscale(gray: &GrayImage, config: &DetectConfig, tiers: &ScaleTiers) -> Pi
         .fold(f64::INFINITY, f64::min);
     let dedup_radius = (min_tier_d * 0.6).max(config.advanced.dedup_radius);
 
+    let finalize_start = Instant::now();
     let merged = merge_multiscale_markers(all_markers, dedup_radius, MERGE_SIZE_K_NEIGHBORS);
 
     tracing::info!(
@@ -448,7 +461,11 @@ fn multiscale(gray: &GrayImage, config: &DetectConfig, tiers: &ScaleTiers) -> Pi
         "merged markers from all tiers"
     );
 
-    super::finalize::finalize_postmerge(gray, merged, config, None)
+    let mut result = super::finalize::finalize_postmerge(gray, merged, config, None);
+    timings.finalize_ms += duration_ms(finalize_start.elapsed());
+    timings.total_ms = duration_ms(total_start.elapsed());
+    result.timings = Some(timings);
+    result
 }
 
 /// Select adaptive scale tiers for one image.
@@ -668,6 +685,8 @@ fn adaptive(
     config: &DetectConfig,
     nominal_diameter_px: Option<f32>,
 ) -> PipelineResult {
+    let total_start = Instant::now();
+    let mut timings = StageTimings::default();
     let candidates = build_adaptive_candidates(gray, config, nominal_diameter_px);
     let mut results: Vec<PipelineResult> = Vec::with_capacity(candidates.len());
     let mut best: Option<(usize, AdaptiveCandidateScore)> = None;
@@ -675,6 +694,9 @@ fn adaptive(
 
     for candidate in candidates {
         let result = multiscale(gray, config, &candidate.tiers);
+        if let Some(candidate_timings) = &result.timings {
+            timings.add_stages(candidate_timings);
+        }
         let score = AdaptiveCandidateScore::of_reported(&result, config);
         if best
             .as_ref()
@@ -697,7 +719,11 @@ fn adaptive(
     );
 
     let mut result = results.swap_remove(best_index);
+    let join_start = Instant::now();
     super::finalize::join_anchored_candidates(&mut result, results, config);
+    timings.finalize_ms += duration_ms(join_start.elapsed());
+    timings.total_ms = duration_ms(total_start.elapsed());
+    result.timings = Some(timings);
     result
 }
 

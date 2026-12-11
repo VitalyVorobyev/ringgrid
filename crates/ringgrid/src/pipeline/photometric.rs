@@ -44,7 +44,9 @@ pub(super) fn finish(
         refine(gray, config, mapper, &mut result, residuals.as_deref_mut());
         // The stage is part of the end-to-end total.
         if let Some(timings) = result.timings.as_mut() {
-            timings.total_ms += duration_ms(start.elapsed());
+            let elapsed_ms = duration_ms(start.elapsed());
+            timings.photometric_ms = elapsed_ms;
+            timings.total_ms += elapsed_ms;
         }
     }
     let new_index = super::finalize::apply_output_contract(&mut result, config);

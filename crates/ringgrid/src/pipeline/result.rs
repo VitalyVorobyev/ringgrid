@@ -21,7 +21,15 @@ pub enum DetectionFrame {
     Working,
 }
 
-/// A detected marker: refined geometry plus the decoded ID.
+/// A detected marker: refined geometry plus the board cell it identifies.
+///
+/// On an anchored board a marker is identified by its **cell** —
+/// [`grid_coord`](Self::grid_coord) and [`board_xy_mm`](Self::board_xy_mm) —
+/// and [`id`](Self::id) is an attribute the cell may or may not carry: every
+/// cell of a fully coded target carries one, no cell of a plain target does,
+/// and on a sparse coded target
+/// ([`code_period`](crate::CodedRingSpec::code_period) above 1) only the
+/// coded cells do.
 ///
 /// This is the slim, stable primary output. Algorithm internals (fit metrics,
 /// decode metrics, raw edge sample points, stage provenance) live in the
@@ -31,26 +39,28 @@ pub enum DetectionFrame {
 /// The `center` field is always in image-pixel coordinates, regardless of
 /// whether a [`PixelMapper`](crate::PixelMapper) was used. When a mapper is
 /// active, `center_mapped` provides the working-frame (undistorted)
-/// coordinates. `board_xy_mm` provides board-space marker coordinates in
-/// millimeters when the decoded `id` is valid for the active
-/// [`TargetLayout`](crate::TargetLayout). Ellipses are in the working frame when
-/// a mapper is active.
+/// coordinates. `board_xy_mm` provides the marker's cell position on the board
+/// in millimeters, in the absolute board frame only. Ellipses are in the
+/// working frame when a mapper is active.
 #[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
 #[non_exhaustive]
 pub struct DetectedMarker {
-    /// Decoded marker ID (codebook index), or None if decoding was rejected.
+    /// Codebook ID of the marker's cell, when the cell carries one.
     ///
-    /// Plain (uncoded) targets carry no IDs; consumers key on
-    /// [`grid_coord`](Self::grid_coord) instead.
+    /// On an anchored board this is the cell's ID whether or not the ring's
+    /// own code band decoded (a decode naming another cell keeps the ring out
+    /// of the output); `None` on a cell without an ID — every cell of a plain
+    /// target, the uncoded cells of a sparse coded one. Consumers key on
+    /// [`grid_coord`](Self::grid_coord), which every identified marker has.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub id: Option<usize>,
-    /// Lattice cell coordinate `[u, v]` assigned to this marker, when grid
-    /// assignment succeeded.
+    /// Lattice cell coordinate `[u, v]` of this marker's ring (hex targets use
+    /// axial coordinates), when it was identified.
     ///
-    /// For coded targets this is the board-frame cell coordinate of the decoded
-    /// ID (hex targets use axial coordinates). For plain targets the frame is
-    /// given by [`DetectionResult::board_frame`]: board-frame when `Absolute`,
-    /// canonical relative frame when `RelativeCanonical`.
+    /// The frame is given by [`DetectionResult::board_frame`]: the board frame
+    /// when `Absolute` (every cell, with or without an ID), a canonical
+    /// relative frame when `RelativeCanonical` (plain targets whose origin
+    /// was not resolved).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub grid_coord: Option<[i32; 2]>,
     /// How far this marker's centre can be trusted, in [0, 1]: a product of
@@ -74,9 +84,12 @@ pub struct DetectedMarker {
     /// Marker center in mapper working coordinates, when a mapper is active.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub center_mapped: Option<[f64; 2]>,
-    /// Marker center on the physical board in millimeters `[x_mm, y_mm]`.
+    /// Centre of the marker's cell on the physical board, in millimeters
+    /// `[x_mm, y_mm]`.
     ///
-    /// Populated when `id` is present and valid for the active board layout.
+    /// Present for every marker identified in the absolute board frame — a
+    /// cell with an ID or without one; absent in the relative frame (a wrong
+    /// millimeter position is worse than none).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub board_xy_mm: Option<[f64; 2]>,
     /// Outer ellipse parameters.
@@ -186,12 +199,15 @@ pub struct MarkerDiagnostics {
 /// Reference frame of grid-labeled outputs (`grid_coord`, `board_xy_mm`, and
 /// the homography's source plane).
 ///
-/// Coded targets are always `Absolute`: decoded IDs anchor markers to physical
-/// board cells. Plain targets are `Absolute` only when the origin fiducials
-/// resolved the board origin and orientation; otherwise labeling is only known
-/// up to the board's rotational symmetry and a lattice translation, and outputs
-/// stay in a canonical relative frame (`board_xy_mm` is omitted — a wrong
-/// millimeter position is worse than none).
+/// A target whose cells carry codes — every cell, or a sparse sublattice — is
+/// always `Absolute`: decoded IDs anchor the board, and every labeled marker,
+/// on a cell with an ID or without, is identified by its board cell; a view
+/// its codes cannot anchor is reported without labels. A plain target is
+/// `Absolute` only when the origin fiducials resolved the board origin and
+/// orientation; otherwise labeling is only known up to the board's rotational
+/// symmetry and a lattice translation, and outputs stay in a canonical
+/// relative frame (`board_xy_mm` is omitted — a wrong millimeter position is
+/// worse than none).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum BoardFrame {

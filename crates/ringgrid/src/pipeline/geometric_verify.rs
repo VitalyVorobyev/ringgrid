@@ -20,9 +20,10 @@ use crate::ring::MAD_TO_SIGMA;
 use crate::target::TargetLayout;
 
 /// The lattice cell coordinate a marker is labeled with: the explicit grid
-/// label when present (plain targets; coded targets after board sync), else
-/// derived from the decoded ID. The single source of truth for cell-keyed
-/// stages (grid maps, completion seeds, geometric verify).
+/// label when present (every grid-labeled or completed marker, with or
+/// without an ID), else derived from its ID (the decode-anchored paths before
+/// board sync). The single source of truth for cell-keyed stages (grid maps,
+/// completion seeds, geometric verify).
 pub(crate) fn marker_cell_coord(m: &MarkerRecord, target: &TargetLayout) -> Option<Coord> {
     if let Some(c) = m.grid_coord {
         return Some(Coord::new(c[0], c[1]));
@@ -476,6 +477,17 @@ fn code_confirmed(m: &MarkerRecord) -> bool {
 /// markers there are almost all correct) it judges nothing. Decoded markers
 /// are never judged, and plain targets carry no decodes, so there it is a
 /// no-op by construction.
+///
+/// On a sparse coded target the confirmed markers are the coded cells, `k`
+/// lattice steps apart, and the test is unchanged: it judges a ring — on a
+/// cell with an ID or without — whenever [`UNCONFIRMED_MIN_SUPPORT`] decoded
+/// rings lie within [`UNCONFIRMED_RADIUS`] steps. The neighbourhood (36 hex /
+/// 48 rect cells) then holds at most 10 (hex) / 16 (rect) coded cells at
+/// `k = 2` — an interior uncoded ring whose neighbours decode is judged — and
+/// at most 6 / 8 at `k = 3`, where almost nothing is: those rings are judged
+/// by the cell-keyed homography tests alone, the protection a plain target's
+/// rings have. The radius is not scaled by `k`: the test rests on distortion
+/// being close to projective over a few cells (ADR-030).
 ///
 /// Positions are each marker's `board_xy_mm`, the plane `final_h` and the
 /// other tests use (a board-frame cell's millimetre position on coded

@@ -333,6 +333,9 @@ def generate_one_sample(idx, out_dir: Path, args, board: Board,
     x0, y0, x1, y1 = board.bounds_mm()
     draw_radius_mm = board.marker["outer_radius_mm"] + board.ring_half_width_mm
     board_span = max(x1 - x0, y1 - y0) + 2.0 * draw_radius_mm
+    if args.board_span_mm is not None:
+        # Pin the framing so targets whose markers differ in size share one scene.
+        board_span = args.board_span_mm
 
     # gen_synth's homography centers board coords around (0, 0); compose a
     # shift of the board center plus a full in-plane rotation for origin-
@@ -456,6 +459,13 @@ def main() -> None:
         type=float,
         default=180.0,
         help="Uniform in-plane rotation range (± degrees).",
+    )
+    ap.add_argument(
+        "--board_span_mm",
+        type=float,
+        default=None,
+        help="Framing span (mm) that sets the pixel scale; default derives it from "
+        "the board extent plus the marker draw radius, so it moves with marker size.",
     )
     ap.add_argument("--seed", type=int, default=7)
     args = ap.parse_args()

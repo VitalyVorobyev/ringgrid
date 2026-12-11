@@ -154,6 +154,13 @@ impl ResidualGrid {
             q_odd: vec![0.0; width * height * n],
             inside_odd: vec![false; width * height],
         };
+        // The reported rows of `a_inv` and the columns of `l`, contiguous
+        // (`l` is column-major: column k is `l_cols[k n..(k + 1) n]`).
+        let a_rows: Vec<Vec<f64>> = reported
+            .iter()
+            .map(|&k| a_inv.row(k).iter().copied().collect())
+            .collect();
+        let l_cols = l.as_slice();
         // The solution's own residuals and Jacobian rows (at `sol.prm`).
         let k_huber = HUBER_K * sol.scale;
         for (k, px) in fitting.pixels.iter().enumerate() {
@@ -161,11 +168,13 @@ impl ResidualGrid {
             let sw = huber_weight(r, k_huber).sqrt();
             let idx = (px.x[1] as i64 - y0) as usize * width + (px.x[0] as i64 - x0) as usize;
             let z = &mut grid.z[idx * n_reported..(idx + 1) * n_reported];
-            for (zk, &k) in z.iter_mut().zip(reported) {
-                *zk = sw * (0..n).map(|j| a_inv[(k, j)] * row[j]).sum::<f64>();
+            for (zk, a_row) in z.iter_mut().zip(&a_rows) {
+                *zk = sw * a_row.iter().zip(row).map(|(a, r)| a * r).sum::<f64>();
             }
-            for k in 0..n {
-                grid.q[idx * n + k] = sw * (k..n).map(|j| l[(j, k)] * row[j]).sum::<f64>();
+            let q = &mut grid.q[idx * n..(idx + 1) * n];
+            for (k, qk) in q.iter_mut().enumerate() {
+                let l_col = &l_cols[k * n + k..(k + 1) * n];
+                *qk = sw * l_col.iter().zip(&row[k..]).map(|(a, r)| a * r).sum::<f64>();
             }
             grid.e[idx] = sw * r;
             grid.inside[idx] = true;

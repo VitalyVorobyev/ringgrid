@@ -97,10 +97,18 @@ Rules, stage by stage (`pipeline/finalize/`, `detector/completion.rs`):
   `require_perfect_decode` applies to cells with an ID, a refit that decodes
   on a cell without one is rejected (`DecodeOnUncodedCell`), and local support
   is required by cells with an ID and by every refit of the board sweep.
-- **Correspondence sync** (`finalize/common.rs`). A marker with an ID takes
-  that ID's cell; an ID that contradicts the marker's label is cleared with
-  the label. A marker without an ID keeps its label only on a cell without an
-  ID. Fail closed: no output carries an ID and a cell that disagree.
+  For an anchored plain target this is new (it used to grow without the pool
+  and without the sweep). Measured on the GT-checked plain views
+  (`plain_partial_views`, `plain_anchor_blur`): 6 of 18 change, +53 cells
+  (largest centre error 0.78 px), one view also drops 20 (net +11); every
+  reported position stays within a quarter spacing of the truth. The
+  target-matrix benchmark's plain cases are identical.
+- **Correspondence sync** (`finalize/common.rs`). In the absolute frame a
+  marker with an ID takes that ID's cell; an ID that contradicts the marker's
+  label is cleared with the label. A marker without an ID keeps its label
+  only on a board cell without an ID (off the board, or on a coded cell, it
+  is cleared). In the relative frame (unanchored plain) labels are kept.
+  Fail closed: no output carries an ID and a cell that disagree.
 - **Marker fixup** (inner-as-outer recovery + axis-ratio filter) runs on every
   path; a recovered refit whose decode contradicts its cell is rejected.
 - **Geometric verify.** Cell-keyed; unchanged. The code-confirmed-neighbourhood

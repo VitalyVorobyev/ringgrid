@@ -136,7 +136,7 @@ impl ImageGradient {
                 let max_mag = gradient.max_magnitude();
                 (gradient, max_mag)
             })
-            .filter(|&(_, max_mag)| !(max_mag < 1e-6));
+            .filter(|&(_, max_mag)| max_mag >= 1e-6);
         Self {
             width,
             height,

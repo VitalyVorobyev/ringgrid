@@ -22,6 +22,7 @@ use crate::detector::{
 };
 use crate::homography::homography_project_rows;
 use crate::marker::codec::Codebook;
+use crate::parallel::map_ordered;
 use crate::pipeline::BoardFrame;
 use crate::pipeline::stats::median_f64;
 use crate::pixelmap::PixelMapper;
@@ -459,24 +460,6 @@ fn build_tasks(
         });
     }
     tasks
-}
-
-/// `f` over `items`, results in input order: on rayon's global thread pool
-/// with the `parallel` feature, sequentially without.
-///
-/// Every call must be independent of the others (here: one marker's fit,
-/// reading only shared inputs), so both builds return bit-identical results;
-/// anything folded over the results is folded afterwards, in input order.
-fn map_ordered<T: Sync, R: Send>(items: &[T], f: impl Fn(&T) -> R + Sync + Send) -> Vec<R> {
-    #[cfg(feature = "parallel")]
-    {
-        use rayon::iter::{IntoParallelRefIterator, ParallelIterator};
-        items.par_iter().map(f).collect()
-    }
-    #[cfg(not(feature = "parallel"))]
-    {
-        items.iter().map(f).collect()
-    }
 }
 
 /// How a marker is fitted.

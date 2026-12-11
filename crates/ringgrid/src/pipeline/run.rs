@@ -7,6 +7,7 @@ use crate::detector::dedup::{MERGE_SIZE_K_NEIGHBORS, merge_multiscale_markers};
 use crate::detector::marker_build::DetectionSource;
 #[cfg(feature = "study")]
 use crate::detector::photometric_refine::StudySink;
+use crate::parallel::map_ordered;
 use crate::pixelmap::{PixelMapper, estimate_self_undistort};
 use crate::proposal::Proposal;
 use std::collections::HashSet;
@@ -302,10 +303,10 @@ fn multiscale_on(
     let gray = image.gray();
 
     let total_start = Instant::now();
-    let mut timings = StageTimings::default();
-    let mut all_markers: Vec<crate::detector::MarkerRecord> = Vec::new();
 
-    for tier in tiers.tiers() {
+    // Tiers are independent until the merge: run them as an ordered map
+    // (in parallel with the `parallel` feature) and concatenate in tier order.
+    let per_tier = map_ordered(tiers.tiers(), |tier| {
         let mut tier_config = config.clone();
         tier_config.set_marker_scale_prior(tier.prior);
 
@@ -315,8 +316,15 @@ fn multiscale_on(
             "running scale tier"
         );
 
-        let tier_markers = detect_premerge(image, &tier_config, &mut timings);
+        let mut tier_timings = StageTimings::default();
+        let tier_markers = detect_premerge(image, &tier_config, &mut tier_timings);
         tracing::debug!(n = tier_markers.len(), "tier produced markers before merge");
+        (tier_markers, tier_timings)
+    });
+    let mut timings = StageTimings::default();
+    let mut all_markers: Vec<crate::detector::MarkerRecord> = Vec::new();
+    for (tier_markers, tier_timings) in per_tier {
+        timings.add_stages(&tier_timings);
         all_markers.extend(tier_markers);
     }
 
@@ -573,16 +581,23 @@ fn adaptive(
     // One proposal image for every candidate's tiers and the scale probe.
     let image = ProposalImage::new(gray);
     let candidates = build_adaptive_candidates(&image, config, nominal_diameter_px);
+
+    // Candidates are independent until selection: run and score them as an
+    // ordered map (in parallel with the `parallel` feature), then select and
+    // join sequentially in candidate order, exactly as a sequential loop would.
+    let runs = map_ordered(&candidates, |candidate| {
+        let result = multiscale_on(&image, config, &candidate.tiers);
+        let score = AdaptiveCandidateScore::of_reported(&result, config);
+        (result, score)
+    });
     let mut results: Vec<PipelineResult> = Vec::with_capacity(candidates.len());
     let mut best: Option<(usize, AdaptiveCandidateScore)> = None;
     let mut best_label = "<none>";
 
-    for candidate in candidates {
-        let result = multiscale_on(&image, config, &candidate.tiers);
+    for (candidate, (result, score)) in candidates.iter().zip(runs) {
         if let Some(candidate_timings) = &result.timings {
             timings.add_stages(candidate_timings);
         }
-        let score = AdaptiveCandidateScore::of_reported(&result, config);
         if best
             .as_ref()
             .is_none_or(|(_, best_score)| score.is_better_than(best_score))

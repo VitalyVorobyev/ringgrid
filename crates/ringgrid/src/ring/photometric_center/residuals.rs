@@ -76,10 +76,10 @@ pub(crate) fn residual_samples(
     let mut out = Vec::with_capacity(pixels.len());
     let pat = model.at(prm);
     for px in &pixels {
-        let Some(pe) = pat.eval(px.x) else {
+        let Some(ink) = pat.value(px.x) else {
             continue;
         };
-        let (value, _) = photometry(&prm.lin, px.xi, pe.p);
+        let (value, _) = photometry(&prm.lin, px.xi, ink);
         let dx = [px.x[0] - prm.p[0], px.x[1] - prm.p[1]];
         let y = [
             model.h0[0] + c[0][0] * dx[0] + c[0][1] * dx[1],
@@ -160,7 +160,7 @@ pub(crate) fn residual_samples(
             y: px.x[1] as i32,
             observed: px.value as f32,
             model: value as f32,
-            ink: pe.p as f32,
+            ink: ink as f32,
             radius: (rho / r_out) as f32,
             angle: u[1].atan2(u[0]) as f32,
             d_inner: d_inner as f32,

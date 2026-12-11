@@ -284,8 +284,11 @@ struct Step {
 /// annulus without noise, the free inner radius is within 0.03 % up to
 /// `σ = 0.3 r0` (first order alone: −0.26 %; −3 % at `σ = 0.4 r0` either
 /// way, where the hole is blurred as a whole and no local expansion holds).
+///
+/// `D` selects the derivatives in the blur and the radius; without them
+/// (`D = false`) they are zero and the value and slope are the same.
 #[inline]
-fn step_curved(d: f64, s: f64, inv_s: f64, inv_radius: f64) -> Step {
+fn step_curved<const D: bool>(d: f64, s: f64, inv_s: f64, inv_radius: f64) -> Step {
     // Beyond `MAX_EDGE_CURVATURE` the expansion carries no accuracy; holding
     // ε there keeps the edge width positive.
     let curvature = s * inv_radius;
@@ -311,6 +314,15 @@ fn step_curved(d: f64, s: f64, inv_s: f64, inv_radius: f64) -> Step {
         };
     }
     let (cdf, pdf) = norm_cdf_pdf(arg);
+    let slope = pdf * width * inv_s;
+    if !D {
+        return Step {
+            value: cdf,
+            slope,
+            dlog_sigma: 0.0,
+            dradius: 0.0,
+        };
+    }
     // d arg / d log sigma and d arg / d radius (ε = sigma / radius when not held).
     let (darg_dls, darg_dr) = if curved {
         (
@@ -322,7 +334,7 @@ fn step_curved(d: f64, s: f64, inv_s: f64, inv_radius: f64) -> Step {
     };
     Step {
         value: cdf,
-        slope: pdf * width * inv_s,
+        slope,
         dlog_sigma: pdf * darg_dls,
         dradius: pdf * darg_dr,
     }
@@ -497,9 +509,9 @@ impl Local<'_> {
     }
 
     /// The edge from its parts; `None` when the map is degenerate across it
-    /// (`|g|` below 1e-12 mm per px).
+    /// (`|g|` below 1e-12 mm per px). `dlog_aniso` only when `D`.
     #[inline]
-    fn finish(&self, v: [f64; 2], g: [f64; 2], gsq: f64, gq: f64) -> Option<Edge> {
+    fn finish<const D: bool>(&self, v: [f64; 2], g: [f64; 2], gsq: f64, gq: f64) -> Option<Edge> {
         if gsq < 1e-24 {
             return None;
         }
@@ -508,22 +520,27 @@ impl Local<'_> {
         let inv_s = 1.0 / s;
         // d log s / d a = (g0^2 - g1^2) / (2 |g|^2 q), d log s / d b =
         // g0 g1 / (|g|^2 q), and 1 / (|g|^2 q) = sigma^2 / s^2.
-        let inv_gq = sigma * sigma * inv_s * inv_s;
+        let dlog_aniso = if D {
+            let inv_gq = sigma * sigma * inv_s * inv_s;
+            [
+                0.5 * (g[0] * g[0] - g[1] * g[1]) * inv_gq,
+                g[0] * g[1] * inv_gq,
+            ]
+        } else {
+            [0.0; 2]
+        };
         Some(Edge {
             v,
             s,
             inv_s,
-            dlog_aniso: [
-                0.5 * (g[0] * g[0] - g[1] * g[1]) * inv_gq,
-                g[0] * g[1] * inv_gq,
-            ],
+            dlog_aniso,
         })
     }
 
     #[inline]
-    fn edge(&self, n: [f64; 2]) -> Option<Edge> {
+    fn edge<const D: bool>(&self, n: [f64; 2]) -> Option<Edge> {
         let (v, g, gsq, gq) = self.edge_parts(n);
-        self.finish(v, g, gsq, gq)
+        self.finish::<D>(v, g, gsq, gq)
     }
 }
 
@@ -675,8 +692,22 @@ struct PatternAt<'p> {
 }
 
 impl PatternAt<'_> {
+    /// Ink coverage at pixel `x` (the value of [`Self::eval`] without its
+    /// derivatives, to the bit).
+    #[inline]
+    fn value(&self, x: [f64; 2]) -> Option<f64> {
+        self.pattern::<false>(x).map(|pe| pe.p)
+    }
+
     /// Ink coverage and derivatives at pixel `x`.
+    #[inline]
     fn eval(&self, x: [f64; 2]) -> Option<PatternEval> {
+        self.pattern::<true>(x)
+    }
+
+    /// Ink coverage at pixel `x`, with its derivatives when `D` (zero
+    /// otherwise). One implementation for both, so the value cannot diverge.
+    fn pattern<const D: bool>(&self, x: [f64; 2]) -> Option<PatternEval> {
         let (model, prm, blur) = (self.model, self.prm, self.blur);
         let dx = [x[0] - prm.p[0], x[1] - prm.p[1]];
         let c = &prm.c;
@@ -701,9 +732,9 @@ impl PatternAt<'_> {
         }
         let inv_rho = 1.0 / rho;
         let (v, g, gsq, gq) = local.edge_parts([u[0] * inv_rho, u[1] * inv_rho]);
-        let er = local.finish(v, g, gsq, gq)?;
+        let er = local.finish::<D>(v, g, gsq, gq)?;
         let r = &prm.radii;
-        let s = |k: usize| step_curved(rho - r[k], er.s, er.inv_s, self.inv_radii[k]);
+        let s = |k: usize| step_curved::<D>(rho - r[k], er.s, er.inv_s, self.inv_radii[k]);
 
         // Ink annulus [r0, r3]: Phi(d0) - Phi(d3).
         let s0 = s(0);
@@ -711,7 +742,9 @@ impl PatternAt<'_> {
         out.p = s0.value - s3.value;
         let mut radial_slope = s0.slope - s3.slope;
         let mut radial_dls = s0.dlog_sigma - s3.dlog_sigma;
-        out.d_radii[0] = s0.dradius - s0.slope;
+        if D {
+            out.d_radii[0] = s0.dradius - s0.slope;
+        }
 
         // Board-mm reach of a blurred edge (|g| is mm per image px), with
         // slack for the anisotropy of the local map.
@@ -723,30 +756,35 @@ impl PatternAt<'_> {
             let s2 = s(2);
             let band = s1.value - s2.value;
             if band > 1e-9 || s1.slope != 0.0 || s2.slope != 0.0 {
-                let ang = code.angular(u, reach_mm, self.reach_sq, &local);
+                let ang = code.angular::<D>(u, reach_mm, self.reach_sq, &local);
                 out.p -= band * ang.theta;
-                radial_slope -= (s1.slope - s2.slope) * ang.theta;
-                radial_dls -= (s1.dlog_sigma - s2.dlog_sigma) * ang.theta;
-                out.dlog_sigma -= band * ang.dlog_sigma;
-                for k in 0..2 {
-                    out.grad_y[k] -= band * ang.grad_y[k];
-                    out.d_aniso[k] -= band * ang.d_aniso[k];
+                if D {
+                    radial_slope -= (s1.slope - s2.slope) * ang.theta;
+                    radial_dls -= (s1.dlog_sigma - s2.dlog_sigma) * ang.theta;
+                    out.dlog_sigma -= band * ang.dlog_sigma;
+                    for k in 0..2 {
+                        out.grad_y[k] -= band * ang.grad_y[k];
+                        out.d_aniso[k] -= band * ang.d_aniso[k];
+                    }
+                    out.d_radii[1] = (s1.slope - s1.dradius) * ang.theta;
+                    out.d_radii[2] = (s2.dradius - s2.slope) * ang.theta;
                 }
-                out.d_radii[1] = (s1.slope - s1.dradius) * ang.theta;
-                out.d_radii[2] = (s2.dradius - s2.slope) * ang.theta;
             }
         }
-        out.grad_y[0] += radial_slope * er.v[0];
-        out.grad_y[1] += radial_slope * er.v[1];
-        out.add_dlog_sigma(radial_dls, &er);
+        if D {
+            out.grad_y[0] += radial_slope * er.v[0];
+            out.grad_y[1] += radial_slope * er.v[1];
+            out.add_dlog_sigma(radial_dls, &er);
+        }
 
-        add_ink_discs(&model.ink_discs, u, reach_mm, &local, &mut out);
+        add_ink_discs::<D>(&model.ink_discs, u, reach_mm, &local, &mut out);
         Some(out)
     }
 }
 
-/// Add the blurred coverage of the surrounding ink discs.
-fn add_ink_discs(
+/// Add the blurred coverage of the surrounding ink discs (and its
+/// derivatives when `D`).
+fn add_ink_discs<const D: bool>(
     ink_discs: &[Disc],
     u: [f64; 2],
     reach_mm: f64,
@@ -771,14 +809,16 @@ fn add_ink_discs(
         }
         let rho_n = rho_sq.sqrt();
         let inv_rho_n = 1.0 / rho_n;
-        let Some(e) = local.edge([un[0] * inv_rho_n, un[1] * inv_rho_n]) else {
+        let Some(e) = local.edge::<D>([un[0] * inv_rho_n, un[1] * inv_rho_n]) else {
             continue;
         };
-        let sn = step_curved(rho_n - disc.radius, e.s, e.inv_s, disc.inv_radius);
+        let sn = step_curved::<D>(rho_n - disc.radius, e.s, e.inv_s, disc.inv_radius);
         out.p += 1.0 - sn.value;
-        out.grad_y[0] -= sn.slope * e.v[0];
-        out.grad_y[1] -= sn.slope * e.v[1];
-        out.add_dlog_sigma(-sn.dlog_sigma, &e);
+        if D {
+            out.grad_y[0] -= sn.slope * e.v[0];
+            out.grad_y[1] -= sn.slope * e.v[1];
+            out.add_dlog_sigma(-sn.dlog_sigma, &e);
+        }
     }
 }
 
@@ -792,8 +832,14 @@ struct Angular {
 
 impl CodeBand {
     /// Blurred paper indicator of the code sectors at board point `u`, with its
-    /// gradient in `y` and derivatives in the blur parameters.
-    fn angular(&self, u: [f64; 2], reach_mm: f64, reach_sq: f64, local: &Local<'_>) -> Angular {
+    /// gradient in `y` and derivatives in the blur parameters when `D`.
+    fn angular<const D: bool>(
+        &self,
+        u: [f64; 2],
+        reach_mm: f64,
+        reach_sq: f64,
+        local: &Local<'_>,
+    ) -> Angular {
         let mut out = Angular {
             theta: self.bits[self.sector(u)],
             grad_y: [0.0; 2],
@@ -816,12 +862,15 @@ impl CodeBand {
             if t_mm * t_mm > reach_sq * gq {
                 continue;
             }
-            let Some(e) = local.finish(v, g, gsq, gq) else {
+            let Some(e) = local.finish::<D>(v, g, gsq, gq) else {
                 continue;
             };
-            let st = step_curved(t_mm, e.s, e.inv_s, 0.0);
+            let st = step_curved::<D>(t_mm, e.s, e.inv_s, 0.0);
             let heaviside = if t_mm >= 0.0 { 1.0 } else { 0.0 };
             out.theta += tr.delta * (st.value - heaviside);
+            if !D {
+                continue;
+            }
             out.grad_y[0] += tr.delta * st.slope * e.v[0];
             out.grad_y[1] += tr.delta * st.slope * e.v[1];
             let dls = tr.delta * st.dlog_sigma;
@@ -1185,6 +1234,17 @@ fn pixel_row(
     Some(px.value - value)
 }
 
+/// Huber loss of a residual.
+#[inline]
+fn huber_cost(r: f64, k_huber: f64) -> f64 {
+    let ar = r.abs();
+    if ar <= k_huber {
+        0.5 * r * r
+    } else {
+        k_huber * (ar - 0.5 * k_huber)
+    }
+}
+
 /// Huber IRLS weight of a residual.
 #[inline]
 fn huber_weight(r: f64, k_huber: f64) -> f64 {
@@ -1228,13 +1288,8 @@ fn accumulate(
     for px in pixels {
         let r = pixel_row(&pat, px, layout, &mut row)?;
         residuals.push(r);
-        let ar = r.abs();
         let w = huber_weight(r, k_huber);
-        robust_cost += if ar <= k_huber {
-            0.5 * r * r
-        } else {
-            k_huber * (ar - 0.5 * k_huber)
-        };
+        robust_cost += huber_cost(r, k_huber);
         wrss += w * r * r;
         wsum += w;
         for i in 0..n {
@@ -1255,6 +1310,24 @@ fn accumulate(
         wrss,
         wsum,
     })
+}
+
+/// The robust cost `sum huber(r)` of [`accumulate`] (to the bit), from the
+/// model value alone: what a Levenberg–Marquardt trial step needs to be
+/// accepted or rejected. Not used by the solver: a value-only pass costs
+/// 0.31–0.58 of a full one (`value_pass_cost_ratio`), more than the share of
+/// trial steps that are rejected (about 0.3), so evaluating trials value
+/// first and the Jacobian only on acceptance would be slower.
+#[cfg(test)]
+fn robust_cost(model: &Model, pixels: &[PatchPixel], prm: &Params, scale: f64) -> Option<f64> {
+    let k_huber = HUBER_K * scale;
+    let pat = model.at(prm);
+    let mut cost = 0.0;
+    for px in pixels {
+        let (value, _) = photometry(&prm.lin, px.xi, pat.value(px.x)?);
+        cost += huber_cost(px.value - value, k_huber);
+    }
+    Some(cost)
 }
 
 fn median_abs(v: &[f64]) -> f64 {
@@ -1304,8 +1377,8 @@ fn solve_linear(
     let mut btb = 0.0;
     let pat = model.at(prm);
     for px in pixels {
-        let pe = pat.eval(px.x)?;
-        let row = nalgebra::SVector::<f64, N_LIN>::from(lin_row(px.xi, pe.p));
+        let p = pat.value(px.x)?;
+        let row = nalgebra::SVector::<f64, N_LIN>::from(lin_row(px.xi, p));
         ata += row * row.transpose();
         atb += row * px.value;
         btb += px.value * px.value;
@@ -1472,43 +1545,55 @@ impl PhotometricFit {
     }
 }
 
+impl Fitting {
+    /// The model, patch and parameter layout of a problem, with the seed
+    /// parameters and the masked fraction of the patch.
+    fn new(problem: &PhotometricProblem<'_>) -> Result<(Self, Params, f64), PhotometricFailure> {
+        let model = build_model(problem).ok_or(PhotometricFailure::DegenerateMap)?;
+        let (pixels, masked_fraction) = collect_patch(problem, &model);
+        let c_basis = match problem.codeword {
+            Some(_) => CBasis::full(),
+            None => CBasis::without_rotation(local_jacobian(&problem.local_map))
+                .ok_or(PhotometricFailure::DegenerateMap)?,
+        };
+        let layout = Layout::new(
+            c_basis,
+            problem.fit_radii,
+            problem.codeword.is_some(),
+            problem.cubic_background,
+            problem.anisotropic_blur,
+        );
+        if pixels.len() < 4 * layout.n() + 32 {
+            return Err(PhotometricFailure::InsufficientPixels);
+        }
+        let seed = Params {
+            p: problem.center_seed,
+            c: [[1.0, 0.0], [0.0, 1.0]],
+            log_sigma: 0.0,
+            aniso: [0.0; 2],
+            lin: [0.0; N_LIN],
+            radii: problem.radii,
+        };
+        let (prior_info, prior_mean) = prior_terms(&layout, &seed);
+        Ok((
+            Self {
+                model,
+                pixels,
+                layout,
+                prior_info,
+                prior_mean,
+            },
+            seed,
+            masked_fraction,
+        ))
+    }
+}
+
 /// Fit one marker.
 pub(crate) fn fit_marker(
     problem: &PhotometricProblem<'_>,
 ) -> Result<PhotometricFit, PhotometricFailure> {
-    let model = build_model(problem).ok_or(PhotometricFailure::DegenerateMap)?;
-    let (pixels, masked_fraction) = collect_patch(problem, &model);
-    let c_basis = match problem.codeword {
-        Some(_) => CBasis::full(),
-        None => CBasis::without_rotation(local_jacobian(&problem.local_map))
-            .ok_or(PhotometricFailure::DegenerateMap)?,
-    };
-    let layout = Layout::new(
-        c_basis,
-        problem.fit_radii,
-        problem.codeword.is_some(),
-        problem.cubic_background,
-        problem.anisotropic_blur,
-    );
-    if pixels.len() < 4 * layout.n() + 32 {
-        return Err(PhotometricFailure::InsufficientPixels);
-    }
-    let seed = Params {
-        p: problem.center_seed,
-        c: [[1.0, 0.0], [0.0, 1.0]],
-        log_sigma: 0.0,
-        aniso: [0.0; 2],
-        lin: [0.0; N_LIN],
-        radii: problem.radii,
-    };
-    let (prior_info, prior_mean) = prior_terms(&layout, &seed);
-    let fitting = Fitting {
-        model,
-        pixels,
-        layout,
-        prior_info,
-        prior_mean,
-    };
+    let (fitting, seed, masked_fraction) = Fitting::new(problem)?;
     let start = fitting.initial_params(&seed)?;
     let sol = fitting.solve(start, problem.max_iterations)?;
     let sigma = sol.prm.log_sigma.exp();
@@ -1554,7 +1639,7 @@ pub(crate) mod fixtures;
 
 #[cfg(test)]
 mod tests {
-    use super::fixtures::*;
+    use super::fixtures::{SyntheticFit, *};
     use super::*;
 
     #[test]
@@ -1567,8 +1652,9 @@ mod tests {
             (2.5, 1.0, 20.0),
             (-0.4, 0.8, f64::INFINITY),
         ] {
-            let step =
-                |d: f64, sigma: f64, radius: f64| step_curved(d, sigma, 1.0 / sigma, 1.0 / radius);
+            let step = |d: f64, sigma: f64, radius: f64| {
+                step_curved::<true>(d, sigma, 1.0 / sigma, 1.0 / radius)
+            };
             let s = step(d, sigma, radius);
             let central = |f: &dyn Fn(f64) -> f64| (f(h) - f(-h)) / (2.0 * h);
             let fd_d = central(&|e| step(d + e, sigma, radius).value);
@@ -1611,6 +1697,29 @@ mod tests {
         for s in 0..CODE_SECTORS {
             let a = -std::f64::consts::PI + (s as f64 + 0.5) * tau / CODE_SECTORS as f64;
             assert_eq!(code.sector([4.0 * a.cos(), 4.0 * a.sin()]), s);
+        }
+    }
+
+    /// The value-only pattern is the full one's value to the bit, and the
+    /// value-only robust cost is the normal equations' one.
+    #[test]
+    fn value_only_pattern_matches_the_full_one() {
+        for (coded, blur, fit_radii) in [(true, 1.0, true), (true, 3.0, false), (false, 2.0, true)]
+        {
+            let scene = SyntheticFit::new(coded, blur, fit_radii, false, 1.1);
+            let pb = scene.problem();
+            let (f, seed, _) = Fitting::new(&pb).unwrap();
+            let prm = f.initial_params(&seed).unwrap();
+            let pat = f.model.at(&prm);
+            for px in &f.pixels {
+                assert_eq!(
+                    pat.value(px.x).map(f64::to_bits),
+                    pat.eval(px.x).map(|e| e.p.to_bits())
+                );
+            }
+            let acc = f.accumulate(&prm, 1.7).unwrap();
+            let cost = robust_cost(&f.model, &f.pixels, &prm, 1.7).unwrap();
+            assert_eq!(cost.to_bits(), acc.robust_cost.to_bits());
         }
     }
 
@@ -2180,6 +2289,44 @@ mod regression {
 mod timing {
     use super::fixtures::*;
     use super::*;
+
+    /// Cost of a value-only pass (the robust cost of a trial step) over a
+    /// full pass (model, Jacobian and normal equations), min of interleaved
+    /// repetitions.
+    #[test]
+    #[ignore = "timing probe"]
+    fn value_pass_cost_ratio() {
+        use super::fixtures::SyntheticFit;
+        use std::hint::black_box;
+        for (coded, blur, k) in [
+            (true, 1.0, 1.1),
+            (true, 3.0, 1.1),
+            (false, 1.0, 1.1),
+            (false, 3.0, 1.1),
+            (true, 1.0, 2.45),
+            (false, 3.0, 2.45),
+        ] {
+            let scene = SyntheticFit::new(coded, blur, false, false, k);
+            let pb = scene.problem();
+            let (f, seed, _) = Fitting::new(&pb).unwrap();
+            let prm = f.initial_params(&seed).unwrap();
+            let (mut full, mut value) = (f64::MAX, f64::MAX);
+            for _ in 0..60 {
+                let t = std::time::Instant::now();
+                black_box(f.accumulate(&prm, 1.0).unwrap());
+                full = full.min(t.elapsed().as_secs_f64());
+                let t = std::time::Instant::now();
+                black_box(robust_cost(&f.model, &f.pixels, &prm, 1.0).unwrap());
+                value = value.min(t.elapsed().as_secs_f64());
+            }
+            eprintln!(
+                "coded {coded} blur {blur} k {k}: full {:.3} ms, value {:.3} ms, ratio {:.3}",
+                full * 1e3,
+                value * 1e3,
+                value / full
+            );
+        }
+    }
 
     #[test]
     #[ignore = "timing probe"]

@@ -1278,8 +1278,7 @@ fn accumulate(
     let n = layout.n();
     let k_huber = HUBER_K * scale;
     let mut residuals = Vec::with_capacity(pixels.len());
-    let mut h = [[0.0f64; N_MAX]; N_MAX];
-    let mut g = [0.0f64; N_MAX];
+    let mut normal = NormalEquations::new(n);
     let mut robust_cost = 0.0;
     let mut wrss = 0.0;
     let mut wsum = 0.0;
@@ -1292,16 +1291,9 @@ fn accumulate(
         robust_cost += huber_cost(r, k_huber);
         wrss += w * r * r;
         wsum += w;
-        for i in 0..n {
-            let wi = w * row[i];
-            g[i] += wi * r;
-            for j in 0..=i {
-                h[i][j] += wi * row[j];
-            }
-        }
+        normal.add(&row, w, r);
     }
-    let jtwj = DMatrix::from_fn(n, n, |i, j| if j <= i { h[i][j] } else { h[j][i] });
-    let jtwr = DVector::from_fn(n, |i, _| g[i]);
+    let (jtwj, jtwr) = normal.finish();
     Some(Accumulated {
         residuals,
         jtwj,
@@ -1310,6 +1302,93 @@ fn accumulate(
         wrss,
         wsum,
     })
+}
+
+/// Lane width of the tiles of [`NormalEquations`].
+const LANES: usize = 8;
+/// [`N_MAX`] rounded up to whole tiles.
+const N_PAD: usize = N_MAX.div_ceil(LANES) * LANES;
+/// Pixels whose rows are buffered before they are added to the sums.
+const ROW_BLOCK: usize = 8;
+
+/// `J^T W J` (lower triangle) and `J^T W r`, summed pixel by pixel.
+///
+/// Rows are buffered [`ROW_BLOCK`] at a time and added tile by tile, each
+/// tile of `J^T W J` held in registers across the block instead of being
+/// loaded and stored for every pixel. Every entry still receives the same
+/// products in pixel order, so the sums are those of the plain rank-1
+/// updates to the bit.
+struct NormalEquations {
+    n: usize,
+    /// Rows `i`, columns `j <= i` hold the sums; the rest of each tile is
+    /// scratch.
+    h: [[f64; N_PAD]; N_MAX],
+    g: [f64; N_MAX],
+    /// `w row_i` and `row_j` of the buffered pixels.
+    w_rows: [[f64; N_PAD]; ROW_BLOCK],
+    rows: [[f64; N_PAD]; ROW_BLOCK],
+    buffered: usize,
+}
+
+impl NormalEquations {
+    fn new(n: usize) -> Self {
+        Self {
+            n,
+            h: [[0.0; N_PAD]; N_MAX],
+            g: [0.0; N_MAX],
+            w_rows: [[0.0; N_PAD]; ROW_BLOCK],
+            rows: [[0.0; N_PAD]; ROW_BLOCK],
+            buffered: 0,
+        }
+    }
+
+    /// Add one pixel: Jacobian row `row` (first `n` entries), weight `w`,
+    /// residual `r`.
+    #[inline]
+    fn add(&mut self, row: &[f64; N_MAX], w: f64, r: f64) {
+        let n = self.n;
+        let b = self.buffered;
+        for i in 0..n {
+            let wi = w * row[i];
+            self.g[i] += wi * r;
+            self.w_rows[b][i] = wi;
+        }
+        self.rows[b][..n].copy_from_slice(&row[..n]);
+        self.buffered += 1;
+        if self.buffered == ROW_BLOCK {
+            self.flush();
+        }
+    }
+
+    /// Add the buffered rows to the sums.
+    fn flush(&mut self) {
+        let (n, nb) = (self.n, self.buffered);
+        for i in 0..n {
+            // Tiles covering columns 0..=i.
+            for j0 in (0..=i).step_by(LANES) {
+                let mut acc: [f64; LANES] = self.h[i][j0..j0 + LANES].try_into().unwrap();
+                for p in 0..nb {
+                    let wi = self.w_rows[p][i];
+                    let rj = &self.rows[p][j0..j0 + LANES];
+                    for l in 0..LANES {
+                        acc[l] += wi * rj[l];
+                    }
+                }
+                self.h[i][j0..j0 + LANES].copy_from_slice(&acc);
+            }
+        }
+        self.buffered = 0;
+    }
+
+    /// `J^T W J` (symmetric) and `J^T W r`.
+    fn finish(mut self) -> (DMatrix<f64>, DVector<f64>) {
+        self.flush();
+        let (n, h, g) = (self.n, &self.h, &self.g);
+        (
+            DMatrix::from_fn(n, n, |i, j| if j <= i { h[i][j] } else { h[j][i] }),
+            DVector::from_fn(n, |i, _| g[i]),
+        )
+    }
 }
 
 /// The robust cost `sum huber(r)` of [`accumulate`] (to the bit), from the

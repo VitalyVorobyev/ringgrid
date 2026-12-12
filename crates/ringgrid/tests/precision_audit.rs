@@ -8,6 +8,10 @@
 //!   catalogue plus the operating-range grid and asserts the same contract
 //!   with per-group recall floors:
 //!   `cargo test --release -p ringgrid --test precision_audit -- --ignored precision_full_sweep --nocapture`
+//! - `nonsquare_rect_matrix` (`--ignored`, ~1 min in release) runs small
+//!   non-square rect boards (plain with and without dots, coded, sparse)
+//!   through blur, tilt and in-plane rotation and asserts no wrong output:
+//!   `cargo test --release -p ringgrid --test precision_audit -- --ignored nonsquare_rect_matrix --nocapture`
 //! - Cross-build comparison: `export_precision_scenes` writes every scene
 //!   (`image.png`, `target.json`, `gt.json`, and a `manifest.tsv` of
 //!   `name  dmin  dmax`) under `$RINGGRID_PRECISION_DIR`; run any detector
@@ -25,7 +29,9 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::PathBuf;
 
 use image::GrayImage;
-use precision::{Boards, Case, Score, Truth, catalogue, render_case, score, summary};
+use precision::{
+    Boards, Case, NonSquare, Score, Truth, catalogue, nonsquare_cases, render_case, score, summary,
+};
 use ringgrid::{CircleRefinementMethod, DetectConfig, Detector, MarkerScalePrior, ScaleMode};
 use serde_json::Value;
 
@@ -205,6 +211,88 @@ fn precision_full_sweep() {
     let rows = run_cases(&cases);
     println!("{}", report(&rows));
     assert_precision(&rows, RECALL_FLOORS);
+}
+
+/// Score `cases` on `threads` workers (each with its own board rasters), in
+/// case order.
+fn run_cases_parallel(cases: &[Case], threads: usize) -> Vec<(Truth, Score)> {
+    let next = std::sync::Mutex::new(cases.iter().enumerate());
+    let rows = std::sync::Mutex::new(Vec::new());
+    std::thread::scope(|scope| {
+        for _ in 0..threads {
+            scope.spawn(|| {
+                let mut boards = Boards::default();
+                loop {
+                    let Some((i, case)) = next.lock().expect("lock").next() else {
+                        break;
+                    };
+                    let (image, truth) = render_case(case, &mut boards);
+                    let s = score(&truth, &detect_json(case, &image));
+                    rows.lock().expect("lock").push((i, truth, s));
+                }
+            });
+        }
+    });
+    let mut rows = rows.into_inner().expect("lock");
+    rows.sort_by_key(|r| r.0);
+    rows.into_iter().map(|(_, t, s)| (t, s)).collect()
+}
+
+/// Non-square rect boards (6×7, 5×8, 8×12 plain with and without origin
+/// dots, a 6×9 coded and an 8×12 sparse coded board) in full view: 108
+/// views each over ring size, blur, tilt and in-plane rotation. Prints views,
+/// labeled (any board frame), anchored (absolute frame) and wrong outputs
+/// per board and per roll, then one `CASE` line per scene; asserts no wrong
+/// output anywhere.
+#[test]
+#[ignore = "matrix; run in release with --ignored --nocapture"]
+fn nonsquare_rect_matrix() {
+    let cases: Vec<Case> = NonSquare::ALL
+        .into_iter()
+        .flat_map(nonsquare_cases)
+        .collect();
+    let threads = std::env::var("PRECISION_THREADS")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(8);
+    let rows = run_cases_parallel(&cases, threads);
+    // (views, labeled, anchored, wrong, recall sum)
+    let mut by_board: BTreeMap<String, (usize, usize, usize, usize, f64)> = BTreeMap::new();
+    let mut by_roll: BTreeMap<String, (usize, usize, usize, usize, f64)> = BTreeMap::new();
+    for (t, s) in &rows {
+        for e in [
+            by_board.entry(t.board.clone()).or_default(),
+            by_roll.entry(t.group.clone()).or_default(),
+        ] {
+            e.0 += 1;
+            e.1 += usize::from(s.frame != "none");
+            e.2 += usize::from(s.frame == "absolute");
+            e.3 += s.n_wrong();
+            e.4 += s.recall();
+        }
+    }
+    let table = |title: &str, m: &BTreeMap<String, (usize, usize, usize, usize, f64)>| {
+        println!("{title:14} views labeled anchored wrong  recall");
+        for (k, (n, l, a, w, r)) in m {
+            println!("{k:14} {n:5} {l:7} {a:8} {w:5}  {:.3}", r / *n as f64);
+        }
+    };
+    table("board", &by_board);
+    table("roll", &by_roll);
+    let wrong: usize = rows.iter().map(|(_, s)| s.n_wrong()).sum();
+    println!(
+        "total: views {}, labeled {}, anchored {}, wrong {wrong}",
+        rows.len(),
+        rows.iter().filter(|(_, s)| s.frame != "none").count(),
+        rows.iter().filter(|(_, s)| s.frame == "absolute").count(),
+    );
+    for (t, s) in &rows {
+        println!("CASE {:40} frame {:18} {}", t.name, s.frame, summary(s));
+    }
+    for (t, s) in rows.iter().filter(|(_, s)| s.n_wrong() > 0) {
+        println!("WRONG {:40} frame {:18} {}", t.name, s.frame, summary(s));
+    }
+    assert_eq!(wrong, 0, "wrong outputs on non-square boards");
 }
 
 fn precision_dir() -> PathBuf {

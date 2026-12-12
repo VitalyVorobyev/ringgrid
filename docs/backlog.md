@@ -84,7 +84,11 @@ goes to `CHANGELOG.md`, and a measured negative result to
   measured only inside a surrounded frame with a two-sided reference. Large
   rings (displayed rect at 40 px: 30 anchored against 37 for the weakest-dot
   rule; rect near the border at 28 px: 10 against 16), hex at 12 px (3 of 39)
-  and 19 triad-in-view capture views stay unanchored. Candidates: a frame
+  and 19 triad-in-view capture views stay unanchored. On a 5-row plain rect
+  board the auto triad's third dot sits in the last gap row, so the board
+  never anchors once paper surrounds it in the image (`nonsquare_rect_matrix`:
+  5 × 8 with dots, 0 of 108 views; 6 × 7 and 8 × 12 anchor in all of them).
+  Candidates: a frame
   extrapolated from one side with its error carried into the template, or a
   reference that models the empty-site level's gradient. Evidence:
   [anchoring](studies/anchoring.md#open).

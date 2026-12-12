@@ -251,6 +251,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   photometric_fit` (thread CPU time, so it holds under load) and a
   regression test pinning the fit outputs of its scenes.
 
+### Fixed
+
+- **Non-square rect boards label in every orientation.** The grid finder
+  checks its labeling against the board's `cols x rows` in an axis order of
+  its own choosing. On a frontal, axis-aligned view, a sub-pixel shift could
+  flip that order and refuse a correct labeling of a non-square board (plain
+  or coded), leaving it unlabeled, for example a 6 x 7 plain board at blur
+  σ 1.5 px (`small_printed_boards_anchor_through_blur`). The labeling is now
+  retried against the quarter-turned bound, and the anchor resolves the
+  placement as before. Upstream: calib-targets-rs#159.
+  `precision_audit::nonsquare_rect_matrix` (864 views of eight non-square
+  boards, plain with and without dots, coded and sparse, through blur, tilt
+  and in-plane rotation) labels 797 of them instead of 760 and anchors 374
+  instead of 357. Every gain is a view rolled 0° or 90°, and there are no
+  wrong outputs before or after.
+
 ## [0.19.3] - 2026-12-11
 
 ### Changed

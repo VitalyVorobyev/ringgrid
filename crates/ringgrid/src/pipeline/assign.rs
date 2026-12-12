@@ -85,20 +85,34 @@ pub(crate) fn assign_plain_grid(
     // its f32, unnormalized DLT, which on large perspective boards leaves
     // residuals of several px on exact positions and drops correct labels.
     let params = DetectionParams::new(config.inlier_threshold as f32);
-    let request = match target.lattice() {
-        LatticeGeometry::Rect(r) => {
-            DetectionRequest::new(target.lattice_kind(), Evidence::Positions(&features))
-                .with_dimensions(GridDimensions::new(r.cols, r.rows))
-        }
-        // Hex axial extents do not map onto GridDimensions' width/height
-        // semantics; let the finder work unconstrained.
-        LatticeGeometry::Hex(_) => {
-            DetectionRequest::new(target.lattice_kind(), Evidence::Positions(&features))
-        }
-    }
-    .with_params(params);
-
-    let solution = match detect_grid(request) {
+    let label = |dimensions: Option<GridDimensions>| {
+        let request = DetectionRequest::new(target.lattice_kind(), Evidence::Positions(&features))
+            .with_params(params.clone());
+        detect_grid(match dimensions {
+            Some(d) => request.with_dimensions(d),
+            None => request,
+        })
+    };
+    // The finder checks its labeling's (u, v) spans against
+    // `GridDimensions` in an axis order of its own choosing: on a frontal,
+    // axis-aligned view a sub-pixel shift flips it, and a cols x rows bound
+    // then refuses a correct labeling of a non-square board (see
+    // calib-targets-rs#159). The labels are only defined up to the lattice
+    // symmetry anyway (the anchor resolves the board placement), so a
+    // labeling that fits the bound turned a quarter is as valid. Hex axial
+    // extents do not map onto GridDimensions' width/height semantics; there
+    // the finder works unconstrained.
+    let solution = match target.lattice() {
+        LatticeGeometry::Rect(r) => label(Some(GridDimensions::new(r.cols, r.rows))).or_else(|e| {
+            if r.cols == r.rows {
+                Err(e)
+            } else {
+                label(Some(GridDimensions::new(r.rows, r.cols)))
+            }
+        }),
+        LatticeGeometry::Hex(_) => label(None),
+    };
+    let solution = match solution {
         Ok(s) => s,
         Err(e) => {
             tracing::warn!(error = %e, "plain grid labeling failed");

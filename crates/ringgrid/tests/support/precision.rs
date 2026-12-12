@@ -34,7 +34,7 @@ use image::{GrayImage, Luma};
 use projective_grid::Coord;
 use ringgrid::{
     CodebookProfile, CodedRingSpec, HexGeometry, LatticeGeometry, MarkerCoding, OriginDots,
-    RingGeometry, TargetLayout,
+    RectGeometry, RingGeometry, TargetLayout,
 };
 use serde_json::{Value, json};
 
@@ -61,6 +61,92 @@ pub enum Board {
     /// A coded hex board of another geometry: only ever a foreign object in
     /// view (clutter whose rings carry valid codewords).
     OtherCodedHex,
+    /// A small non-square rect board (see [`NonSquare`]).
+    NonSquare(NonSquare),
+}
+
+/// Small non-square rect boards, 14 mm pitch, 4.8 / 3.2 mm rings: the
+/// lattice's two axes are told apart only by the board's extent, so the grid
+/// labeller must accept a labeling in either axis order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum NonSquare {
+    /// 6 rows × 7 columns, plain, origin dots.
+    Plain6x7Dots,
+    /// 6 × 7 plain without dots (relative frame only).
+    Plain6x7,
+    /// 5 × 8 plain, origin dots.
+    Plain5x8Dots,
+    /// 5 × 8 plain without dots.
+    Plain5x8,
+    /// 8 × 12 plain, origin dots.
+    Plain8x12Dots,
+    /// 8 × 12 plain without dots.
+    Plain8x12,
+    /// 6 × 9 coded.
+    Coded6x9,
+    /// 8 × 12 sparse coded, every second row and column coded.
+    Sparse8x12,
+}
+
+impl NonSquare {
+    pub const ALL: [NonSquare; 8] = [
+        NonSquare::Plain6x7Dots,
+        NonSquare::Plain6x7,
+        NonSquare::Plain5x8Dots,
+        NonSquare::Plain5x8,
+        NonSquare::Plain8x12Dots,
+        NonSquare::Plain8x12,
+        NonSquare::Coded6x9,
+        NonSquare::Sparse8x12,
+    ];
+
+    fn name(self) -> &'static str {
+        match self {
+            NonSquare::Plain6x7Dots => "plain6x7dots",
+            NonSquare::Plain6x7 => "plain6x7",
+            NonSquare::Plain5x8Dots => "plain5x8dots",
+            NonSquare::Plain5x8 => "plain5x8",
+            NonSquare::Plain8x12Dots => "plain8x12dots",
+            NonSquare::Plain8x12 => "plain8x12",
+            NonSquare::Coded6x9 => "coded6x9",
+            NonSquare::Sparse8x12 => "sparse8x12",
+        }
+    }
+
+    fn layout(self) -> TargetLayout {
+        let plain = |rows, cols, dots| {
+            TargetLayout::plain_rect(14.0, rows, cols, 4.8, 3.2, dots).expect("plain rect")
+        };
+        match self {
+            NonSquare::Plain6x7Dots => plain(6, 7, OriginDots::Auto),
+            NonSquare::Plain6x7 => plain(6, 7, OriginDots::None),
+            NonSquare::Plain5x8Dots => plain(5, 8, OriginDots::Auto),
+            NonSquare::Plain5x8 => plain(5, 8, OriginDots::None),
+            NonSquare::Plain8x12Dots => plain(8, 12, OriginDots::Auto),
+            NonSquare::Plain8x12 => plain(8, 12, OriginDots::None),
+            NonSquare::Coded6x9 => {
+                TargetLayout::coded_rect(14.0, 6, 9, 4.8, 3.2, 1.152).expect("coded rect")
+            }
+            NonSquare::Sparse8x12 => TargetLayout::new(
+                "precision_sparse_rect_8x12",
+                LatticeGeometry::Rect(RectGeometry {
+                    rows: 8,
+                    cols: 12,
+                    pitch_mm: 14.0,
+                }),
+                RingGeometry {
+                    outer_radius_mm: 4.8,
+                    inner_radius_mm: 3.2,
+                },
+                MarkerCoding::Coded16(
+                    CodedRingSpec::new(1.152)
+                        .with_code_period(std::num::NonZeroU32::new(2).expect("non-zero")),
+                ),
+                None,
+            )
+            .expect("sparse rect"),
+        }
+    }
 }
 
 impl Board {
@@ -72,6 +158,7 @@ impl Board {
             Board::PlainHexDots => "plainhex",
             Board::PlainRectDots => "plainrect",
             Board::OtherCodedHex => "otherhex",
+            Board::NonSquare(b) => b.name(),
         }
     }
 
@@ -105,6 +192,20 @@ impl Board {
             Board::OtherCodedHex => {
                 TargetLayout::coded_hex(10.0, 11, 10, 6.0, 4.0, 1.44).expect("other hex")
             }
+            Board::NonSquare(b) => b.layout(),
+        }
+    }
+
+    /// Position in the declaration order (seeds the board's catalogue).
+    fn ordinal(self) -> u64 {
+        match self {
+            Board::HexDefault => 0,
+            Board::RectCoded => 1,
+            Board::HexExtended => 2,
+            Board::PlainHexDots => 3,
+            Board::PlainRectDots => 4,
+            Board::OtherCodedHex => 5,
+            Board::NonSquare(b) => 6 + b as u64,
         }
     }
 
@@ -298,7 +399,7 @@ pub fn board_cases(board: Board) -> Vec<Case> {
     let mut b = Builder {
         board,
         cases: Vec::new(),
-        seed: 1000 * (board as u64 + 1),
+        seed: 1000 * (board.ordinal() + 1),
     };
     let coded = board.layout().is_coded();
     let span = board.layout().marker_span_mm();
@@ -492,6 +593,38 @@ pub fn grid_cases(board: Board) -> Vec<Case> {
                     cases.push(Case {
                         name: format!("{}-grid-d{d}-b{blur}-t{tilt}-s{k}", board.name()),
                         group: "grid".to_string(),
+                        board,
+                        spec,
+                        overlay: Overlay::None,
+                        diameter_px: d,
+                    });
+                }
+            }
+        }
+    }
+    cases
+}
+
+/// Non-square rect boards in full view (rings 20 and 32 px across) through
+/// blur, tilt and in-plane rotation, including the axis-aligned rolls (0°,
+/// 90°) where the labeller's choice of lattice axes is least determined and
+/// the near-axis ones (1.5°, 88.5°) either side of it.
+pub fn nonsquare_cases(board: NonSquare) -> Vec<Case> {
+    let board = Board::NonSquare(board);
+    let mut cases = Vec::new();
+    let mut seed = 9000;
+    for d in [20.0, 32.0] {
+        for blur in [0.8, 1.5, 2.5] {
+            for tilt in [0.0, 30.0, 50.0] {
+                for roll in [0.0, 1.5, 30.0, 60.0, 88.5, 90.0] {
+                    seed += 1;
+                    let spec = SceneSpec {
+                        roll_deg: roll,
+                        ..base_spec(board, draw_radius(board, d), blur, tilt, seed)
+                    };
+                    cases.push(Case {
+                        name: format!("{}-d{d}-b{blur}-t{tilt}-r{roll}", board.name()),
+                        group: format!("roll{roll}"),
                         board,
                         spec,
                         overlay: Overlay::None,

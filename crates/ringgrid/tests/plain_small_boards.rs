@@ -1,7 +1,9 @@
 //! Small plain boards with origin dots, printed by the crate's own renderer
 //! and blurred, in full view: the common case of a small printed board.
-//! Frontal renders on a page sized to the board, so the paper is clipped
-//! white unless a variant dims it. Every view is checked against the
+//! Frontal renders on a page sized to the board (no scale bar), so the
+//! paper is clipped white unless a variant dims it; the frontal, axis-aligned
+//! view is also where the grid finder's choice of lattice axes is least
+//! determined (see `pipeline::assign`). Every view is checked against the
 //! render's exact board → image map: a reported board position a quarter
 //! pitch or more from where the render drew that cell is a *wrong anchor*.
 //!
@@ -99,7 +101,11 @@ fn photometry(img: &mut GrayImage, variant: Variant, seed: u64) {
 fn run(v: &View, seed: u64) -> Outcome {
     let target = layout(v);
     let dpi = v.ring_diameter_px / (2.0 * OUTER_MM) * 25.4;
-    let options = TargetRenderOptions::default().with_png_dpi(dpi);
+    // No scale bar: the page is the board alone, centred, which `to_px`
+    // below relies on.
+    let options = TargetRenderOptions::default()
+        .with_png_dpi(dpi)
+        .with_scale_bar(false);
     let sharp = target.render_target_png(&options).expect("render");
     let mut img = if v.blur_px > 0.0 {
         image::imageops::blur(&sharp, v.blur_px)

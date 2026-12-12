@@ -22,15 +22,23 @@ a small structured result — no OpenCV bindings, all image processing in Rust.
 
 ## Visual Overview
 
-`ringgrid` detects two target families from one `TargetLayout` model — a
-**coded hex** board (16-sector rings decode to stable IDs) and a **plain rect**
-board (uncoded rings, grid-labeled and anchored by origin dots). Each pair below
-shows the printable target and a detection overlay (green = fitted ellipses).
+`ringgrid` detects two target families from one `TargetLayout` model — **coded**
+boards (16-sector rings decode to stable IDs, on every cell or on a sparse
+sublattice of them) and **plain** boards (uncoded rings, grid-labeled and
+anchored by origin dots). Below, a sparse coded hex board seen at a 30° tilt
+with its detection: every fitted outer ellipse, the decoded ID of each coded
+cell, and a dot on each plain cell the grid labeling placed.
 
-| Coded hex — decoded IDs | Plain rect — origin-anchored |
-|---|---|
-| ![Coded hex target print](docs/assets/target_print.png) | ![Plain rect target print](docs/assets/rect_target_print.png) |
-| ![Coded hex detection overlay](docs/assets/det_overlay_0002.png) | ![Plain rect detection overlay](docs/assets/rect_det_overlay.png) |
+![A sparse coded hex board in perspective with its detection overlay](book/src/assets/hero.png)
+
+The four kinds of printed target, at one scale:
+
+![Coded hex, sparse coded rect, plain hex and plain rect targets](book/src/assets/targets.png)
+
+A coded and a plain marker of the view above, enlarged, with both centre
+estimates against the true centre of the render:
+
+![An enlarged coded and plain marker with fitted ellipses and the projective and photometric centres](book/src/assets/marker-zoom.png)
 
 ## Install
 

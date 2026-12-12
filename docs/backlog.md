@@ -184,3 +184,10 @@ goes to `CHANGELOG.md`, and a measured negative result to
   `target_0` and `target_7` are on the eval's skip list although adaptive
   decodes IDs on them; gating them needs a 114-tile baseline. Evidence:
   [real data](studies/real-data.md#limits).
+
+- `INFRA-018` · P3 — **Drop the legacy print path of `tools/gen_synth.py`.**
+  `--print_png` / `--print_svg` / `--print_all` keep a second scale-bar
+  layout (`_scale_bar_params`, `_append_scale_bar_svg`,
+  `_draw_scale_bar_raster`) that still fits the bar inside the margin and can
+  overlap the board; the library renderer (`ringgrid gen`) is the one
+  printable target. Remove the flags and the copy.

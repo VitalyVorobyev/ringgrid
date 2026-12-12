@@ -53,6 +53,11 @@ def rust_boards(tmp_path_factory):
     for name in EXAMPLES:
         recipe = root / f"{name}.toml"
         _cargo_ringgrid("example", "--name", name, "--out", str(recipe))
+        # No scale bar: the page is then the board alone, centred, which
+        # `_cell_mismatch` relies on.
+        text = recipe.read_text()
+        assert text.count("[render]\n") == 1
+        recipe.write_text(text.replace("[render]\n", "[render]\nscale_bar = false\n"))
         _cargo_ringgrid("gen", str(recipe), "--out", str(root / name),
                         "--formats", "json,png")
         out[name] = root / name

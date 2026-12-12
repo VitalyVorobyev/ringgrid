@@ -16,6 +16,12 @@ for every target kind the detector supports — coded and plain markers, hex and
 rect lattices, with or without origin dots: the pattern is derived from the
 target definition, so all of them go through the same model.
 
+![A coded and a plain marker from a blurred synthetic view, enlarged, with the fitted ellipses and the projective and photometric centres against the true centre](../assets/marker-zoom.png)
+
+*The coded and the plain marker of a synthetic 30° view (blur σ 1.3 px)
+whose two centre estimates disagree most; the true centre comes from the
+render.*
+
 ## Model
 
 For every pixel `x` of a patch around the marker:

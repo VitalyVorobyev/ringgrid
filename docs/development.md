@@ -150,6 +150,19 @@ After touching any config, target-spec or render-options type (or its doc
 comments), regenerate the JSON Schemas: `cargo xtask emit-schemas` (CI runs
 `--check`).
 
+The README and book illustrations (`book/src/assets/hero.png`, `targets.png`,
+`marker-zoom.png`) are rendered by `tools/render_doc_assets.py`: targets from
+`ringgrid gen`, a sparse coded hex board in perspective from
+`gen_synth_target.render_sample` with a fixed camera pose and seed, detections
+from `ringgrid detect`, overlays drawn with Pillow. The output is
+byte-identical from run to run; rerun it after a change to the renderer, the
+detector or the style, and pass `--work-dir <dir>` to keep the intermediate
+targets, views and detection JSON.
+
+```sh
+.venv/bin/python tools/render_doc_assets.py
+```
+
 ## Checks
 
 ```sh

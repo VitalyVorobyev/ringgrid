@@ -63,12 +63,12 @@ fn a4_page_options_are_honoured() {
 
 #[wasm_bindgen_test]
 fn a_target_too_large_for_the_page_throws() {
-    // The 24x24 rect board prints 343 mm square — wider than A4's 210 mm.
+    // The 24x24 rect board is 333 mm across — wider than A4's 210 mm.
     let err = render_target_bundle_json(
         &rect_24x24_target_json(),
         r#"{"page":{"size":{"kind":"a4"}}}"#,
     )
-    .expect_err("a 343 mm board does not fit A4");
+    .expect_err("a 333 mm board does not fit A4");
     let message = err.as_string().expect("string error");
     assert!(message.contains("printable area"), "{message}");
 }

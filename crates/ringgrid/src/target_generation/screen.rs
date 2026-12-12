@@ -1,7 +1,7 @@
 //! Screen fitting and coverage-sampled rasterization in native pixels.
 
 use super::{
-    Codebook, codeword_of, content_bounds_mm, render_geometry, sector_is_white, target_codebook,
+    Codebook, board_bounds_mm, codeword_of, render_geometry, sector_is_white, target_codebook,
 };
 use crate::{HexGeometry, LatticeGeometry, MarkerCoding, RectGeometry, RingGeometry, TargetLayout};
 use image::GrayImage;
@@ -403,7 +403,8 @@ impl FitGeometry {
             self.dots,
         )
         .ok()?;
-        let (x0, y0, x1, y1) = content_bounds_mm(&target, f64::from(target.outer_draw_radius_mm()));
+        let b = board_bounds_mm(&target, f64::from(target.outer_draw_radius_mm()));
+        let (x0, y0, x1, y1) = (b.min_x, b.min_y, b.max_x, b.max_y);
         let [x, y] = [(x1 - x0) / available[0], (y1 - y0) / available[1]];
         (x <= 1.0 && y <= 1.0).then_some(Fit {
             target,

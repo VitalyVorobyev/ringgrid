@@ -1240,7 +1240,7 @@ def test_page_size_defaults_to_a_square_fitted_page() -> None:
     width_mm, height_mm = ringgrid.TargetLayout.rect_24x24().page_size_mm(
         {"page": {"margin_mm": 5.0}}
     )
-    assert width_mm == pytest.approx(343.2, abs=1e-3)
+    assert width_mm == pytest.approx(351.2, abs=1e-3)
     assert height_mm == pytest.approx(width_mm)
 
 

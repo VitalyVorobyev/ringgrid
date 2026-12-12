@@ -47,12 +47,12 @@ wrote ./out/rect/target_print.png
 wrote ./out/rect/target_print.dxf
 target: rect_plain_dots — rect 24x24, pitch 14.0 mm, plain, 3 origin dots
 markers: 576
-print size: 343.2 x 343.2 mm (exceeds A3 297x420 mm — use a plotter or tile the print)
-png: 4054 x 4054 px @ 300 dpi
+print size: 351.2 x 351.2 mm (exceeds A3 297x420 mm — use a plotter or tile the print)
+png: 4148 x 4148 px @ 300 dpi
 print at 100% scale, then verify the printed scale bar with a ruler
 ```
 
-The default 24×24 board is **343 mm square** — larger than A3. That is a normal
+The default 24×24 board is **351 mm square** — larger than A3. That is a normal
 size for a calibration target, but it means a desktop printer is not an option.
 Your choices are a plotter or print shop, a smaller board (fewer rows/cols, or a
 smaller `pitch_mm`), or tiling — and tiling is the worst of the three, because
@@ -68,7 +68,7 @@ let target = TargetLayout::rect_24x24();
 let options = TargetRenderOptions::default()
     .with_page(PageSpec::default().with_margin_mm(5.0));
 let [width_mm, height_mm] = target.page_size_mm(&options).unwrap();
-assert!((width_mm - 343.2).abs() < 1e-3);
+assert!((width_mm - 351.2).abs() < 1e-3);
 assert!((height_mm - width_mm).abs() < 1e-6);
 ```
 
@@ -109,10 +109,12 @@ gap to sit in), which pushes you back into the pixel-size problem above.
 
 ## 4. Verify the print with the scale bar
 
-Every SVG and PNG carries a **scale bar** in the lower-left corner (unless you
-set `scale_bar = false`): a black bar with white tick marks and its true length
-printed on it, e.g. `100 mm`. The bar is sized from the board — up to 100 mm
-long, with ticks every 10 mm on larger boards.
+Every SVG and PNG carries a **scale bar** in a strip below the board, aligned
+with its left edge (unless you set `scale_bar = false`): a black bar with white
+tick marks and its true length printed beside it, e.g. `100 mm`. The bar is
+sized from the board — about half its width, up to 100 mm, with ticks every
+10 mm on larger boards. The strip is part of the page, so the bar never touches
+a marker; the page grows by the strip's height when it has no room to spare.
 
 **Measure it with a ruler.** If the bar reads `100 mm` and measures 100 mm, the
 print is true scale. If it measures 97 mm, the page was scaled to ~97 % and
@@ -133,8 +135,8 @@ sheet of paper is not planar unless you make it so:
 - Use spray adhesive over the whole surface, not tape at the corners; taped
   sheets bow in the middle.
 - Do not fold, roll, or crease the sheet before mounting.
-- Keep it clean and unmarked. Do not write on the target — including in the
-  margins, which is where the scale bar lives.
+- Keep it clean and unmarked. Do not write on the target — including the
+  strip below the board, which is where the scale bar lives.
 
 ## 6. Archive the spec that was printed
 

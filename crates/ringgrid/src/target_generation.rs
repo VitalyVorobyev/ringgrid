@@ -37,10 +37,13 @@ pub struct TargetRenderOptions {
     /// Defaults to [`PageSize::FitContent`] with no margin: a square page sized
     /// exactly to the drawn content.
     pub page: PageSpec,
-    /// Draw the scale bar in the lower-left corner of the printable area.
+    /// Draw a scale bar in a strip below the board, with its length printed
+    /// beside it.
     ///
-    /// `true` by default. A consumer that draws its own scale line must set
-    /// this to `false`, or the print carries two.
+    /// The strip is part of the drawn content, so the page is sized to hold
+    /// it and the bar never overlaps a marker or an origin dot. `true` by
+    /// default. A consumer that draws its own scale line must set this to
+    /// `false`, or the print carries two.
     pub include_scale_bar: bool,
     /// Raster density (dots per inch, greater than 0) used to convert millimeters into PNG pixels.
     ///
@@ -116,7 +119,8 @@ pub enum TargetGenerationError {
     },
     /// The target does not fit the chosen page at the chosen margin.
     ContentExceedsPage {
-        /// Drawn extent of the target in millimeters, `[width, height]`.
+        /// Drawn extent of the target in millimeters, `[width, height]`,
+        /// including the scale bar strip when one is drawn.
         content_mm: [f64; 2],
         /// Printable area in millimeters, `[width, height]`.
         printable_mm: [f64; 2],
@@ -211,27 +215,117 @@ struct RenderGeometry {
 /// with a top-left origin and `+y` downward.
 #[derive(Debug, Clone, Copy)]
 struct CanvasLayout {
-    printable_w_mm: f64,
     canvas_w_mm: f64,
     canvas_h_mm: f64,
     offset_x_mm: f64,
     offset_y_mm: f64,
 }
 
+/// Everything a page rendering lays out: the drawing geometry, the page, and
+/// the scale bar when one is drawn.
 #[derive(Debug, Clone, Copy)]
-struct ScaleBarParams {
+struct PageLayout {
+    geometry: RenderGeometry,
+    canvas: CanvasLayout,
+    scale_bar: Option<ScaleBarLayout>,
+}
+
+/// Axis-aligned box in millimeters.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct BoxMm {
+    min_x: f64,
+    min_y: f64,
+    max_x: f64,
+    max_y: f64,
+}
+
+impl BoxMm {
+    fn union(self, other: Self) -> Self {
+        Self {
+            min_x: self.min_x.min(other.min_x),
+            min_y: self.min_y.min(other.min_y),
+            max_x: self.max_x.max(other.max_x),
+            max_y: self.max_y.max(other.max_y),
+        }
+    }
+
+    fn width(self) -> f64 {
+        self.max_x - self.min_x
+    }
+
+    fn height(self) -> f64 {
+        self.max_y - self.min_y
+    }
+}
+
+/// Scale bar in board millimeters (first cell at `[0, 0]`, `+y` down).
+///
+/// The bar sits in a strip one bar height below the board's drawn extent,
+/// left-aligned with it; its length label sits one bar height to its right,
+/// in a box of the bar's height. [`ScaleBarLayout::bounds_mm`] joins the
+/// content bounds the page is fitted to, so neither the bar nor the label can
+/// overlap a marker, an origin dot or each other.
+#[derive(Debug, Clone, Copy)]
+struct ScaleBarLayout {
     x0_mm: f64,
     y0_mm: f64,
     bar_len_mm: i32,
     bar_h_mm: f64,
     tick_step_mm: i32,
-    tick_w_mm: f64,
-    font_size_mm: f64,
 }
 
-impl ScaleBarParams {
+impl ScaleBarLayout {
+    /// Width of one label character cell, in bar heights: the raster's 5x7
+    /// glyph plus one column of spacing, scaled so the glyph is at most one
+    /// bar height tall. The SVG font size is chosen to match (see
+    /// [`Self::font_size_mm`]).
+    const CHAR_ADVANCE_PER_BAR_H: f64 = 6.0 / 7.0;
+
     fn label(self) -> String {
         format!("{} mm", self.bar_len_mm)
+    }
+
+    /// Clearance between the board and the bar, and between bar and label.
+    fn gap_mm(self) -> f64 {
+        self.bar_h_mm
+    }
+
+    fn bar_box_mm(self) -> BoxMm {
+        BoxMm {
+            min_x: self.x0_mm,
+            min_y: self.y0_mm,
+            max_x: self.x0_mm + f64::from(self.bar_len_mm),
+            max_y: self.y0_mm + self.bar_h_mm,
+        }
+    }
+
+    /// Box reserved for the label: right of the bar, on the bar's rows.
+    fn label_box_mm(self) -> BoxMm {
+        let bar = self.bar_box_mm();
+        let min_x = bar.max_x + self.gap_mm();
+        let n_chars = self.label().chars().count() as f64;
+        BoxMm {
+            min_x,
+            min_y: bar.min_y,
+            max_x: min_x + n_chars * Self::CHAR_ADVANCE_PER_BAR_H * self.bar_h_mm,
+            max_y: bar.max_y,
+        }
+    }
+
+    fn bounds_mm(self) -> BoxMm {
+        self.bar_box_mm().union(self.label_box_mm())
+    }
+
+    fn tick_w_mm(self) -> f64 {
+        (0.08 * self.bar_h_mm).max(0.2)
+    }
+
+    /// SVG monospace font size: digits (at most 0.75 em tall in common
+    /// monospace faces) set on the bar's bottom edge stay within its height,
+    /// and the 0.6 em advance (0.8 bar heights) stays inside the reserved
+    /// character cell.
+    fn font_size_mm(self) -> f64 {
+        self.bar_h_mm / 0.75
     }
 }
 
@@ -247,19 +341,19 @@ impl TargetLayout {
     ///
     /// ```
     /// # use ringgrid::{TargetLayout, TargetRenderOptions, PageSpec};
-    /// // 24x24 cells at 14 mm pitch, Ø11.2 mm markers, 5 mm margin.
+    /// // 24x24 cells at 14 mm pitch, Ø11.2 mm markers, the scale bar strip
+    /// // (8 mm) below them, 5 mm margin.
     /// let options = TargetRenderOptions::default()
     ///     .with_page(PageSpec::default().with_margin_mm(5.0));
     /// let [w, h] = TargetLayout::rect_24x24().page_size_mm(&options).unwrap();
-    /// assert!((w - 343.2).abs() < 1e-3);
-    /// assert!((h - 343.2).abs() < 1e-3);
+    /// assert!((w - 351.2).abs() < 1e-3);
+    /// assert!((h - 351.2).abs() < 1e-3);
     /// ```
     pub fn page_size_mm(
         &self,
         options: &TargetRenderOptions,
     ) -> Result<[f32; 2], TargetGenerationError> {
-        let geometry = render_geometry(self);
-        let canvas = canvas_layout(self, geometry.outer_draw_extent_mm, &options.page)?;
+        let canvas = page_layout(self, options)?.canvas;
         Ok([canvas.canvas_w_mm as f32, canvas.canvas_h_mm as f32])
     }
 
@@ -273,9 +367,12 @@ impl TargetLayout {
         &self,
         options: &TargetRenderOptions,
     ) -> Result<String, TargetGenerationError> {
-        let geometry = render_geometry(self);
+        let PageLayout {
+            geometry,
+            canvas,
+            scale_bar,
+        } = page_layout(self, options)?;
         let codebook = target_codebook(self);
-        let canvas = canvas_layout(self, geometry.outer_draw_extent_mm, &options.page)?;
         let mut lines = Vec::new();
 
         lines.push("<?xml version=\"1.0\" encoding=\"UTF-8\"?>".to_string());
@@ -326,8 +423,8 @@ impl TargetLayout {
             lines.push("</g>".to_string());
         }
 
-        if options.include_scale_bar {
-            append_scale_bar_svg(&mut lines, self, canvas, geometry);
+        if let Some(scale_bar) = scale_bar {
+            append_scale_bar_svg(&mut lines, scale_bar, canvas);
         }
 
         lines.push("</svg>".to_string());
@@ -360,9 +457,12 @@ impl TargetLayout {
         options: &TargetRenderOptions,
     ) -> Result<GrayImage, TargetGenerationError> {
         let dpi = validated_dpi(options.png_dpi)?;
-        let geometry = render_geometry(self);
+        let PageLayout {
+            geometry,
+            canvas,
+            scale_bar,
+        } = page_layout(self, options)?;
         let codebook = target_codebook(self);
-        let canvas = canvas_layout(self, geometry.outer_draw_extent_mm, &options.page)?;
 
         let pixels_per_mm = dpi / MM_PER_INCH;
         let width_px = (canvas.canvas_w_mm * pixels_per_mm).round().max(1.0) as u32;
@@ -448,14 +548,8 @@ impl TargetLayout {
             }
         }
 
-        if options.include_scale_bar {
-            draw_scale_bar_raster(
-                &mut image,
-                self,
-                canvas,
-                geometry.outer_draw_extent_mm,
-                pixels_per_mm,
-            );
+        if let Some(scale_bar) = scale_bar {
+            draw_scale_bar_raster(&mut image, scale_bar, canvas, pixels_per_mm);
         }
 
         Ok(image)
@@ -909,36 +1003,56 @@ fn render_geometry(target: &TargetLayout) -> RenderGeometry {
     }
 }
 
-/// Drawn-content bounds in board mm: marker centers padded by the marker draw
+/// Drawn board bounds in board mm: marker centers padded by the marker draw
 /// extent, unioned with fiducial dot disks (dots may lie outside the marker
 /// bounding box and must not be clipped from the canvas).
-fn content_bounds_mm(target: &TargetLayout, outer_draw_extent_mm: f64) -> (f64, f64, f64, f64) {
+fn board_bounds_mm(target: &TargetLayout, outer_draw_extent_mm: f64) -> BoxMm {
     let (min_xy, max_xy) = target.marker_bounds_mm();
-    let mut min_x = f64::from(min_xy[0]) - outer_draw_extent_mm;
-    let mut min_y = f64::from(min_xy[1]) - outer_draw_extent_mm;
-    let mut max_x = f64::from(max_xy[0]) + outer_draw_extent_mm;
-    let mut max_y = f64::from(max_xy[1]) + outer_draw_extent_mm;
+    let mut bounds = BoxMm {
+        min_x: f64::from(min_xy[0]) - outer_draw_extent_mm,
+        min_y: f64::from(min_xy[1]) - outer_draw_extent_mm,
+        max_x: f64::from(max_xy[0]) + outer_draw_extent_mm,
+        max_y: f64::from(max_xy[1]) + outer_draw_extent_mm,
+    };
     if let Some(fiducials) = target.fiducials() {
         let r = f64::from(fiducials.dot_radius_mm);
         for dot in target.fiducial_dots_mm() {
-            min_x = min_x.min(f64::from(dot[0]) - r);
-            min_y = min_y.min(f64::from(dot[1]) - r);
-            max_x = max_x.max(f64::from(dot[0]) + r);
-            max_y = max_y.max(f64::from(dot[1]) + r);
+            let (x, y) = (f64::from(dot[0]), f64::from(dot[1]));
+            bounds = bounds.union(BoxMm {
+                min_x: x - r,
+                min_y: y - r,
+                max_x: x + r,
+                max_y: y + r,
+            });
         }
     }
-    (min_x, min_y, max_x, max_y)
+    bounds
 }
 
-fn canvas_layout(
+/// Lay out the page: the board, the scale bar below it when requested, and
+/// the canvas that holds both.
+fn page_layout(
     target: &TargetLayout,
-    outer_draw_extent_mm: f64,
-    page: &PageSpec,
-) -> Result<CanvasLayout, TargetGenerationError> {
+    options: &TargetRenderOptions,
+) -> Result<PageLayout, TargetGenerationError> {
+    let geometry = render_geometry(target);
+    let board = board_bounds_mm(target, geometry.outer_draw_extent_mm);
+    let scale_bar = options
+        .include_scale_bar
+        .then(|| scale_bar_layout(target, board));
+    let content = scale_bar.map_or(board, |bar| board.union(bar.bounds_mm()));
+    let canvas = canvas_layout(content, &options.page)?;
+    Ok(PageLayout {
+        geometry,
+        canvas,
+        scale_bar,
+    })
+}
+
+fn canvas_layout(content: BoxMm, page: &PageSpec) -> Result<CanvasLayout, TargetGenerationError> {
     let margin_mm = validated_margin(page.margin_mm)?;
-    let (min_x, min_y, max_x, max_y) = content_bounds_mm(target, outer_draw_extent_mm);
-    let span_x = max_x - min_x;
-    let span_y = max_y - min_y;
+    let span_x = content.width();
+    let span_y = content.height();
 
     // `FitContent` sizes the page from the content: a square box, so a printed
     // sheet can be turned without changing which markers fit. Every other size
@@ -978,47 +1092,19 @@ fn canvas_layout(
     };
 
     Ok(CanvasLayout {
-        printable_w_mm,
         canvas_w_mm: printable_w_mm + 2.0 * margin_mm,
         canvas_h_mm: printable_h_mm + 2.0 * margin_mm,
-        offset_x_mm: margin_mm + 0.5 * (printable_w_mm - span_x) - min_x,
-        offset_y_mm: margin_mm + 0.5 * (printable_h_mm - span_y) - min_y,
+        offset_x_mm: margin_mm + 0.5 * (printable_w_mm - span_x) - content.min_x,
+        offset_y_mm: margin_mm + 0.5 * (printable_h_mm - span_y) - content.min_y,
     })
 }
 
-fn scale_bar_params(
-    target: &TargetLayout,
-    canvas: CanvasLayout,
-    outer_draw_extent_mm: f64,
-) -> ScaleBarParams {
-    let inset_x_mm = (0.5 * f64::from(target.pitch_mm())).max(2.0);
-    let inset_y_mm = (0.25 * f64::from(target.pitch_mm())).max(1.0);
-
-    let marker_bottom_mm = target
-        .cells()
-        .iter()
-        .map(|cell| f64::from(cell.xy_mm[1]) + canvas.offset_y_mm)
-        .fold(f64::NEG_INFINITY, f64::max)
-        + outer_draw_extent_mm;
-
-    let mut bar_h_mm = (0.4 * f64::from(target.pitch_mm())).clamp(2.0, 4.0);
-    let clearance_mm = (0.2 * bar_h_mm).max(0.5);
-    let available_mm =
-        canvas.canvas_h_mm - inset_y_mm - bar_h_mm - (marker_bottom_mm + clearance_mm);
-    if available_mm < 0.0 {
-        bar_h_mm =
-            (canvas.canvas_h_mm - inset_y_mm - (marker_bottom_mm + clearance_mm)).clamp(1.0, 4.0);
-    }
-
-    let usable_w_mm = (canvas.printable_w_mm - 2.0 * inset_x_mm).max(1.0);
-    let target_len_mm = (0.5 * usable_w_mm).min(100.0);
-    let mut bar_len_mm = (target_len_mm / 10.0).round() as i32 * 10;
-    bar_len_mm = bar_len_mm.max(10);
-    while f64::from(bar_len_mm) > usable_w_mm && bar_len_mm >= 10 {
-        bar_len_mm -= 10;
-    }
-    bar_len_mm = bar_len_mm.max(10);
-
+/// Scale bar for a board whose drawn extent is `board`: about half the board
+/// width, rounded to 10 mm and kept within 10..=100 mm, one bar height below
+/// the board's lowest ink.
+fn scale_bar_layout(target: &TargetLayout, board: BoxMm) -> ScaleBarLayout {
+    let bar_h_mm = (0.4 * f64::from(target.pitch_mm())).clamp(2.0, 4.0);
+    let bar_len_mm = (((0.5 * board.width()) / 10.0).round() as i32 * 10).clamp(10, 100);
     let tick_step_mm = if bar_len_mm >= 50 {
         10
     } else if bar_len_mm >= 20 {
@@ -1026,118 +1112,128 @@ fn scale_bar_params(
     } else {
         1
     };
-
-    ScaleBarParams {
-        x0_mm: 0.5 * (canvas.canvas_w_mm - canvas.printable_w_mm) + inset_x_mm,
-        y0_mm: canvas.canvas_h_mm - inset_y_mm - bar_h_mm,
+    ScaleBarLayout {
+        x0_mm: board.min_x,
+        // One gap (a bar height, see `ScaleBarLayout::gap_mm`) below the board.
+        y0_mm: board.max_y + bar_h_mm,
         bar_len_mm,
         bar_h_mm,
         tick_step_mm,
-        tick_w_mm: (0.08 * bar_h_mm).max(0.2),
-        font_size_mm: (0.7 * bar_h_mm).max(1.2),
     }
 }
 
-fn append_scale_bar_svg(
-    lines: &mut Vec<String>,
-    target: &TargetLayout,
-    canvas: CanvasLayout,
-    geometry: RenderGeometry,
-) {
-    let params = scale_bar_params(target, canvas, geometry.outer_draw_extent_mm);
-    let label = params.label();
+fn append_scale_bar_svg(lines: &mut Vec<String>, layout: ScaleBarLayout, canvas: CanvasLayout) {
+    let x0 = layout.x0_mm + canvas.offset_x_mm;
+    let y0 = layout.y0_mm + canvas.offset_y_mm;
+    let label_box = layout.label_box_mm();
 
     lines.push("<g id=\"scale_bar\">".to_string());
     lines.push(format!(
         "<rect x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\" fill=\"black\"/>",
-        svg_fmt(params.x0_mm),
-        svg_fmt(params.y0_mm),
-        svg_fmt(f64::from(params.bar_len_mm)),
-        svg_fmt(params.bar_h_mm)
+        svg_fmt(x0),
+        svg_fmt(y0),
+        svg_fmt(f64::from(layout.bar_len_mm)),
+        svg_fmt(layout.bar_h_mm)
     ));
 
-    let n_ticks = ((f64::from(params.bar_len_mm) / f64::from(params.tick_step_mm)).round()) as i32;
+    let n_ticks = layout.bar_len_mm / layout.tick_step_mm;
     for i in 0..=n_ticks {
-        let tx = params.x0_mm + f64::from(i * params.tick_step_mm);
+        let tx = x0 + f64::from(i * layout.tick_step_mm);
         lines.push(format!(
             "<line x1=\"{}\" y1=\"{}\" x2=\"{}\" y2=\"{}\" stroke=\"white\" stroke-width=\"{}\"/>",
             svg_fmt(tx),
-            svg_fmt(params.y0_mm),
+            svg_fmt(y0),
             svg_fmt(tx),
-            svg_fmt(params.y0_mm + params.bar_h_mm),
-            svg_fmt(params.tick_w_mm)
+            svg_fmt(y0 + layout.bar_h_mm),
+            svg_fmt(layout.tick_w_mm())
         ));
     }
 
     lines.push(format!(
-        "<text x=\"{}\" y=\"{}\" fill=\"white\" font-size=\"{}\" font-family=\"monospace\" text-anchor=\"middle\">{}</text>",
-        svg_fmt(params.x0_mm + f64::from(params.bar_len_mm) / 2.0),
-        svg_fmt(params.y0_mm + 0.75 * params.bar_h_mm),
-        svg_fmt(params.font_size_mm),
-        label
+        "<text x=\"{}\" y=\"{}\" fill=\"black\" font-size=\"{}\" font-family=\"monospace\">{}</text>",
+        svg_fmt(label_box.min_x + canvas.offset_x_mm),
+        svg_fmt(label_box.max_y + canvas.offset_y_mm),
+        svg_fmt(layout.font_size_mm()),
+        layout.label()
     ));
     lines.push("</g>".to_string());
 }
 
+/// Pixel geometry of a rasterized scale bar: the bar, its tick columns and
+/// the 5x7 label, all as half-open pixel ranges.
+#[derive(Debug, Clone, PartialEq)]
+struct ScaleBarRaster {
+    bar_x: (i32, i32),
+    bar_y: (i32, i32),
+    tick_xs: Vec<i32>,
+    tick_w: i32,
+    /// Label origin and glyph scale; `None` when the bar is under 7 pixels
+    /// tall, too small for a legible 5x7 label.
+    label: Option<(i32, i32, i32)>,
+}
+
+impl ScaleBarRaster {
+    fn new(layout: ScaleBarLayout, canvas: CanvasLayout, pixels_per_mm: f64) -> Self {
+        let px = |mm: f64| (mm * pixels_per_mm).round() as i32;
+        let bar = layout.bar_box_mm();
+        let x0 = px(bar.min_x + canvas.offset_x_mm);
+        let y0 = px(bar.min_y + canvas.offset_y_mm);
+        let x1 = px(bar.max_x + canvas.offset_x_mm);
+        let y1 = px(bar.max_y + canvas.offset_y_mm).max(y0 + 1);
+        let tick_xs = (0..=layout.bar_len_mm / layout.tick_step_mm)
+            .map(|i| px(bar.min_x + f64::from(i * layout.tick_step_mm) + canvas.offset_x_mm))
+            .collect();
+
+        // Glyphs at most one bar height tall, vertically centred on the bar,
+        // starting at the reserved label box.
+        let scale = (y1 - y0) / 7;
+        let label = (scale > 0).then(|| {
+            let label_x = px(layout.label_box_mm().min_x + canvas.offset_x_mm);
+            (label_x, y0 + (y1 - y0 - 7 * scale) / 2, scale)
+        });
+
+        Self {
+            bar_x: (x0, x1),
+            bar_y: (y0, y1),
+            tick_xs,
+            tick_w: px(layout.tick_w_mm()).max(1),
+            label,
+        }
+    }
+}
+
 fn draw_scale_bar_raster(
     image: &mut GrayImage,
-    target: &TargetLayout,
+    layout: ScaleBarLayout,
     canvas: CanvasLayout,
-    outer_draw_extent_mm: f64,
     pixels_per_mm: f64,
 ) {
-    let params = scale_bar_params(target, canvas, outer_draw_extent_mm);
-    let x0 = (params.x0_mm * pixels_per_mm).round() as i32;
-    let y0 = (params.y0_mm * pixels_per_mm).round() as i32;
-    let bar_w = (f64::from(params.bar_len_mm) * pixels_per_mm).round() as i32;
-    let bar_h = (params.bar_h_mm * pixels_per_mm).round() as i32;
-    let tick_step = (f64::from(params.tick_step_mm) * pixels_per_mm).round() as i32;
-    let tick_w = ((params.tick_w_mm * pixels_per_mm).round() as i32).max(1);
-    let label = params.label();
-    let height = image.height() as i32;
+    let raster = ScaleBarRaster::new(layout, canvas, pixels_per_mm);
     let width = image.width() as i32;
+    let height = image.height() as i32;
+    let (x0, x1) = (raster.bar_x.0.max(0), raster.bar_x.1.min(width));
+    let (y0, y1) = (raster.bar_y.0.max(0), raster.bar_y.1.min(height));
 
-    if bar_w <= 0 || bar_h <= 0 {
-        return;
-    }
-
-    let x1 = (x0 + bar_w).min(width);
-    let y1 = (y0 + bar_h).min(height);
-    let x0c = x0.max(0);
-    let y0c = y0.max(0);
-    if x0c >= x1 || y0c >= y1 {
-        return;
-    }
-
-    for y in y0c..y1 {
-        for x in x0c..x1 {
+    for y in y0..y1 {
+        for x in x0..x1 {
             image.put_pixel(x as u32, y as u32, Luma([0]));
         }
     }
 
-    if tick_step > 0 {
-        let mut tx = x0;
-        while tx <= x0 + bar_w {
-            for dx in (-(tick_w / 2))..(tick_w - (tick_w / 2)) {
-                let col = tx + dx;
-                if !(0..width).contains(&col) {
-                    continue;
-                }
-                for y in y0c..y1 {
+    let half = raster.tick_w / 2;
+    for &tx in &raster.tick_xs {
+        for col in (tx - half)..(tx - half + raster.tick_w) {
+            if (x0..x1).contains(&col) {
+                for y in y0..y1 {
                     image.put_pixel(col as u32, y as u32, Luma([255]));
                 }
             }
-            tx += tick_step;
         }
     }
 
-    let desired_text_h = (((bar_h as f64) * 0.7).round() as i32).max(7);
-    let scale = (desired_text_h / 7).max(1);
-    let text_h = 7 * scale;
-    let text_w = (label.chars().count() as i32) * (5 * scale + scale) - scale;
-    let text_x = x0 + (bar_w - text_w) / 2;
-    let text_y = y0 + (bar_h - text_h) / 2;
-    draw_text_5x7_u8(image, text_x, text_y, &label, scale, 255);
+    if let Some((label_x, label_y, scale)) = raster.label {
+        draw_text_5x7_u8(image, label_x, label_y, &layout.label(), scale, 0);
+    }
 }
 
 fn draw_text_5x7_u8(image: &mut GrayImage, x0: i32, y0: i32, text: &str, scale: i32, value: u8) {
@@ -1576,5 +1672,126 @@ mod tests {
             dxf.matches("\nPOLYLINE\n").count() > 0,
             "coded markers cut dark code-band sectors"
         );
+    }
+
+    fn scale_bar_targets() -> Vec<TargetLayout> {
+        vec![
+            TargetLayout::default_hex(),
+            TargetLayout::rect_24x24(),
+            sparse_rect(),
+            TargetLayout::new(
+                "tiny_hex",
+                crate::LatticeGeometry::Hex(crate::HexGeometry {
+                    rows: 3,
+                    long_row_cols: 4,
+                    pitch_mm: 8.0,
+                }),
+                crate::RingGeometry {
+                    outer_radius_mm: 4.8,
+                    inner_radius_mm: 3.2,
+                },
+                MarkerCoding::Coded16(CodedRingSpec::new(1.152)),
+                None,
+            )
+            .expect("valid tiny target"),
+        ]
+    }
+
+    /// The bar sits below every marker and dot, the label to the right of the
+    /// bar, and the page holds all of it — for square boards with no margin,
+    /// where a bar placed in the margin used to land on the last row.
+    #[test]
+    fn scale_bar_and_label_clear_the_board_and_each_other() {
+        for target in scale_bar_targets() {
+            let name = target.name().to_string();
+            let options = TargetRenderOptions::default();
+            let layout = page_layout(&target, &options).expect("layout");
+            let bar = layout.scale_bar.expect("scale bar requested");
+            let board = board_bounds_mm(&target, layout.geometry.outer_draw_extent_mm);
+            let (bar_box, label_box) = (bar.bar_box_mm(), bar.label_box_mm());
+            let eps = 1e-9;
+
+            assert!(bar_box.min_y >= board.max_y + bar.gap_mm() - eps, "{name}");
+            assert!(
+                label_box.min_y >= board.max_y + bar.gap_mm() - eps,
+                "{name}"
+            );
+            assert!(
+                label_box.min_x >= bar_box.max_x + bar.gap_mm() - eps,
+                "{name}"
+            );
+            assert!(
+                label_box.width() > 0.0 && label_box.height() > 0.0,
+                "{name}"
+            );
+
+            let canvas = layout.canvas;
+            for b in [board, bar_box, label_box] {
+                assert!(b.min_x + canvas.offset_x_mm >= -eps, "{name}");
+                assert!(b.min_y + canvas.offset_y_mm >= -eps, "{name}");
+                assert!(
+                    b.max_x + canvas.offset_x_mm <= canvas.canvas_w_mm + eps,
+                    "{name}"
+                );
+                assert!(
+                    b.max_y + canvas.offset_y_mm <= canvas.canvas_h_mm + eps,
+                    "{name}"
+                );
+            }
+        }
+    }
+
+    /// Without a scale bar the page fits the board alone.
+    #[test]
+    fn disabled_scale_bar_reserves_no_strip() {
+        let target = TargetLayout::rect_24x24();
+        let options = TargetRenderOptions::default().with_scale_bar(false);
+        let layout = page_layout(&target, &options).expect("layout");
+        let board = board_bounds_mm(&target, layout.geometry.outer_draw_extent_mm);
+        assert!(layout.scale_bar.is_none());
+        assert!((layout.canvas.canvas_h_mm - board.height()).abs() < 1e-9);
+    }
+
+    /// In the raster the board's ink ends above the bar, the label's ink lies
+    /// right of the bar with white columns between them, and the label is
+    /// drawn within the bar's rows.
+    #[test]
+    fn raster_scale_bar_label_never_touches_bar_or_board() {
+        for target in scale_bar_targets() {
+            let name = target.name().to_string();
+            let options = TargetRenderOptions::default().with_png_dpi(100.0);
+            let image = target.render_target_png(&options).expect("png");
+            let layout = page_layout(&target, &options).expect("layout");
+            let bar = layout.scale_bar.expect("scale bar requested");
+            let ppmm = 100.0 / MM_PER_INCH;
+            let raster = ScaleBarRaster::new(bar, layout.canvas, ppmm);
+            let ink = |x: i32, y: i32| image.get_pixel(x as u32, y as u32).0[0] < 128;
+            let width = image.width() as i32;
+
+            let board = board_bounds_mm(&target, layout.geometry.outer_draw_extent_mm);
+            let board_bottom = ((board.max_y + layout.canvas.offset_y_mm) * ppmm).ceil() as i32;
+            for y in board_bottom..raster.bar_y.0 {
+                assert!((0..width).all(|x| !ink(x, y)), "{name}: ink in gap row {y}");
+            }
+
+            let (label_x, _, _) = raster.label.expect("legible label at 100 dpi");
+            assert!(label_x > raster.bar_x.1, "{name}");
+            let label_ink: Vec<(i32, i32)> = (raster.bar_x.1..width)
+                .flat_map(|x| (raster.bar_y.0..raster.bar_y.1).map(move |y| (x, y)))
+                .filter(|&(x, y)| ink(x, y))
+                .collect();
+            assert!(!label_ink.is_empty(), "{name}: label drawn");
+            let first_label_col = label_ink.iter().map(|p| p.0).min().expect("label ink");
+            assert!(
+                first_label_col > raster.bar_x.1,
+                "{name}: white gap after bar"
+            );
+            for y in (raster.bar_y.1)..(image.height() as i32) {
+                assert!(
+                    (0..width).all(|x| !ink(x, y)),
+                    "{name}: ink below the bar row {y}"
+                );
+            }
+        }
     }
 }

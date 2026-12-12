@@ -99,14 +99,14 @@ ringgrid example --name rect_plain_dots --out rect_plain_dots.toml
 ringgrid gen rect_plain_dots.toml --out ./out/rect
 ```
 
-`gen` reports what it built — note the board is **343 mm square**, larger than
+`gen` reports what it built — note the board is **351 mm square**, larger than
 A3, so plan the print accordingly (see [Print & Verify](targets/print-and-verify.md)):
 
 ```text
 target: rect_plain_dots — rect 24x24, pitch 14.0 mm, plain, 3 origin dots
 markers: 576
-print size: 343.2 x 343.2 mm (exceeds A3 297x420 mm — use a plotter or tile the print)
-png: 4054 x 4054 px @ 300 dpi
+print size: 351.2 x 351.2 mm (exceeds A3 297x420 mm — use a plotter or tile the print)
+png: 4148 x 4148 px @ 300 dpi
 ```
 
 The equivalent Rust and Python. `OriginDots::Auto` / `dots=True` place the

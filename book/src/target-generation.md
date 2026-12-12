@@ -306,13 +306,13 @@ converting older files live in [Target JSON (schema v6)](targets/target-json-v6.
 
 `gen` reports the board's physical size and whether it fits a standard paper
 size — worth reading before a print run, since the default 24×24 rect target is
-**343 mm square**, larger than A3:
+**351 mm square**, larger than A3:
 
 ```console
 target: rect_plain_dots — rect 24x24, pitch 14.0 mm, plain, 3 origin dots
 markers: 576
-print size: 343.2 x 343.2 mm (exceeds A3 297x420 mm — use a plotter or tile the print)
-png: 4054 x 4054 px @ 300 dpi
+print size: 351.2 x 351.2 mm (exceeds A3 297x420 mm — use a plotter or tile the print)
+png: 4148 x 4148 px @ 300 dpi
 ```
 
 From code, `TargetLayout::page_size_mm(&options)` returns the same figure as

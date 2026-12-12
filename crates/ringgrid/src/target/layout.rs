@@ -1,14 +1,16 @@
 //! `TargetLayout`: the compositional target model.
 
 use std::collections::HashMap;
+use std::num::NonZeroU32;
 
 use projective_grid::{Coord, LatticeKind};
+
+use super::grid_coord::GridCoord;
 
 use super::error::TargetValidationError;
 use super::fiducials::{OriginFiducials, origin_dot_positions_mm};
 use super::lattice::{HexGeometry, LatticeGeometry, RectGeometry};
-use super::ring::{CodedRingSpec, MarkerCoding, RingGeometry, default_code_period};
-use crate::marker::CodebookProfile;
+use super::ring::{CodedRingSpec, MarkerCoding, RingGeometry};
 
 const DEFAULT_HEX_NAME: &str = "ringgrid_200mm_hex";
 const DEFAULT_HEX_PITCH_MM: f32 = 8.0;
@@ -22,8 +24,9 @@ const DEFAULT_RING_WIDTH_MM: f32 = 1.152;
 /// (for coded cells) the assigned codebook ID.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct TargetCell {
-    /// Lattice coordinate (axial `(q, r)` for hex, `(col, row)` for rect).
-    pub coord: Coord,
+    /// Lattice coordinate (axial `(q, r)` for hex, `(col, row)` for rect;
+    /// see [`GridCoord`]).
+    pub coord: GridCoord,
     /// Cell center in board-frame millimeters.
     pub xy_mm: [f32; 2],
     /// Codebook ID of a cell that carries a code; `None` for a plain ring
@@ -87,7 +90,7 @@ pub struct TargetLayout {
     /// cell (empty for plain).
     id_to_idx: HashMap<usize, usize>,
     /// Fast lookup: lattice coordinate -> index into `cells`.
-    coord_to_idx: HashMap<Coord, usize>,
+    coord_to_idx: HashMap<GridCoord, usize>,
 }
 
 impl TargetLayout {
@@ -159,7 +162,7 @@ impl TargetLayout {
             .into_iter()
             .zip(coded)
             .map(|((coord, xy_mm), is_coded)| TargetCell {
-                coord,
+                coord: GridCoord::from_lattice(coord),
                 xy_mm,
                 id: if is_coded { coded_ids.next() } else { None },
             })
@@ -251,12 +254,7 @@ impl TargetLayout {
                 outer_radius_mm,
                 inner_radius_mm,
             },
-            MarkerCoding::Coded16(CodedRingSpec {
-                ring_width_mm,
-                codebook_profile: CodebookProfile::Base,
-                code_period: default_code_period(),
-                id_assignment: None,
-            }),
+            MarkerCoding::Coded16(CodedRingSpec::new(ring_width_mm)),
             None,
         )
     }
@@ -289,12 +287,7 @@ impl TargetLayout {
             outer_radius_mm,
             inner_radius_mm,
         };
-        let coding = MarkerCoding::Coded16(CodedRingSpec {
-            ring_width_mm,
-            codebook_profile: CodebookProfile::Base,
-            code_period: default_code_period(),
-            id_assignment: None,
-        });
+        let coding = MarkerCoding::Coded16(CodedRingSpec::new(ring_width_mm));
         Self::new(
             generated_name(&lattice, marker, &coding, None),
             lattice,
@@ -310,7 +303,7 @@ impl TargetLayout {
     /// rotation-asymmetric dot triad in the lattice gaps near the board center
     /// (absolute board frame), [`OriginDots::None`] omits them (the board is
     /// then labeled only up to lattice symmetry — see
-    /// [`DetectionResult::board_complete`](crate::DetectionResult)).
+    /// [`BoardFrame::complete`](crate::BoardFrame::complete)).
     ///
     /// ```
     /// # use ringgrid::{OriginDots, TargetLayout};
@@ -423,6 +416,40 @@ impl TargetLayout {
         Ok(self)
     }
 
+    /// Code only every `k`-th cell along both lattice axes
+    /// ([`CodedRingSpec::code_period`]), re-validating the target: the
+    /// sparse counterpart of the scalar constructors.
+    ///
+    /// ```
+    /// # use ringgrid::TargetLayout;
+    /// use std::num::NonZeroU32;
+    ///
+    /// let target = TargetLayout::coded_rect(14.0, 20, 20, 4.8, 3.2, 1.152)?
+    ///     .with_code_period(NonZeroU32::new(2).unwrap())?;
+    /// assert_eq!(target.n_cells(), 400);
+    /// assert_eq!(target.n_coded_cells(), 100);
+    /// # Ok::<(), ringgrid::TargetValidationError>(())
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// [`TargetValidationError::CodePeriodOnPlainTarget`] for a plain
+    /// target, and every error of [`new`](Self::new) for the re-validated
+    /// target — an [`id_assignment`](CodedRingSpec::id_assignment) whose
+    /// length no longer matches the coded-cell count, for example.
+    pub fn with_code_period(self, code_period: NonZeroU32) -> Result<Self, TargetValidationError> {
+        let MarkerCoding::Coded16(spec) = self.coding else {
+            return Err(TargetValidationError::CodePeriodOnPlainTarget);
+        };
+        Self::new(
+            self.name,
+            self.lattice,
+            self.marker,
+            MarkerCoding::Coded16(spec.with_code_period(code_period)),
+            self.fiducials,
+        )
+    }
+
     /// The classic ringgrid target: 15-row hex lattice of 16-sector coded
     /// rings at 8 mm pitch (203 markers on a 200 mm board).
     pub fn default_hex() -> Self {
@@ -437,12 +464,7 @@ impl TargetLayout {
                 outer_radius_mm: DEFAULT_OUTER_RADIUS_MM,
                 inner_radius_mm: DEFAULT_INNER_RADIUS_MM,
             },
-            MarkerCoding::Coded16(CodedRingSpec {
-                ring_width_mm: DEFAULT_RING_WIDTH_MM,
-                codebook_profile: CodebookProfile::Base,
-                code_period: default_code_period(),
-                id_assignment: None,
-            }),
+            MarkerCoding::Coded16(CodedRingSpec::new(DEFAULT_RING_WIDTH_MM)),
             None,
         )
         .expect("default hex target spec must be valid")
@@ -476,7 +498,7 @@ impl TargetLayout {
     }
 
     /// The projective-grid lattice kind matching this target.
-    pub fn lattice_kind(&self) -> LatticeKind {
+    pub(crate) fn lattice_kind(&self) -> LatticeKind {
         self.lattice.kind()
     }
 
@@ -555,21 +577,44 @@ impl TargetLayout {
         self.id_to_idx.len()
     }
 
-    /// Cell center in board millimeters for a lattice coordinate.
-    pub fn cell_xy_mm(&self, coord: Coord) -> Option<[f32; 2]> {
+    /// Cell center in board millimeters for a lattice coordinate; `None`
+    /// when no cell of the target has it.
+    ///
+    /// A detected marker's [`grid_coord`](crate::DetectedMarker::grid_coord)
+    /// in the absolute board frame is a valid argument.
+    pub fn cell_xy_mm(&self, coord: GridCoord) -> Option<[f32; 2]> {
         self.coord_to_idx.get(&coord).map(|&i| self.cells[i].xy_mm)
     }
 
     /// Codebook ID assigned to a lattice coordinate (coded cells only).
-    pub fn id_of(&self, coord: Coord) -> Option<usize> {
+    pub fn id_of(&self, coord: GridCoord) -> Option<usize> {
         self.coord_to_idx
             .get(&coord)
             .and_then(|&i| self.cells[i].id)
     }
 
     /// Lattice coordinate of a codebook ID (coded targets only).
-    pub fn coord_of_id(&self, id: usize) -> Option<Coord> {
+    pub fn coord_of_id(&self, id: usize) -> Option<GridCoord> {
         self.id_to_idx.get(&id).map(|&i| self.cells[i].coord)
+    }
+
+    // The pipeline labels rings with `projective_grid::Coord`; these are the
+    // lookups above in its coordinate, converted by `GridCoord`'s pair of
+    // crate-private conversions.
+
+    /// [`cell_xy_mm`](Self::cell_xy_mm) for a grid-labeling coordinate.
+    pub(crate) fn lattice_cell_xy_mm(&self, coord: Coord) -> Option<[f32; 2]> {
+        self.cell_xy_mm(GridCoord::from_lattice(coord))
+    }
+
+    /// [`id_of`](Self::id_of) for a grid-labeling coordinate.
+    pub(crate) fn lattice_id_of(&self, coord: Coord) -> Option<usize> {
+        self.id_of(GridCoord::from_lattice(coord))
+    }
+
+    /// [`coord_of_id`](Self::coord_of_id) as a grid-labeling coordinate.
+    pub(crate) fn lattice_coord_of_id(&self, id: usize) -> Option<Coord> {
+        self.coord_of_id(id).map(GridCoord::lattice)
     }
 
     /// Cell center in board millimeters for a codebook ID (coded targets only).
@@ -588,29 +633,30 @@ impl TargetLayout {
         self.cells.iter().filter_map(|cell| cell.id)
     }
 
-    /// Maximum codebook ID present on the target (0 for plain targets).
-    pub fn max_marker_id(&self) -> usize {
-        self.marker_ids().max().unwrap_or(0)
+    /// Largest codebook ID on the target; `None` for a target without coded
+    /// cells (0 is a valid ID).
+    pub fn max_marker_id(&self) -> Option<usize> {
+        self.marker_ids().max()
     }
 
     /// Axis-aligned cell-center bounds in board mm: `(min_xy, max_xy)`.
-    pub fn marker_bounds_mm(&self) -> Option<([f32; 2], [f32; 2])> {
-        let first = self.cells.first()?;
-        let mut min_xy = first.xy_mm;
-        let mut max_xy = first.xy_mm;
-        for cell in &self.cells[1..] {
-            min_xy[0] = min_xy[0].min(cell.xy_mm[0]);
-            min_xy[1] = min_xy[1].min(cell.xy_mm[1]);
-            max_xy[0] = max_xy[0].max(cell.xy_mm[0]);
-            max_xy[1] = max_xy[1].max(cell.xy_mm[1]);
-        }
-        Some((min_xy, max_xy))
+    /// Every valid target has at least one cell.
+    pub fn marker_bounds_mm(&self) -> ([f32; 2], [f32; 2]) {
+        let first = self.cells[0].xy_mm;
+        self.cells[1..]
+            .iter()
+            .fold((first, first), |(min_xy, max_xy), cell| {
+                (
+                    [min_xy[0].min(cell.xy_mm[0]), min_xy[1].min(cell.xy_mm[1])],
+                    [max_xy[0].max(cell.xy_mm[0]), max_xy[1].max(cell.xy_mm[1])],
+                )
+            })
     }
 
     /// Axis-aligned cell-center span in board mm (`[width, height]`).
-    pub fn marker_span_mm(&self) -> Option<[f32; 2]> {
-        self.marker_bounds_mm()
-            .map(|(min_xy, max_xy)| [max_xy[0] - min_xy[0], max_xy[1] - min_xy[1]])
+    pub fn marker_span_mm(&self) -> [f32; 2] {
+        let (min_xy, max_xy) = self.marker_bounds_mm();
+        [max_xy[0] - min_xy[0], max_xy[1] - min_xy[1]]
     }
 }
 
@@ -648,12 +694,10 @@ pub(crate) fn sparse_coded_hex(k: u32) -> TargetLayout {
             outer_radius_mm: 4.8,
             inner_radius_mm: 3.2,
         },
-        MarkerCoding::Coded16(CodedRingSpec {
-            ring_width_mm: 1.152,
-            codebook_profile: CodebookProfile::Base,
-            code_period: std::num::NonZeroU32::new(k).expect("non-zero period"),
-            id_assignment: None,
-        }),
+        MarkerCoding::Coded16(
+            CodedRingSpec::new(1.152)
+                .with_code_period(std::num::NonZeroU32::new(k).expect("non-zero period")),
+        ),
         None,
     )
     .expect("valid sparse hex")
@@ -715,6 +759,7 @@ fn generated_name(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::marker::CodebookProfile;
     use std::num::NonZeroU32;
 
     fn hex_lattice(rows: usize, long_row_cols: usize, pitch_mm: f32) -> LatticeGeometry {
@@ -726,12 +771,7 @@ mod tests {
     }
 
     fn coded(ring_width_mm: f32) -> MarkerCoding {
-        MarkerCoding::Coded16(CodedRingSpec {
-            ring_width_mm,
-            codebook_profile: CodebookProfile::Base,
-            code_period: NonZeroU32::MIN,
-            id_assignment: None,
-        })
+        MarkerCoding::Coded16(CodedRingSpec::new(ring_width_mm))
     }
 
     fn sparse(period: u32, profile: CodebookProfile, ids: Option<Vec<usize>>) -> MarkerCoding {
@@ -796,7 +836,7 @@ mod tests {
             }
             assert_eq!(next_id, target.n_coded_cells());
             assert_eq!(target.marker_ids().count(), target.n_coded_cells());
-            assert_eq!(target.max_marker_id(), target.n_coded_cells() - 1);
+            assert_eq!(target.max_marker_id(), Some(target.n_coded_cells() - 1));
         }
     }
 
@@ -840,14 +880,14 @@ mod tests {
             for k in [2, 3] {
                 let target = sparse_target(lattice, sparse(k, CodebookProfile::Base, None));
                 let is_coded = |c: Coord| {
-                    let idx = target.coord_to_idx.get(&c)?;
+                    let idx = target.coord_to_idx.get(&GridCoord::from_lattice(c))?;
                     Some(target.cells[*idx].id.is_some())
                 };
                 let mut checked = 0usize;
                 for g in symmetry_table(target.lattice_kind()).iter() {
                     let shift = g.apply(Coord::new(0, 0));
                     for pivot in target.cells().iter().filter(|c| c.id.is_some()) {
-                        let p = pivot.coord;
+                        let p = pivot.coord.lattice();
                         for cell in target.cells() {
                             let image = g.apply(Coord::new(cell.coord.u - p.u, cell.coord.v - p.v));
                             let image =
@@ -1151,21 +1191,21 @@ mod tests {
         assert_eq!(target.code_band_bounds_mm(), None);
 
         // 23 pitches of 14 mm per side.
-        let span = target.marker_span_mm().expect("span");
+        let span = target.marker_span_mm();
         assert_eq!(span, [322.0, 322.0]);
 
         // Coordinates are centered: 24 cells run -11..=12 per axis, so the
         // corners are (-11,-11) and (12,12) and cell (0,0) sits mid-board.
         assert_eq!(
-            target.cell_xy_mm(projective_grid::Coord::new(-11, -11)),
+            target.cell_xy_mm(GridCoord::new(-11, -11)),
             Some([0.0, 0.0])
         );
         assert_eq!(
-            target.cell_xy_mm(projective_grid::Coord::new(12, 12)),
+            target.cell_xy_mm(GridCoord::new(12, 12)),
             Some([322.0, 322.0])
         );
         assert_eq!(
-            target.cell_xy_mm(projective_grid::Coord::new(0, 0)),
+            target.cell_xy_mm(GridCoord::new(0, 0)),
             Some([154.0, 154.0])
         );
 
@@ -1175,7 +1215,7 @@ mod tests {
 
         // Plain targets expose no IDs.
         assert_eq!(target.marker_ids().count(), 0);
-        assert_eq!(target.id_of(projective_grid::Coord::new(0, 0)), None);
+        assert_eq!(target.id_of(GridCoord::new(0, 0)), None);
     }
 
     #[test]
@@ -1382,5 +1422,59 @@ mod tests {
             ),
             Err(TargetValidationError::EmptyName)
         ));
+    }
+
+    #[test]
+    fn with_code_period_rebuilds_the_sparse_target() {
+        let k2 = NonZeroU32::new(2).unwrap();
+        let dense = TargetLayout::coded_rect(14.0, 20, 20, 4.8, 3.2, 1.152).unwrap();
+        let sparse = dense.clone().with_code_period(k2).unwrap();
+        assert_eq!(sparse.name(), dense.name());
+        assert_eq!(sparse.n_cells(), 400);
+        assert_eq!(sparse.n_coded_cells(), 100);
+        let MarkerCoding::Coded16(spec) = sparse.coding() else {
+            panic!("coded");
+        };
+        assert_eq!(spec.code_period, k2);
+        // The same target as building the spec with the period directly.
+        let direct = TargetLayout::new(
+            dense.name(),
+            *dense.lattice(),
+            dense.ring(),
+            MarkerCoding::Coded16(CodedRingSpec::new(1.152).with_code_period(k2)),
+            None,
+        )
+        .unwrap();
+        assert_eq!(sparse.cells(), direct.cells());
+
+        let plain = TargetLayout::plain_rect(14.0, 8, 8, 4.8, 2.4, OriginDots::None).unwrap();
+        assert!(matches!(
+            plain.with_code_period(k2),
+            Err(TargetValidationError::CodePeriodOnPlainTarget)
+        ));
+        // Re-validated: an assignment sized for every cell no longer fits.
+        let assigned = TargetLayout::new(
+            "assigned",
+            hex_lattice(3, 3, 8.0),
+            RingGeometry {
+                outer_radius_mm: 4.8,
+                inner_radius_mm: 3.2,
+            },
+            MarkerCoding::Coded16(CodedRingSpec::new(1.152).with_id_assignment((0..7).collect())),
+            None,
+        )
+        .unwrap();
+        assert!(matches!(
+            assigned.with_code_period(k2),
+            Err(TargetValidationError::IdAssignmentLength { .. })
+        ));
+    }
+
+    #[test]
+    fn max_marker_id_and_bounds() {
+        let coded = TargetLayout::default_hex();
+        assert_eq!(coded.max_marker_id(), Some(coded.n_cells() - 1));
+        assert_eq!(TargetLayout::rect_24x24().max_marker_id(), None);
+        assert_eq!(TargetLayout::rect_24x24().marker_span_mm(), [322.0, 322.0]);
     }
 }

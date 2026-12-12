@@ -357,9 +357,9 @@ Then use it with `detector.detect_with_mapper(&image, &mapper)`.
 
 - `DetectedMarker.center` — always raw image pixel coordinates
 - `DetectedMarker.center_mapped` — working-frame (undistorted) coordinates when a mapper is active
-- `DetectedMarker.grid_coord` — lattice cell (`[q, r]` axial for hex, `[col, row]` for rect); both are centered on cell `(0, 0)`, and it is the only marker key on plain targets
+- `DetectedMarker.grid_coord` — lattice cell, a `GridCoord { u, v }` (axial `q, r` for hex, `col, row` for rect; serialized `[u, v]`); both are centered on cell `(0, 0)`, it is the only marker key on plain targets, and `TargetLayout::cell_xy_mm` / `id_of` take it directly
 - `DetectedMarker.board_xy_mm` — board-space marker coordinates in millimeters for valid decoded IDs
-- `DetectionResult.center_frame` / `homography_frame` / `board_frame` — explicit frame metadata
+- `DetectionResult.homography_frame` / `board_frame` (`kind` and `complete`) — explicit frame metadata
 
 ## Documentation
 

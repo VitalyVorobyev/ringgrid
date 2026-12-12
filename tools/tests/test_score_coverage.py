@@ -85,7 +85,7 @@ def synthetic_detection(model, noise_px=0.0, seed=0):
     det = {
         "detected_markers": markers,
         "image_size": list(IMAGE_SIZE),
-        "board_frame": "absolute",
+        "board_frame": {"kind": "absolute", "complete": False},
     }
     return det, int(inside.sum())
 
@@ -145,7 +145,7 @@ def test_sheared_labelling_fails_the_ring_shape_check():
         u, v = m["grid_coord"]
         m["grid_coord"] = [u + v, v]
         del m["board_xy_mm"]
-    det["board_frame"] = "relative_canonical"
+    det["board_frame"] = {"kind": "relative_canonical", "complete": False}
     r = sc.score_coverage(det, SPEC)
     assert r["scorable"] and r["h_rms_px"] < 0.1
     assert r["labels_shape_inconsistent"]
@@ -160,7 +160,7 @@ def test_unanchored_detection_against_a_reference():
         u, v = m["grid_coord"]
         m["grid_coord"] = [-v + 3, u + 7]
         del m["board_xy_mm"]
-    det["board_frame"] = "relative_canonical"
+    det["board_frame"] = {"kind": "relative_canonical", "complete": False}
     r = sc.score_coverage(det, SPEC, reference=ref)
     assert r["n_expected"] == n_visible
     assert r["label_agreement"] == pytest.approx(1.0)

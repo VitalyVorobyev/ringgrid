@@ -704,7 +704,7 @@ mod tests {
     #[test]
     fn codewords_off_the_target_are_rejected() {
         let target = TargetLayout::default();
-        assert!(target.coord_of_id(500).is_none());
+        assert!(target.lattice_coord_of_id(500).is_none());
         let img = paint_marker(&circle(), CODEBOOK[500], 0.0, false);
         let (result, diag) = decode(&img, &circle(), &target);
         assert!(result.is_none());
@@ -724,12 +724,11 @@ mod tests {
             "extended_test",
             *base.lattice(),
             base.ring(),
-            MarkerCoding::Coded16(CodedRingSpec {
-                ring_width_mm: 1.152,
-                codebook_profile: CodebookProfile::Extended,
-                code_period: std::num::NonZeroU32::MIN,
-                id_assignment: Some((CODEBOOK_N..CODEBOOK_N + base.n_cells()).collect()),
-            }),
+            MarkerCoding::Coded16(
+                CodedRingSpec::new(1.152)
+                    .with_codebook_profile(CodebookProfile::Extended)
+                    .with_id_assignment((CODEBOOK_N..CODEBOOK_N + base.n_cells()).collect()),
+            ),
             None,
         )
         .expect("extended target");

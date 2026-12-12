@@ -37,6 +37,8 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw
 
+from score_detect_target import board_frame_kind
+
 REPO_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_OUT = REPO_ROOT / ".github/pages/performance/data.json"
 DEFAULT_IMG_DIR = REPO_ROOT / ".github/pages/performance/img"
@@ -347,7 +349,7 @@ def main() -> int:
             "height": h,
             "markers": len(markers),
             "decoded": n_id,
-            "board_frame": det.get("board_frame"),
+            "board_frame": board_frame_kind(det),
             "proposal_ms": bench["proposal_ms"],
             "fit_decode_ms": bench["fit_decode_ms"],
             "finalize_ms": bench["finalize_ms"],

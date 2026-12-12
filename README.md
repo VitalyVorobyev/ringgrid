@@ -99,11 +99,10 @@ See the [Configuration guide](https://vitalyvorobyev.github.io/ringgrid/book/con
 
 | Field | Meaning |
 |---|---|
-| `detected_markers` | each with `center` (image px), `grid_coord`, optional decoded `id`, optional `board_xy_mm`, and inner/outer `ellipse_*` |
+| `detected_markers` | each with `center` (image px), `grid_coord` (a `GridCoord`, accepted by `TargetLayout::cell_xy_mm` / `id_of`), optional decoded `id`, optional `board_xy_mm`, inner/outer `ellipse_*`, and `photometric` (covariance and blur) for a photometric centre |
 | `homography` | board-to-image 3×3, when enough markers anchor it |
-| `board_frame` | `Absolute` (origin resolved via codes or dots) or `RelativeCanonical` (labeled up to lattice symmetry) |
-| `board_complete` | `Some(true/false)` when a board was labeled — the success signal for plain, no-dots targets |
-| `image_size`, `center_frame`, `homography_frame`, `self_undistort` | frame metadata + optional distortion model |
+| `board_frame` | when a board was labeled: `kind` — `Absolute` (origin resolved via codes or dots) or `RelativeCanonical` (labeled up to lattice symmetry) — and `complete`, the success signal for plain, no-dots targets |
+| `image_size`, `homography_frame`, `self_undistort` | frame metadata + optional distortion model |
 
 Per-marker fit/decode metrics and RANSAC stats are an opt-in channel — call
 `detector.detect_with_diagnostics(&image, None)`. The result serializes to JSON via
@@ -239,9 +238,9 @@ orientation, making dots redundant.
 | hex  | coded | — | decoded IDs → absolute frame | `TargetLayout::coded_hex(pitch, rows, long_row_cols, outer_r, inner_r, ring_w)` | `hex_coded` |
 | rect | coded | — | decoded IDs → absolute frame | `TargetLayout::coded_rect(pitch, rows, cols, outer_r, inner_r, ring_w)` | `rect_coded` |
 | hex  | plain | ✓ | origin dots → absolute frame | `TargetLayout::plain_hex(pitch, rows, long_row_cols, outer_r, inner_r, OriginDots::Auto)` | `hex_plain_dots` |
-| hex  | plain | — | complete board → relative frame (`board_complete`) | `TargetLayout::plain_hex(…, OriginDots::None)` | `hex_plain_nodots` |
+| hex  | plain | — | complete board → relative frame (`board_frame.complete`) | `TargetLayout::plain_hex(…, OriginDots::None)` | `hex_plain_nodots` |
 | rect | plain | ✓ | origin dots → absolute frame | `TargetLayout::plain_rect(pitch, rows, cols, outer_r, inner_r, OriginDots::Auto)` | `rect_plain_dots` |
-| rect | plain | — | complete board → relative frame (`board_complete`) | `TargetLayout::plain_rect(…, OriginDots::None)` | `rect_plain_nodots` |
+| rect | plain | — | complete board → relative frame (`board_frame.complete`) | `TargetLayout::plain_rect(…, OriginDots::None)` | `rect_plain_nodots` |
 
 Every constructor derives a deterministic geometry-based name; add your own with
 `.with_name("lab_bench")`. `TargetLayout::default_hex()` and
@@ -250,7 +249,7 @@ all four constructors (`TargetLayout.plain_rect(14.0, 24, 24, 5.6, 2.8, dots=Tru
 
 For plain, no-dots targets there is no way to fix the origin, so a run is
 "successful" only when the **whole board** is detected — gate on
-`result.board_complete`. Origin dots are placed
+`result.board_frame.is_some_and(|f| f.complete)`. Origin dots are placed
 automatically (`fiducials = "auto"`) so the pattern always resolves orientation.
 
 ## Interfaces

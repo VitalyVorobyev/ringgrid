@@ -6,7 +6,7 @@ use crate::pipeline::geometric_verify::{
     GeometricVerifyStats, annotate_h_reproj_err_px, geometric_verify_filter,
 };
 use crate::pipeline::{
-    BoardFrame, DetectConfig, compute_h_stats, mean_reproj_error_px, refit_homography,
+    BoardFrameKind, DetectConfig, compute_h_stats, mean_reproj_error_px, refit_homography,
 };
 use crate::pixelmap::PixelMapper;
 use crate::target::TargetLayout;
@@ -145,14 +145,14 @@ pub(super) fn map_centers_to_image(markers: &mut [MarkerRecord], mapper: &dyn Pi
 pub(super) fn sync_marker_board_correspondence(
     markers: &mut [MarkerRecord],
     target: &TargetLayout,
-    frame: BoardFrame,
+    frame: BoardFrameKind,
 ) -> usize {
     let mut n_cleared_ids = 0usize;
     for marker in markers.iter_mut() {
         let label = marker.grid_coord.map(|c| Coord::new(c[0], c[1]));
         let keep = match (frame, marker.id) {
-            (BoardFrame::Absolute, Some(id)) => {
-                match target.coord_of_id(id).zip(target.xy_mm_of_id(id)) {
+            (BoardFrameKind::Absolute, Some(id)) => {
+                match target.lattice_coord_of_id(id).zip(target.xy_mm_of_id(id)) {
                     Some((c, xy)) if label.is_none_or(|l| l == c) => {
                         marker.grid_coord = Some([c.u, c.v]);
                         marker.board_xy_mm = Some([f64::from(xy[0]), f64::from(xy[1])]);
@@ -161,10 +161,10 @@ pub(super) fn sync_marker_board_correspondence(
                     _ => false,
                 }
             }
-            (BoardFrame::Absolute, None) => {
-                label.is_some_and(|c| target.cell_xy_mm(c).is_some() && target.id_of(c).is_none())
-            }
-            (BoardFrame::RelativeCanonical, id) => id.is_none() && label.is_some(),
+            (BoardFrameKind::Absolute, None) => label.is_some_and(|c| {
+                target.lattice_cell_xy_mm(c).is_some() && target.lattice_id_of(c).is_none()
+            }),
+            (BoardFrameKind::RelativeCanonical, id) => id.is_none() && label.is_some(),
         };
         if !keep {
             n_cleared_ids += usize::from(marker.id.is_some());
@@ -179,7 +179,7 @@ pub(super) fn sync_marker_board_correspondence(
 pub(super) fn sync_marker_board_correspondence_with_logging(
     markers: &mut [MarkerRecord],
     target: &TargetLayout,
-    frame: BoardFrame,
+    frame: BoardFrameKind,
 ) {
     let n_cleared_ids = sync_marker_board_correspondence(markers, target, frame);
     tracing::debug!(
@@ -195,7 +195,7 @@ mod tests {
     use crate::target::layout::sparse_coded_hex;
 
     fn labeled(target: &TargetLayout, coord: Coord, id: Option<usize>) -> MarkerRecord {
-        let xy = target.cell_xy_mm(coord).expect("on board");
+        let xy = target.lattice_cell_xy_mm(coord).expect("on board");
         MarkerRecord {
             id,
             grid_coord: Some([coord.u, coord.v]),
@@ -207,7 +207,11 @@ mod tests {
     fn cells(target: &TargetLayout) -> (Coord, usize, Coord) {
         let coded = target.cells().iter().find(|c| c.id.is_some()).unwrap();
         let plain = target.cells().iter().find(|c| c.id.is_none()).unwrap();
-        (coded.coord, coded.id.unwrap(), plain.coord)
+        (
+            coded.coord.lattice(),
+            coded.id.unwrap(),
+            plain.coord.lattice(),
+        )
     }
 
     #[test]
@@ -220,7 +224,7 @@ mod tests {
         ];
         let before = markers.clone();
         assert_eq!(
-            sync_marker_board_correspondence(&mut markers, &target, BoardFrame::Absolute),
+            sync_marker_board_correspondence(&mut markers, &target, BoardFrameKind::Absolute),
             0
         );
         for (m, b) in markers.iter().zip(&before) {
@@ -242,7 +246,7 @@ mod tests {
             labeled(&target, coded, None),
         ];
         assert_eq!(
-            sync_marker_board_correspondence(&mut markers, &target, BoardFrame::Absolute),
+            sync_marker_board_correspondence(&mut markers, &target, BoardFrameKind::Absolute),
             1
         );
         for m in &markers {
@@ -258,7 +262,7 @@ mod tests {
             id: Some(id),
             ..MarkerRecord::default()
         }];
-        sync_marker_board_correspondence(&mut markers, &target, BoardFrame::Absolute);
+        sync_marker_board_correspondence(&mut markers, &target, BoardFrameKind::Absolute);
         assert_eq!(markers[0].grid_coord, Some([coded.u, coded.v]));
         assert!(markers[0].board_xy_mm.is_some());
     }
@@ -272,9 +276,9 @@ mod tests {
             board_xy_mm: Some([1.0, 2.0]),
             ..MarkerRecord::default()
         }];
-        assert!(target.cell_xy_mm(Coord::new(400, -400)).is_none());
+        assert!(target.lattice_cell_xy_mm(Coord::new(400, -400)).is_none());
         assert_eq!(
-            sync_marker_board_correspondence(&mut markers, &target, BoardFrame::Absolute),
+            sync_marker_board_correspondence(&mut markers, &target, BoardFrameKind::Absolute),
             0
         );
         let m = &markers[0];
@@ -299,7 +303,11 @@ mod tests {
             },
         ];
         assert_eq!(
-            sync_marker_board_correspondence(&mut markers, &target, BoardFrame::RelativeCanonical),
+            sync_marker_board_correspondence(
+                &mut markers,
+                &target,
+                BoardFrameKind::RelativeCanonical
+            ),
             1
         );
         assert_eq!(markers[0].grid_coord, Some([400, -400]));

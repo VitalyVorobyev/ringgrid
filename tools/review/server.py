@@ -218,7 +218,8 @@ def normalise_detection(data, tile: str = "", run: str = "") -> dict:
     size = [_int(size[0]), _int(size[1])] if isinstance(size, list) and len(size) == 2 else None
     if size is not None and None in size:
         size = None
-    frame = data.get("center_frame")
+    # ringgrid >= 0.20 omits `center_frame`: centres are always image pixels.
+    frame = data.get("center_frame", "image")
     return _finish_norm(tile, run, size, frame if isinstance(frame, str) else None, markers, warnings)
 
 

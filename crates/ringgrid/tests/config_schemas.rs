@@ -318,12 +318,11 @@ fn coded_target_with_profile_and_id_assignment_validates() {
             outer_radius_mm: 4.8,
             inner_radius_mm: 3.2,
         },
-        MarkerCoding::Coded16(CodedRingSpec {
-            ring_width_mm: 1.0,
-            codebook_profile: CodebookProfile::Extended,
-            code_period: std::num::NonZeroU32::MIN,
-            id_assignment: Some(vec![9, 4, 7, 1, 0, 2, 3, 5, 6, 8, 10]),
-        }),
+        MarkerCoding::Coded16(
+            CodedRingSpec::new(1.0)
+                .with_codebook_profile(CodebookProfile::Extended)
+                .with_id_assignment(vec![9, 4, 7, 1, 0, 2, 3, 5, 6, 8, 10]),
+        ),
         None,
     )
     .unwrap();
@@ -354,12 +353,9 @@ fn sparse_coded_target_validates_and_period_zero_does_not() {
             outer_radius_mm: 4.8,
             inner_radius_mm: 3.2,
         },
-        MarkerCoding::Coded16(CodedRingSpec {
-            ring_width_mm: 1.152,
-            codebook_profile: CodebookProfile::Base,
-            code_period: std::num::NonZeroU32::new(3).unwrap(),
-            id_assignment: None,
-        }),
+        MarkerCoding::Coded16(
+            CodedRingSpec::new(1.152).with_code_period(std::num::NonZeroU32::new(3).unwrap()),
+        ),
         None,
     )
     .unwrap();

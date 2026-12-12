@@ -25,7 +25,7 @@ pub enum CircleRefinementMethod {
     /// through the board homography refined locally, blurred by a fitted
     /// Gaussian PSF, over an affine background. It removes the blur- and
     /// code-dependent bias of edge-based centres and reports a 2×2 centre
-    /// covariance per marker ([`DetectedMarker::center_cov`]) that accounts
+    /// covariance per marker ([`PhotometricCenter::cov`]) that accounts
     /// for spatially correlated fit residuals. Markers it does not refine keep
     /// their projective (or outer-ellipse) centre, see
     /// [`DetectedMarker::center_source`]; the diagnostics give every marker a
@@ -34,7 +34,7 @@ pub enum CircleRefinementMethod {
     /// lives in
     /// [`AdvancedDetectConfig::photometric`](crate::config::AdvancedDetectConfig::photometric).
     ///
-    /// [`DetectedMarker::center_cov`]: crate::DetectedMarker::center_cov
+    /// [`PhotometricCenter::cov`]: crate::PhotometricCenter::cov
     /// [`DetectedMarker::center_source`]: crate::DetectedMarker::center_source
     Photometric,
 }

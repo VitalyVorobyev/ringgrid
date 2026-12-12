@@ -200,7 +200,7 @@ fn sparse_scene(target: &TargetLayout, cells: &[usize], outer_radius_px: f64) ->
 /// Board cells near the middle, pairwise at least `min_sep_mm` apart, so the
 /// visible rings form no lattice triangle and no grid can be labeled.
 fn spread_cells(target: &TargetLayout, n: usize, min_sep_mm: f32) -> Vec<usize> {
-    let (lo, hi) = target.marker_bounds_mm().expect("bounds");
+    let (lo, hi) = target.marker_bounds_mm();
     let mid = [0.5 * (lo[0] + hi[0]), 0.5 * (lo[1] + hi[1])];
     let mut order: Vec<usize> = (0..target.cells().len()).collect();
     let dist = |i: usize| {
@@ -275,7 +275,7 @@ fn single_marker_is_reported_without_id() {
     let board = BoardRaster::new(target.clone()).isolated(xy, 6.0);
     let spec = SceneSpec {
         board_center_mm: {
-            let (lo, hi) = target.marker_bounds_mm().expect("bounds");
+            let (lo, hi) = target.marker_bounds_mm();
             let mid = [
                 0.5 * f64::from(lo[0] + hi[0]),
                 0.5 * f64::from(lo[1] + hi[1]),

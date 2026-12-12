@@ -11,7 +11,7 @@ mod golden_scenes;
 use golden_scenes::{SceneData, real_scene, synthetic_coded_scene, synthetic_plain_scene};
 
 use super::symmetry::{SymmetryOrder, TEST_ORDERS, with_symmetry_order};
-use crate::{BoardFrame, DetectionResult, Detector};
+use crate::{BoardFrameKind, DetectionResult, Detector};
 
 /// Run `detect` under every order: the result must be anchored to the board
 /// (so the symmetry selections were exercised, not skipped) and serialize
@@ -20,8 +20,8 @@ fn check(case: &str, detect: impl Fn() -> DetectionResult) {
     let run = |order| {
         let result = with_symmetry_order(order, &detect);
         assert_eq!(
-            result.board_frame,
-            Some(BoardFrame::Absolute),
+            result.board_frame.map(|f| f.kind),
+            Some(BoardFrameKind::Absolute),
             "{case} {order:?}: origin must resolve"
         );
         serde_json::to_string(&result).expect("serialize result")

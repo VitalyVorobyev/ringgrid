@@ -15,6 +15,7 @@
 
 mod error;
 mod fiducials;
+mod grid_coord;
 mod lattice;
 pub(crate) mod layout;
 mod page;
@@ -23,6 +24,7 @@ mod schema;
 
 pub use error::{TargetLoadError, TargetValidationError};
 pub use fiducials::OriginFiducials;
+pub use grid_coord::GridCoord;
 pub use lattice::{HexGeometry, LatticeGeometry, RectGeometry};
 pub use layout::{OriginDots, TargetCell, TargetLayout};
 pub use page::{PageOrientation, PageSize, PageSpec};

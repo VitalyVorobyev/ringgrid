@@ -74,8 +74,7 @@
 //! [`DetectedMarker::board_xy_mm`] provides board-space marker coordinates in
 //! millimeters when a valid decoded ID is available on the active board.
 //!
-//! See [`DetectionResult::center_frame`] and [`DetectionResult::homography_frame`]
-//! for the frame metadata on each result.
+//! See [`DetectionResult::homography_frame`] for the frame of the homography.
 
 // The public API is fully documented; this lint keeps it that way.
 #![warn(missing_docs)]
@@ -111,8 +110,8 @@ pub(crate) mod test_utils;
 pub use api::{DetectError, Detector};
 
 // Result types — slim, stable primary output of `Detector::detect`.
-pub use detector::CenterSource;
-pub use pipeline::{BoardFrame, DetectedMarker, DetectionFrame, DetectionResult};
+pub use detector::{CenterSource, PhotometricCenter};
+pub use pipeline::{BoardFrame, BoardFrameKind, DetectedMarker, DetectionFrame, DetectionResult};
 pub use ring::photometric_center::BlurEstimate;
 
 /// Opt-in diagnostics channel returned by
@@ -215,9 +214,9 @@ pub mod codebook {
 #[cfg(feature = "schemars")]
 pub use target::target_spec_schema;
 pub use target::{
-    CodedRingSpec, HexGeometry, LatticeGeometry, MarkerCoding, OriginDots, OriginFiducials,
-    PageOrientation, PageSize, PageSpec, RectGeometry, RingGeometry, TARGET_SCHEMA_VERSION,
-    TargetCell, TargetLayout, TargetLoadError, TargetValidationError,
+    CodedRingSpec, GridCoord, HexGeometry, LatticeGeometry, MarkerCoding, OriginDots,
+    OriginFiducials, PageOrientation, PageSize, PageSpec, RectGeometry, RingGeometry,
+    TARGET_SCHEMA_VERSION, TargetCell, TargetLayout, TargetLoadError, TargetValidationError,
 };
 
 pub use conic::Ellipse;

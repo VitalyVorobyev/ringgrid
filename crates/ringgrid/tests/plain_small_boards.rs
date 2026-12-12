@@ -114,7 +114,7 @@ fn run(v: &View, seed: u64) -> Outcome {
 
     // The render centres the markers' extent on a square page and samples
     // pixel `i` at `i`.
-    let (min, max) = target.marker_bounds_mm().expect("bounds");
+    let (min, max) = target.marker_bounds_mm();
     let px_per_mm = f64::from(dpi) / 25.4;
     let to_px = |xy: [f64; 2], axis: usize, size: u32| {
         0.5 * f64::from(size) + (xy[axis] - 0.5 * f64::from(min[axis] + max[axis])) * px_per_mm
@@ -135,7 +135,7 @@ fn run(v: &View, seed: u64) -> Outcome {
     }
     Outcome {
         labeled,
-        anchored: result.board_frame.is_some_and(|f| f.origin_resolved()),
+        anchored: result.board_frame.is_some_and(|f| f.kind.origin_resolved()),
         wrong,
     }
 }

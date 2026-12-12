@@ -45,9 +45,11 @@ impl RingGeometry {
     }
 }
 
-/// Parameters of the 16-sector coded ring style.
+/// Parameters of the 16-sector coded ring style; build one with
+/// [`new`](Self::new) and the `with_*` setters.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
+#[non_exhaustive]
 pub struct CodedRingSpec {
     /// Stroke width of the inner and outer rings in millimeters, greater than 0.
     #[cfg_attr(feature = "schemars", schemars(extend("exclusiveMinimum" = 0, "x-unit" = "mm")))]
@@ -93,6 +95,51 @@ pub struct CodedRingSpec {
 }
 
 impl CodedRingSpec {
+    /// A coded ring of stroke width `ring_width_mm`, with every other field at
+    /// its default: the [`Base`](CodebookProfile::Base) codebook, a
+    /// [`code_period`](Self::code_period) of 1 (every cell coded) and
+    /// sequential IDs. The stroke width is validated with the target.
+    ///
+    /// ```
+    /// use ringgrid::{CodebookProfile, CodedRingSpec};
+    /// use std::num::NonZeroU32;
+    ///
+    /// let spec = CodedRingSpec::new(1.152)
+    ///     .with_codebook_profile(CodebookProfile::Extended)
+    ///     .with_code_period(NonZeroU32::new(3).unwrap());
+    /// assert_eq!(spec.code_period.get(), 3);
+    /// assert!(spec.id_assignment.is_none());
+    /// ```
+    pub fn new(ring_width_mm: f32) -> Self {
+        Self {
+            ring_width_mm,
+            codebook_profile: CodebookProfile::Base,
+            code_period: default_code_period(),
+            id_assignment: None,
+        }
+    }
+
+    /// Set the [`code_period`](Self::code_period) `k`: code every `k`-th cell
+    /// along both lattice axes.
+    pub fn with_code_period(mut self, code_period: NonZeroU32) -> Self {
+        self.code_period = code_period;
+        self
+    }
+
+    /// Set the [`codebook_profile`](Self::codebook_profile) the codes are
+    /// drawn from.
+    pub fn with_codebook_profile(mut self, codebook_profile: CodebookProfile) -> Self {
+        self.codebook_profile = codebook_profile;
+        self
+    }
+
+    /// Set the [`id_assignment`](Self::id_assignment): `ids[i]` is the
+    /// codebook ID of the i-th coded cell in generation order.
+    pub fn with_id_assignment(mut self, ids: Vec<usize>) -> Self {
+        self.id_assignment = Some(ids);
+        self
+    }
+
     /// Whether the cell at `cell` carries a code, given the first generated
     /// cell `first`. The one definition of the sparse placement rule.
     pub(crate) fn codes_cell(&self, first: Coord, cell: Coord) -> bool {

@@ -31,7 +31,8 @@ mod support;
 use std::sync::OnceLock;
 
 use ringgrid::{
-    BoardFrame, CircleRefinementMethod, DetectConfig, Detector, ScaleMode, TargetLayout,
+    BoardFrameKind, CircleRefinementMethod, DetectConfig, Detector, GridCoord, ScaleMode,
+    TargetLayout,
 };
 use support::blur_scene::{BlurForm, BoardRaster, Psf, Scene, SceneSpec, render};
 
@@ -81,7 +82,7 @@ fn scene(view: &View, seed: u64) -> Scene {
 
 /// Board cells whose whole outer ring projects inside the image with
 /// [`MARGIN_PX`] to spare.
-fn expected_cells(scene: &Scene) -> Vec<[i32; 2]> {
+fn expected_cells(scene: &Scene) -> Vec<GridCoord> {
     let target = &board().target;
     let r = f64::from(target.ring().outer_radius_mm);
     let [w, h] = [f64::from(IMAGE_SIZE[0]), f64::from(IMAGE_SIZE[1])];
@@ -99,7 +100,7 @@ fn expected_cells(scene: &Scene) -> Vec<[i32; 2]> {
                     && p[1] <= h - 1.0 - MARGIN_PX
             })
         })
-        .map(|c| [c.coord.u, c.coord.v])
+        .map(|c| c.coord)
         .collect()
 }
 
@@ -121,8 +122,8 @@ fn assert_complete(name: &str, view: &View, min_recall: f64) {
         .detect(&s.image)
         .expect("detect");
     assert_eq!(
-        result.board_frame,
-        Some(BoardFrame::Absolute),
+        result.board_frame.map(|f| f.kind),
+        Some(BoardFrameKind::Absolute),
         "{name}: view not anchored ({} markers)",
         result.detected_markers.len()
     );

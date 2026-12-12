@@ -23,9 +23,9 @@ use std::num::NonZeroU32;
 
 use ringgrid::diagnostics::PhotometricStatus;
 use ringgrid::{
-    BoardFrame, CenterSource, CircleRefinementMethod, CodebookProfile, CodedRingSpec, DetectConfig,
-    DetectionResult, Detector, HexGeometry, LatticeGeometry, MarkerCoding, MarkerScalePrior,
-    RectGeometry, RingGeometry, ScaleMode, TargetLayout,
+    BoardFrameKind, CenterSource, CircleRefinementMethod, CodedRingSpec, DetectConfig,
+    DetectionResult, Detector, GridCoord, HexGeometry, LatticeGeometry, MarkerCoding,
+    MarkerScalePrior, RectGeometry, RingGeometry, ScaleMode, TargetLayout,
 };
 use support::blur_scene::{BoardRaster, Psf, Scene, SceneSpec, expose, radiance_from_reflectance};
 
@@ -37,12 +37,10 @@ fn run_slow() -> bool {
 const RING_WIDTH_MM: f32 = 1.152;
 
 fn coding(k: u32, ring_width_mm: f32) -> MarkerCoding {
-    MarkerCoding::Coded16(CodedRingSpec {
-        ring_width_mm,
-        codebook_profile: CodebookProfile::Base,
-        code_period: NonZeroU32::new(k).expect("non-zero period"),
-        id_assignment: None,
-    })
+    MarkerCoding::Coded16(
+        CodedRingSpec::new(ring_width_mm)
+            .with_code_period(NonZeroU32::new(k).expect("non-zero period")),
+    )
 }
 
 const RING: RingGeometry = RingGeometry {
@@ -164,7 +162,7 @@ fn detector(target: &TargetLayout, view: View) -> Detector {
 
 /// A board cell as imaged.
 struct TruthCell {
-    coord: [i32; 2],
+    coord: GridCoord,
     id: Option<usize>,
     /// Projected centre (px).
     center: [f64; 2],
@@ -177,7 +175,7 @@ struct Truth {
     cells: Vec<TruthCell>,
     /// Cells whose whole outer ring lies inside the image (and inside the
     /// printed disc of an isolated board).
-    visible: Vec<[i32; 2]>,
+    visible: Vec<GridCoord>,
 }
 
 impl Truth {
@@ -198,7 +196,7 @@ impl Truth {
                 })
                 .fold(f64::INFINITY, f64::min);
             cells.push(TruthCell {
-                coord: [c.coord.u, c.coord.v],
+                coord: c.coord,
                 id: c.id,
                 center: p,
                 pitch_px: pitch,
@@ -212,14 +210,14 @@ impl Truth {
                 (xy[0] - centre[0]).hypot(xy[1] - centre[1]) + r <= radius
             });
             if in_view && printed {
-                visible.push([c.coord.u, c.coord.v]);
+                visible.push(c.coord);
             }
         }
         Self { cells, visible }
     }
 
     /// The cell whose ring a centre is (within half a pitch), with its ID.
-    fn cell_at(&self, center: [f64; 2]) -> Option<([i32; 2], Option<usize>)> {
+    fn cell_at(&self, center: [f64; 2]) -> Option<(GridCoord, Option<usize>)> {
         self.truth_cell(center).map(|c| (c.coord, c.id))
     }
 
@@ -252,7 +250,7 @@ struct Tally {
     wrong_board_xy: usize,
     /// Markers without a label.
     unlabeled: usize,
-    frame: Option<BoardFrame>,
+    frame: Option<BoardFrameKind>,
     complete: Option<bool>,
 }
 
@@ -262,15 +260,11 @@ fn tally(truth: &Truth, target: &TargetLayout, result: &DetectionResult) -> Tall
         visible_coded: truth
             .visible
             .iter()
-            .filter(|c| {
-                target
-                    .id_of(projective_grid::Coord::new(c[0], c[1]))
-                    .is_some()
-            })
+            .filter(|&&c| target.id_of(c).is_some())
             .count(),
         reported: result.detected_markers.len(),
-        frame: result.board_frame,
-        complete: result.board_complete,
+        frame: result.board_frame.map(|f| f.kind),
+        complete: result.board_frame.map(|f| f.complete),
         ..Tally::default()
     };
     for m in &result.detected_markers {
@@ -295,7 +289,7 @@ fn tally(truth: &Truth, target: &TargetLayout, result: &DetectionResult) -> Tall
                     t.wrong_id += 1;
                 }
                 let xy = target
-                    .cell_xy_mm(projective_grid::Coord::new(label[0], label[1]))
+                    .cell_xy_mm(label)
                     .map(|xy| [f64::from(xy[0]), f64::from(xy[1])]);
                 if m.board_xy_mm != xy {
                     t.wrong_board_xy += 1;
@@ -335,7 +329,11 @@ fn assert_precise(name: &str, t: &Tally) {
 /// least `min_recall` of the visible cells, plain cells among them.
 fn assert_anchored(name: &str, t: &Tally, min_recall: f64) {
     assert_precise(name, t);
-    assert_eq!(t.frame, Some(BoardFrame::Absolute), "{name}: not anchored");
+    assert_eq!(
+        t.frame,
+        Some(BoardFrameKind::Absolute),
+        "{name}: not anchored"
+    );
     assert_eq!(
         t.unlabeled, 0,
         "{name}: unlabeled markers on an anchored board"
@@ -374,7 +372,7 @@ fn targets() -> Vec<(&'static str, TargetLayout)> {
 
 /// Outer radius (px) that puts the whole board well inside the frame.
 fn fitting_radius(target: &TargetLayout) -> f64 {
-    let (lo, hi) = target.marker_bounds_mm().expect("non-empty board");
+    let (lo, hi) = target.marker_bounds_mm();
     let r = f64::from(target.outer_draw_radius_mm());
     let span = f64::from(hi[0] - lo[0]).max(f64::from(hi[1] - lo[1])) + 2.0 * r;
     // The board's diagonal fits the shorter image side at any rotation.
@@ -454,7 +452,7 @@ fn crop_view(target: &TargetLayout, look_mm: [f64; 2], cells: f64, roll_deg: f64
 /// centre that carries an ID (`coded`), or that neither carries one nor has
 /// a lattice neighbour that does.
 fn board_point(target: &TargetLayout, coded: bool) -> [f64; 2] {
-    let (lo, hi) = target.marker_bounds_mm().expect("non-empty board");
+    let (lo, hi) = target.marker_bounds_mm();
     let mid = [
         0.5 * f64::from(lo[0] + hi[0]),
         0.5 * f64::from(lo[1] + hi[1]),
@@ -535,7 +533,7 @@ fn views_with_too_few_codes_are_not_labeled() {
         for coded_centre in [false, true] {
             let spacing = f64::from(target.min_center_spacing_mm());
             let r = f64::from(target.outer_draw_radius_mm());
-            let (lo, hi) = target.marker_bounds_mm().expect("non-empty board");
+            let (lo, hi) = target.marker_bounds_mm();
             let mid = [
                 0.5 * f64::from(lo[0] + hi[0]),
                 0.5 * f64::from(lo[1] + hi[1]),
@@ -574,7 +572,7 @@ fn views_with_too_few_codes_are_not_labeled() {
                     .all(|m| m.id.is_none() && m.grid_coord.is_none() && m.board_xy_mm.is_none()),
                 "{name}: a view with {n_codes} code(s) must not be labeled"
             );
-            assert_ne!(t.frame, Some(BoardFrame::Absolute), "{name}");
+            assert_ne!(t.frame, Some(BoardFrameKind::Absolute), "{name}");
             assert!(result.homography.is_none(), "{name}: no homography");
         }
     }
@@ -587,7 +585,7 @@ fn an_unreadable_coded_cell_takes_its_id_from_the_lattice() {
         return;
     }
     for (name, target) in [("hex k2", sparse_hex(2)), ("rect k3", sparse_rect(3))] {
-        let (lo, hi) = target.marker_bounds_mm().expect("non-empty board");
+        let (lo, hi) = target.marker_bounds_mm();
         let mid = [
             0.5 * f64::from(lo[0] + hi[0]),
             0.5 * f64::from(lo[1] + hi[1]),
@@ -622,7 +620,7 @@ fn an_unreadable_coded_cell_takes_its_id_from_the_lattice() {
         let marker = result
             .detected_markers
             .iter()
-            .find(|m| m.grid_coord == Some([cell.coord.u, cell.coord.v]))
+            .find(|m| m.grid_coord == Some(cell.coord))
             .expect("the unreadable coded cell is reported");
         assert_eq!(marker.id, cell.id, "{name}: ID from the cell");
     }
@@ -835,7 +833,7 @@ fn too_few_codes_for_a_consensus_take_the_hole_edge_from_the_plain_cells() {
     println!("{CENTRE_HEADER}");
     print_centre_row("hex k3 crop 5.5 cells, printed +0.1 mm", &run);
     assert_precise("crop", &run.tally);
-    assert_eq!(run.tally.frame, Some(BoardFrame::Absolute), "anchored");
+    assert_eq!(run.tally.frame, Some(BoardFrameKind::Absolute), "anchored");
     let p = &run.photometric;
     // A consensus needs six coded fits.
     assert!(p.labelled[0] < 6, "{} coded cells", p.labelled[0]);
@@ -892,7 +890,7 @@ fn an_unanchored_view_is_not_refined() {
         for (m, d) in result.detected_markers.iter().zip(&diag.markers) {
             assert!(m.grid_coord.is_none() && m.id.is_none(), "{name}: labelled");
             assert_ne!(m.center_source, CenterSource::Photometric, "{name}");
-            assert!(m.center_cov.is_none(), "{name}: covariance");
+            assert!(m.photometric.map(|p| p.cov).is_none(), "{name}: covariance");
             assert_eq!(
                 d.photometric.as_ref().map(|p| p.status),
                 Some(PhotometricStatus::NoBoardPosition),

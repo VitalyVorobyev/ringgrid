@@ -246,7 +246,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                         "id": m.id,
                         "center": m.center,
                         "center_source": m.center_source,
-                        "center_cov": m.center_cov,
+                        "center_cov": m.photometric.map(|p| p.cov),
                         "photometric": d.photometric,
                         "residual_px": mags[k],
                         "residual_vec_px": vecs[k],

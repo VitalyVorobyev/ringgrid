@@ -344,7 +344,7 @@ fn run_detect(args: DetectArgs) -> Result<(), String> {
                 "detected {} markers ({} decoded){} -> {}",
                 result.detected_markers.len(),
                 decoded_count(&result),
-                complete_note(result.board_complete),
+                complete_note(result.board_frame.map(|f| f.complete)),
                 path.display()
             );
         }
@@ -384,8 +384,8 @@ fn run_batch_cmd(args: BatchArgs) -> Result<(), String> {
         if outcome
             .result
             .as_ref()
-            .and_then(|r| r.board_complete)
-            .unwrap_or(false)
+            .and_then(|r| r.board_frame)
+            .is_some_and(|f| f.complete)
         {
             n_complete += 1;
         }
@@ -430,7 +430,7 @@ fn summarize_outcome(
                 "ok": true,
                 "markers": result.detected_markers.len(),
                 "decoded": decoded_count(result),
-                "board_complete": result.board_complete,
+                "board_complete": result.board_frame.map(|f| f.complete),
                 "output": path.display().to_string(),
             }))
         }

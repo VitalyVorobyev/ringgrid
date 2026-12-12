@@ -191,12 +191,10 @@ struct CliGenHexArgs {
 
 impl CliGenHexArgs {
     fn to_target(&self) -> CliResult<ringgrid::TargetLayout> {
-        let coding = ringgrid::MarkerCoding::Coded16(ringgrid::CodedRingSpec {
-            ring_width_mm: self.marker_ring_width_mm,
-            codebook_profile: self.codebook_profile.to_core(),
-            code_period: std::num::NonZeroU32::MIN,
-            id_assignment: None,
-        });
+        let coding = ringgrid::MarkerCoding::Coded16(
+            ringgrid::CodedRingSpec::new(self.marker_ring_width_mm)
+                .with_codebook_profile(self.codebook_profile.to_core()),
+        );
         let target = if let Some(name) = &self.name {
             ringgrid::TargetLayout::new(
                 name.clone(),
@@ -1159,9 +1157,8 @@ fn run_board_info() -> CliResult<()> {
     );
     println!("  cells:          {}", target.n_cells());
     println!("  pitch:          {} mm", target.pitch_mm());
-    if let Some(span) = target.marker_span_mm() {
-        println!("  marker span:    {:.3}x{:.3} mm", span[0], span[1]);
-    }
+    let span = target.marker_span_mm();
+    println!("  marker span:    {:.3}x{:.3} mm", span[0], span[1]);
 
     if let (Some(first), Some(last)) = (target.cells().first(), target.cells().last()) {
         println!(

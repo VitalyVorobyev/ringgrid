@@ -332,7 +332,7 @@ Deeper theory and Rust-side derivation details:
 | Property | Default | Practical notes |
 |---|---|---|
 | `cfg.target` | constructor input | Read-only target layout. Replace the whole config if you need a different target. |
-| `cfg.circle_refinement` | `ringgrid.CircleRefinementMethod.PROJECTIVE_CENTER` | Use `NONE` for raw ellipse centers, keep `PROJECTIVE_CENTER` for the accuracy-oriented default, or choose `PHOTOMETRIC` for the blur-robust fit (markers report `center_source` and, when photometric, `center_cov`, `center_systematic_px` and `center_error_cov()`, the total to weight by). |
+| `cfg.circle_refinement` | `ringgrid.CircleRefinementMethod.PROJECTIVE_CENTER` | Use `NONE` for raw ellipse centers, keep `PROJECTIVE_CENTER` for the accuracy-oriented default, or choose `PHOTOMETRIC` for the blur-robust fit (markers report `center_source` and, when photometric, `photometric` — a `PhotometricCenter` with `cov`, `systematic_px` and `blur` — and `center_error_cov()`, the total to weight by). |
 | `cfg.dedup_radius` | `6.0` | Final marker merge radius in pixels. Raise only if duplicate fits survive; lower if nearby valid markers merge incorrectly. |
 | `cfg.max_aspect_ratio` | `3.0` | Rejects very elongated ellipses. Tighten when false positives are obviously non-circular; loosen only for extreme perspective. |
 | `cfg.use_global_filter` | `True` | Enables homography-based outlier rejection. Turn it off when debugging local fits or when you want to inspect raw pre-homography detections. |
@@ -517,7 +517,7 @@ Controls the blur-robust centre fit used when
 | `max_iterations` | `30` | Iteration cap of the photometric solver. |
 | `estimate_print_radii` | `True` | Estimates the printed marker radii from the image, coded or plain (reported in `DetectionDiagnostics.photometric_print_radii_mm`). |
 | `max_correction_shift_px` | `None` (auto) | Maximum accepted shift from the starting centre. `None` derives it from the marker size; explicit values are honored as-is. |
-| `center_floor_rel` | `0.0015` | Floor of the reported centre standard deviation per axis, as a fraction of the outer radius, added in quadrature to `center_cov` (the scatter of sharp markers on real captures the fit cannot see). `0.0` reports the fit's covariance alone. |
+| `center_floor_rel` | `0.0015` | Floor of the reported centre standard deviation per axis, as a fraction of the outer radius, added in quadrature to `photometric.cov` (the scatter of sharp markers on real captures the fit cannot see). `0.0` reports the fit's covariance alone. |
 
 ### `completion`
 

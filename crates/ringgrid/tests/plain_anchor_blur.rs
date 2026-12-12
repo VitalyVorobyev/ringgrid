@@ -25,7 +25,7 @@ use std::sync::{Mutex, OnceLock};
 
 use rand::{RngExt, SeedableRng};
 use ringgrid::{
-    BoardFrame, DetectConfig, DetectionResult, Detector, OriginDots, ScaleMode, TargetLayout,
+    BoardFrameKind, DetectConfig, DetectionResult, Detector, OriginDots, ScaleMode, TargetLayout,
 };
 use support::blur_scene::{
     BlurForm, BoardRaster, DisplayRaster, DisplaySpec, Psf, Scene, SceneSpec, render,
@@ -153,7 +153,7 @@ struct Outcome {
 const IMAGE: [u32; 2] = [720, 540];
 
 fn board_mid_mm(target: &TargetLayout) -> [f64; 2] {
-    let (lo, hi) = target.marker_bounds_mm().expect("non-empty");
+    let (lo, hi) = target.marker_bounds_mm();
     [
         0.5 * f64::from(lo[0] + hi[0]),
         0.5 * f64::from(lo[1] + hi[1]),
@@ -289,7 +289,7 @@ fn run(v: &ViewSpec) -> Outcome {
     let result = detect(target, &s, v.ring_diameter_px);
     let px_per_mm = v.ring_diameter_px / (2.0 * f64::from(target.outer_draw_radius_mm()));
     let spacing_px = f64::from(target.min_center_spacing_mm()) * px_per_mm;
-    let anchored = result.board_frame == Some(BoardFrame::Absolute);
+    let anchored = result.board_frame.map(|f| f.kind) == Some(BoardFrameKind::Absolute);
     Outcome {
         labeled: result.board_frame.is_some(),
         anchored,

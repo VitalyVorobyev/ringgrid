@@ -181,11 +181,40 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   documented in terms of cells: on an anchored board every labeled marker has
   a cell, and the ID is the cell's when it carries one.
 
+- **Breaking: result and target model** (migration tables and JSON before /
+  after in `docs/migrations/0.19-to-0.20.md`). Detection values are unchanged;
+  golden snapshots differ only by the moves below.
+  - `DetectionResult::center_frame` is removed: centres are always image
+    pixels. `DetectionFrame` stays for `homography_frame`.
+  - `DetectionResult::board_frame` is `Option<BoardFrame>`, a struct
+    `{ kind: BoardFrameKind, complete: bool }`; `board_complete` is removed
+    and is `board_frame.complete`. The enum is renamed `BoardFrameKind`. JSON:
+    `"board_frame": {"kind": "absolute", "complete": true}`.
+  - `DetectedMarker::photometric: Option<PhotometricCenter>` (`cov`,
+    `systematic_px`, `blur`, `error_cov()`) replaces `center_cov`,
+    `center_systematic_px` and `blur`; it is `Some` exactly when the centre
+    is photometric. JSON nests the three keys under `photometric`.
+  - New `GridCoord { u, v }` (serialized `[u, v]`) is `DetectedMarker::grid_coord`,
+    `TargetCell::coord`, and the argument / result of
+    `TargetLayout::{cell_xy_mm, id_of, coord_of_id}`. No public item names a
+    `projective_grid` type; `TargetLayout::lattice_kind` is removed. Target
+    JSON is byte-identical.
+  - `CodedRingSpec` is `#[non_exhaustive]` with `new`, `with_code_period`,
+    `with_codebook_profile` and `with_id_assignment`.
+    `TargetLayout::with_code_period(k)` re-codes and re-validates a built
+    target (`TargetValidationError::CodePeriodOnPlainTarget` on a plain one).
+  - `TargetLayout::max_marker_id()` is `Option<usize>` (`None` on a plain
+    target, was 0); `marker_bounds_mm()` and `marker_span_mm()` no longer
+    return `Option`.
+  - Python mirrors it: `GridCoord` named tuple, `PhotometricCenter`,
+    `BoardFrame`; `DetectionResult.center_frame` removed. WebAssembly and C
+    return the new JSON.
 - **Breaking:** `TargetValidationError::CodebookCapacityExceeded` reports
   `n_coded_cells` (was `n_cells`), and `IdAssignmentLength::expected` is the
   coded-cell count. Both equal the cell count when every cell is coded.
-- **Breaking:** `CodedRingSpec` has the new public field `code_period`; struct
-  literals add `code_period: NonZeroU32::MIN` to keep every cell coded.
+- **Breaking:** `CodedRingSpec` has the new public field `code_period`. It is
+  `#[non_exhaustive]` now (see the result and target model entry below), so
+  build it with `CodedRingSpec::new(ring_width_mm)` and the `with_*` setters.
 - The photometric centre fit (`--refine photometric`) is about 2.1× faster
   per fit (geometric mean over 18 synthetic scenes, thread CPU time; now
   2.4–6 ms at a 20 px outer radius, 10–26 ms at 45 px). Its stage on

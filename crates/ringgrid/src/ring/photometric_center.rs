@@ -196,7 +196,7 @@ pub(crate) struct PhotometricFit {
 /// **`cov`** is the covariance of `(sigma_px, a, b)` given the image's print
 /// radii: a sandwich estimate from the fit's residuals that accounts for
 /// their spatial correlation, like
-/// [`DetectedMarker::center_cov`](crate::DetectedMarker::center_cov). It is
+/// [`PhotometricCenter::cov`](crate::PhotometricCenter::cov). It is
 /// honest for *differences between markers of one image* (reported over
 /// Monte-Carlo scatter: no cell understated, median 1.005). When print radii
 /// are estimated per image (the default,

@@ -49,7 +49,7 @@ pub(crate) fn applies_to(target: &TargetLayout) -> bool {
             .all(|cell| {
                 index::HEX_NEIGHBORS.iter().all(|&(du, dv)| {
                     let n = Coord::new(cell.coord.u + du, cell.coord.v + dv);
-                    target.cell_xy_mm(n).is_none() || target.id_of(n).is_some()
+                    target.lattice_cell_xy_mm(n).is_none() || target.lattice_id_of(n).is_some()
                 })
             })
 }

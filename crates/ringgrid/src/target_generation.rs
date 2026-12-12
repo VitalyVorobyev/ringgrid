@@ -913,9 +913,7 @@ fn render_geometry(target: &TargetLayout) -> RenderGeometry {
 /// extent, unioned with fiducial dot disks (dots may lie outside the marker
 /// bounding box and must not be clipped from the canvas).
 fn content_bounds_mm(target: &TargetLayout, outer_draw_extent_mm: f64) -> (f64, f64, f64, f64) {
-    let (min_xy, max_xy) = target
-        .marker_bounds_mm()
-        .expect("target layouts are never empty");
+    let (min_xy, max_xy) = target.marker_bounds_mm();
     let mut min_x = f64::from(min_xy[0]) - outer_draw_extent_mm;
     let mut min_y = f64::from(min_xy[1]) - outer_draw_extent_mm;
     let mut max_x = f64::from(max_xy[0]) + outer_draw_extent_mm;
@@ -1316,7 +1314,6 @@ fn dpi_to_pixels_per_meter(dpi: f64) -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::marker::CodebookProfile;
     use crate::target::{CodedRingSpec, OriginDots};
 
     #[test]
@@ -1368,12 +1365,7 @@ mod tests {
             base.name().to_string(),
             *base.lattice(),
             base.ring(),
-            MarkerCoding::Coded16(CodedRingSpec {
-                ring_width_mm: 1.152,
-                codebook_profile: CodebookProfile::Base,
-                code_period: std::num::NonZeroU32::MIN,
-                id_assignment: Some(ids),
-            }),
+            MarkerCoding::Coded16(CodedRingSpec::new(1.152).with_id_assignment(ids)),
             None,
         )
         .expect("valid board");
@@ -1400,12 +1392,10 @@ mod tests {
                 outer_radius_mm: 4.8,
                 inner_radius_mm: 3.2,
             },
-            MarkerCoding::Coded16(CodedRingSpec {
-                ring_width_mm: 1.152,
-                codebook_profile: CodebookProfile::Base,
-                code_period: std::num::NonZeroU32::new(2).expect("non-zero"),
-                id_assignment: None,
-            }),
+            MarkerCoding::Coded16(
+                CodedRingSpec::new(1.152)
+                    .with_code_period(std::num::NonZeroU32::new(2).expect("non-zero")),
+            ),
             None,
         )
         .expect("valid sparse target")

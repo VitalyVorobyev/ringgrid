@@ -29,7 +29,7 @@ def _pred(u, ident):
 
 
 def _score(gt, markers):
-    return sdt.score(gt, {"board_frame": "absolute", "detected_markers": markers}, 4.0)
+    return sdt.score(gt, {"board_frame": {"kind": "absolute", "complete": False}, "detected_markers": markers}, 4.0)
 
 
 def test_sparse_scoring_counts_coded_ids_and_plain_violations() -> None:

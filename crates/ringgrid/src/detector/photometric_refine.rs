@@ -18,12 +18,13 @@ use projective_grid::Coord;
 
 use crate::detector::marker_build::marker_confidence;
 use crate::detector::{
-    CenterSource, DetectConfig, MarkerRecord, PhotometricMetrics, PhotometricStatus,
+    CenterSource, DetectConfig, MarkerRecord, PhotometricCenter, PhotometricMetrics,
+    PhotometricStatus,
 };
 use crate::homography::homography_project_rows;
 use crate::marker::codec::Codebook;
 use crate::parallel::map_ordered;
-use crate::pipeline::BoardFrame;
+use crate::pipeline::BoardFrameKind;
 use crate::pipeline::stats::median_f64;
 use crate::pixelmap::PixelMapper;
 use crate::ring::MAD_TO_SIGMA;
@@ -274,7 +275,7 @@ impl<'a> PrintedBoard<'a> {
     /// grid assignment did not run).
     fn new(
         target: &'a TargetLayout,
-        board_frame: Option<BoardFrame>,
+        board_frame: Option<BoardFrameKind>,
         markers: &[MarkerRecord],
     ) -> Option<Self> {
         let (absolute, codebook) = match target.coding() {
@@ -338,16 +339,16 @@ impl<'a> PrintedBoard<'a> {
         }
         let coord = match (Self::coord(m), m.id) {
             (Some(coord), _) => coord,
-            (None, Some(id)) => self.target.coord_of_id(id)?,
+            (None, Some(id)) => self.target.lattice_coord_of_id(id)?,
             (None, None) => return None,
         };
-        let codeword = match (self.target.id_of(coord), m.id) {
+        let codeword = match (self.target.lattice_id_of(coord), m.id) {
             (Some(cell_id), Some(id)) if cell_id == id => Some(self.codebook.as_ref()?.word(id)?),
             (None, None) => None,
             _ => return None,
         };
         Some(Placement {
-            xy_mm: f32_pair(self.target.cell_xy_mm(coord)?),
+            xy_mm: f32_pair(self.target.lattice_cell_xy_mm(coord)?),
             codeword,
         })
     }
@@ -819,7 +820,7 @@ fn blur_gradients(markers: &[MarkerRecord], accepted: &[AcceptedFit]) -> Vec<Opt
 
 /// Attach to every accepted photometric centre the blur-gradient
 /// displacement its fit does not model
-/// ([`MarkerRecord::center_systematic_px`], [`blur_gradient_displacement`]),
+/// ([`PhotometricCenter::systematic_px`], [`blur_gradient_displacement`]),
 /// `∇σ` its local blur gradient ([`blur_gradients`], aligned with
 /// `accepted`). `None` (no displacement known) when the gradient is
 /// undetermined.
@@ -829,7 +830,11 @@ fn attach_blur_gradient_bias(
     gradients: &[Option<[f64; 2]>],
 ) {
     for (a, g) in accepted.iter().zip(gradients) {
-        markers[a.index].center_systematic_px =
+        let centre = markers[a.index]
+            .photometric_center
+            .as_mut()
+            .expect("an accepted fit has a photometric centre");
+        centre.systematic_px =
             g.map(|g| blur_gradient_displacement(a.sigma_px, a.outer_radius_px, g));
     }
 }
@@ -888,7 +893,7 @@ pub(crate) fn apply_photometric_centers(
     gray: &GrayImage,
     markers: &mut [MarkerRecord],
     homography: Option<&Mat3>,
-    board_frame: Option<BoardFrame>,
+    board_frame: Option<BoardFrameKind>,
     mapper: Option<&dyn PixelMapper>,
     config: &DetectConfig,
     residuals: ResidualSink<'_>,
@@ -913,7 +918,7 @@ fn refine(
     gray: &GrayImage,
     markers: &mut [MarkerRecord],
     homography: Option<&Mat3>,
-    board_frame: Option<BoardFrame>,
+    board_frame: Option<BoardFrameKind>,
     mapper: Option<&dyn PixelMapper>,
     config: &DetectConfig,
     mut residuals: ResidualSink<'_>,
@@ -988,8 +993,11 @@ fn refine(
                     m.center = fit.center;
                     let floor_px =
                         config.advanced.photometric.center_floor_rel.max(0.0) * outer_radius_px;
-                    m.center_cov = Some(with_floor(fit.center_cov, floor_px));
-                    m.blur = Some(fit.blur);
+                    m.photometric_center = Some(PhotometricCenter {
+                        cov: with_floor(fit.center_cov, floor_px),
+                        systematic_px: None,
+                        blur: fit.blur,
+                    });
                     m.center_source = CenterSource::Photometric;
                     if let Some(mapper) = mapper {
                         m.center_mapped = mapper.image_to_working_pixel(fit.center);
@@ -1041,6 +1049,7 @@ fn with_floor(cov: [[f64; 2]; 2], floor_px: f64) -> [[f64; 2]; 2] {
 mod tests {
     use super::*;
     use crate::marker::CodebookProfile;
+    use crate::ring::photometric_center::BlurEstimate;
 
     #[test]
     fn blur_is_measured_up_to_a_quarter_of_the_outer_radius() {
@@ -1092,6 +1101,25 @@ mod tests {
         }
     }
 
+    /// A marker at `center` whose photometric fit was accepted, as the
+    /// stage leaves it before the blur-gradient bias is attached.
+    fn fitted_marker(center: [f64; 2], sigma_px: f64) -> MarkerRecord {
+        MarkerRecord {
+            center,
+            center_source: CenterSource::Photometric,
+            photometric_center: Some(PhotometricCenter {
+                cov: [[1e-4, 0.0], [0.0, 1e-4]],
+                systematic_px: None,
+                blur: BlurEstimate {
+                    sigma_px,
+                    anisotropy: [0.0; 2],
+                    cov: [[0.0; 3]; 3],
+                },
+            }),
+            ..MarkerRecord::default()
+        }
+    }
+
     /// A hex patch of fitted blur sigmas on the plane `1.5 + 0.01 x − 0.02 y`.
     fn blur_plane_markers() -> (Vec<MarkerRecord>, Vec<AcceptedFit>) {
         let mut markers = Vec::new();
@@ -1100,11 +1128,9 @@ mod tests {
             for col in -3i32..=3 {
                 let x = 40.0 * f64::from(col) + 20.0 * f64::from(row.rem_euclid(2));
                 let y = 35.0 * f64::from(row);
-                accepted.push(accepted_fit(markers.len(), 1.5 + 0.01 * x - 0.02 * y));
-                markers.push(MarkerRecord {
-                    center: [300.0 + x, 200.0 + y],
-                    ..MarkerRecord::default()
-                });
+                let sigma_px = 1.5 + 0.01 * x - 0.02 * y;
+                accepted.push(accepted_fit(markers.len(), sigma_px));
+                markers.push(fitted_marker([300.0 + x, 200.0 + y], sigma_px));
             }
         }
         (markers, accepted)
@@ -1116,7 +1142,10 @@ mod tests {
         let gradients = blur_gradients(&markers, &accepted);
         attach_blur_gradient_bias(&mut markers, &accepted, &gradients);
         for (k, a) in accepted.iter().enumerate() {
-            let b = markers[a.index].center_systematic_px.expect("bias");
+            let b = markers[a.index]
+                .photometric_center
+                .and_then(|p| p.systematic_px)
+                .expect("bias");
             let kappa = blur_gradient_coefficient(a.sigma_px, a.outer_radius_px);
             let expected = [kappa * a.sigma_px * 0.01, -kappa * a.sigma_px * 0.02];
             assert!(
@@ -1158,14 +1187,9 @@ mod tests {
             // Deterministic sub-pixel jitter, so no two distances tie.
             let j = ((k as f64) * 0.618_034).fract() - 0.5;
             let p = [30.0 * c + 3.0 * j, 30.0 * r - 2.0 * j];
-            accepted.push(accepted_fit(
-                k,
-                1.0 + 1e-3 * p[0] + 2e-6 * p[1] * p[1] + 0.05 * j,
-            ));
-            markers.push(MarkerRecord {
-                center: p,
-                ..MarkerRecord::default()
-            });
+            let sigma_px = 1.0 + 1e-3 * p[0] + 2e-6 * p[1] * p[1] + 0.05 * j;
+            accepted.push(accepted_fit(k, sigma_px));
+            markers.push(fitted_marker(p, sigma_px));
         }
         (markers, accepted)
     }
@@ -1194,7 +1218,10 @@ mod tests {
             let expected = plane_gradient(near)
                 .map(|g| blur_gradient_displacement(a.sigma_px, a.outer_radius_px, g));
             assert_eq!(
-                markers[a.index].center_systematic_px, expected,
+                markers[a.index]
+                    .photometric_center
+                    .and_then(|p| p.systematic_px),
+                expected,
                 "marker {}",
                 a.index
             );
@@ -1257,29 +1284,32 @@ mod tests {
             coded.id.unwrap(),
             Codebook::from_profile(CodebookProfile::Base),
         );
-        let board = PrintedBoard::new(&target, Some(BoardFrame::Absolute), &[]).unwrap();
+        let board = PrintedBoard::new(&target, Some(BoardFrameKind::Absolute), &[]).unwrap();
         let place = |m: MarkerRecord| board.place(&m).map(|p| (p.xy_mm, p.codeword));
 
         let coded_xy = f32_pair(coded.xy_mm);
         let expected = Some((coded_xy, Some(cb.word(id).unwrap())));
-        assert_eq!(place(on_cell(Some(coded.coord), Some(id))), expected);
+        assert_eq!(
+            place(on_cell(Some(coded.coord.lattice()), Some(id))),
+            expected
+        );
         // Without a label, by its ID's cell.
         assert_eq!(place(on_cell(None, Some(id))), expected);
         assert_eq!(
-            place(on_cell(Some(plain.coord), None)),
+            place(on_cell(Some(plain.coord.lattice()), None)),
             Some((f32_pair(plain.xy_mm), None))
         );
         // An ID-less marker on a coded cell, an ID on a cell without one or
         // on another coded cell, a marker without a cell: not fitted.
-        assert_eq!(place(on_cell(Some(coded.coord), None)), None);
-        assert_eq!(place(on_cell(Some(plain.coord), Some(id))), None);
+        assert_eq!(place(on_cell(Some(coded.coord.lattice()), None)), None);
+        assert_eq!(place(on_cell(Some(plain.coord.lattice()), Some(id))), None);
         let other = target
             .cells()
             .iter()
             .filter(|c| c.id.is_some())
             .nth(1)
             .unwrap();
-        assert_eq!(place(on_cell(Some(other.coord), Some(id))), None);
+        assert_eq!(place(on_cell(Some(other.coord.lattice()), Some(id))), None);
         assert_eq!(place(on_cell(None, None)), None);
         assert_eq!(place(on_cell(Some(Coord::new(999, 999)), None)), None);
     }

@@ -1,10 +1,10 @@
 use crate::conic::Ellipse;
 use crate::detector::{
-    CenterSource, DetectionSource, FitMetrics, MarkerRecord, PhotometricMetrics,
+    CenterSource, DetectionSource, FitMetrics, MarkerRecord, PhotometricCenter, PhotometricMetrics,
 };
 use crate::marker::DecodeMetrics;
 use crate::proposal::Proposal;
-use crate::ring::photometric_center::BlurEstimate;
+use crate::target::GridCoord;
 use std::cmp::Ordering;
 
 /// Coordinate frame used by serialized detection outputs.
@@ -55,15 +55,19 @@ pub struct DetectedMarker {
     /// [`grid_coord`](Self::grid_coord), which every identified marker has.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub id: Option<usize>,
-    /// Lattice cell coordinate `[u, v]` of this marker's ring (hex targets use
-    /// axial coordinates), when it was identified.
+    /// Lattice cell coordinate of this marker's ring (see [`GridCoord`] for
+    /// the convention per lattice), when it was identified. Serialized as
+    /// `[u, v]`.
     ///
     /// The frame is given by [`DetectionResult::board_frame`]: the board frame
-    /// when `Absolute` (every cell, with or without an ID), a canonical
-    /// relative frame when `RelativeCanonical` (plain targets whose origin
-    /// was not resolved).
+    /// when [`Absolute`](BoardFrameKind::Absolute) (every cell, with or
+    /// without an ID; pass it to
+    /// [`TargetLayout::cell_xy_mm`](crate::TargetLayout::cell_xy_mm) or
+    /// [`TargetLayout::id_of`](crate::TargetLayout::id_of)), a canonical
+    /// relative frame when [`RelativeCanonical`](BoardFrameKind::RelativeCanonical)
+    /// (plain targets whose origin was not resolved).
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub grid_coord: Option<[i32; 2]>,
+    pub grid_coord: Option<GridCoord>,
     /// How far this marker's centre can be trusted, in [0, 1]: a product of
     /// decode / fit evidence, rim coverage, inner-edge agreement, outer-edge
     /// sharpness and distance to the image border (see the book's
@@ -102,67 +106,22 @@ pub struct DetectedMarker {
     /// Estimator that produced [`center`](Self::center).
     #[serde(default)]
     pub center_source: CenterSource,
-    /// Covariance of [`center`](Self::center) in image pixels² (row-major
-    /// 2×2), when the estimator provides one — currently the photometric fit
-    /// ([`CenterSource::Photometric`]). It is a sandwich estimate built from
-    /// the fit's own residuals that accounts for their spatial correlation
-    /// (model misfit, correlated sensor noise); with white residuals it is the
-    /// inverse Fisher information of the fit, plus an isotropic floor for
-    /// the error the fit cannot see on real images
-    /// ([`PhotometricConfig::center_floor_rel`](crate::config::PhotometricConfig::center_floor_rel)).
-    /// It is the statistical part of the centre error: it does not contain
-    /// the systematic displacement a blur gradient causes, which is
-    /// [`center_systematic_px`](Self::center_systematic_px); weight centres
-    /// by the total, [`center_error_cov`](Self::center_error_cov).
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub center_cov: Option<[[f64; 2]; 2]>,
-    /// Predicted systematic displacement `b` of [`center`](Self::center) in
-    /// image pixels that [`center_cov`](Self::center_cov) does not contain:
-    /// for a photometric centre under a blur gradient (a tilted board, a
-    /// tilted-focus camera), the fit, which uses one blur width per marker,
-    /// lands about `|κ| σ |∇σ|` px towards the sharper side, `σ` the fitted
-    /// blur ([`blur`](Self::blur)), `∇σ` its gradient across the image from
-    /// the neighbouring markers' blur, and `κ` (1.4–3) a function of `σ`
-    /// over the marker's outer radius. `b` points along the gradient.
-    ///
-    /// It is an **uncertainty to add**, not a correction to apply: its size
-    /// and sign depend on the PSF's shape (a Gaussian or a geometric-defocus
-    /// disc, how the blur varies with depth), which the detector does not
-    /// know, and a post-hoc correction by it gains little on real captures.
-    /// Its outer product `b bᵀ` enters [`center_error_cov`](Self::center_error_cov).
-    /// Because it varies smoothly across the image, the displacement is
-    /// correlated between neighbouring markers.
-    ///
-    /// `None` unless the photometric fit produced the centre and at least
-    /// four neighbouring photometric centres spread in two dimensions give a
-    /// blur gradient.
+    /// Error model and measured blur of a photometric centre: `Some` exactly
+    /// when [`center_source`](Self::center_source) is
+    /// [`CenterSource::Photometric`]. Weight centres by its
+    /// [`error_cov`](PhotometricCenter::error_cov)
+    /// ([`center_error_cov`](Self::center_error_cov)).
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub center_systematic_px: Option<[f64; 2]>,
-    /// The blur the photometric fit measured at this marker: Gaussian edge
-    /// width `sigma_px` (including pixel integration), PSF anisotropy and
-    /// their covariance, honest for differences between markers of one
-    /// image (see [`BlurEstimate`] for the contract and measured accuracy).
-    ///
-    /// `None` unless the photometric fit produced
-    /// [`center`](Self::center) ([`CenterSource::Photometric`]). A fit whose
-    /// width exceeds a quarter of the marker's outer radius in pixels, where
-    /// the ring's own features blur together and σ is overestimated (+18 …
-    /// +41 % at 0.375 of the radius), does not produce the centre.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub blur: Option<BlurEstimate>,
+    pub photometric: Option<PhotometricCenter>,
 }
 
 impl DetectedMarker {
     /// Total error covariance of [`center`](Self::center) in image px²
-    /// (row-major 2×2): [`center_cov`](Self::center_cov) plus `b bᵀ` for the
-    /// predicted systematic displacement `b`
-    /// ([`center_systematic_px`](Self::center_systematic_px)), when there is
-    /// one. `None` without a `center_cov`. This is the covariance to weight
-    /// centres by; a photometric centre's
-    /// [`confidence`](Self::confidence) is computed from it.
+    /// (row-major 2×2), when the estimator provides one — currently the
+    /// photometric fit: [`PhotometricCenter::error_cov`]. This is the
+    /// covariance to weight centres by.
     pub fn center_error_cov(&self) -> Option<[[f64; 2]; 2]> {
-        self.center_cov
-            .map(|cov| crate::detector::center_error_cov(cov, self.center_systematic_px))
+        self.photometric.as_ref().map(PhotometricCenter::error_cov)
     }
 }
 
@@ -198,7 +157,7 @@ pub struct MarkerDiagnostics {
 }
 
 /// Reference frame of grid-labeled outputs (`grid_coord`, `board_xy_mm`, and
-/// the homography's source plane).
+/// the homography's source plane): [`BoardFrame::kind`].
 ///
 /// A target whose cells carry codes — every cell, or a sparse sublattice — is
 /// always `Absolute`: decoded IDs anchor the board, and every labeled marker,
@@ -212,7 +171,7 @@ pub struct MarkerDiagnostics {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
 #[non_exhaustive]
-pub enum BoardFrame {
+pub enum BoardFrameKind {
     /// Outputs are absolute board-frame values.
     Absolute,
     /// Origin unresolved: `grid_coord` is in a canonical relative frame
@@ -220,11 +179,34 @@ pub enum BoardFrame {
     RelativeCanonical,
 }
 
-impl BoardFrame {
+impl BoardFrameKind {
     /// `true` when outputs are anchored to the physical board origin.
     pub fn origin_resolved(self) -> bool {
         matches!(self, Self::Absolute)
     }
+}
+
+/// The board frame of a result whose markers were labeled with lattice
+/// cells: which frame the labels are in, and whether every target cell was
+/// found.
+///
+/// [`DetectionResult::board_frame`] is `None` when nothing was labeled, so a
+/// completeness flag exists only alongside the frame it was counted in.
+///
+/// Serialized as `{"kind": "absolute", "complete": true}`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[non_exhaustive]
+pub struct BoardFrame {
+    /// Reference frame of `grid_coord` / `board_xy_mm` / `homography`.
+    pub kind: BoardFrameKind,
+    /// Whether every target cell was detected: the labeled markers number at
+    /// least [`TargetLayout::n_cells`](crate::TargetLayout::n_cells).
+    ///
+    /// This is the success criterion for plain (uncoded) targets without
+    /// origin dots, whose orientation can only be resolved from a
+    /// fully-detected board: gate on it when a partial board is not
+    /// acceptable.
+    pub complete: bool,
 }
 
 /// Detection result for a single image.
@@ -240,10 +222,9 @@ impl BoardFrame {
 #[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
 #[non_exhaustive]
 pub struct DetectionResult {
-    /// Detected markers.
+    /// Detected markers. Their [`center`](DetectedMarker::center) is always in
+    /// image pixels.
     pub detected_markers: Vec<DetectedMarker>,
-    /// Coordinate frame of `DetectedMarker.center`.
-    pub center_frame: DetectionFrame,
     /// Coordinate frame of `homography` output.
     pub homography_frame: DetectionFrame,
     /// Image dimensions [width, height].
@@ -251,21 +232,13 @@ pub struct DetectionResult {
     /// Fitted board-to-output-frame homography (3x3, row-major), if available.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub homography: Option<[[f64; 3]; 3]>,
-    /// Reference frame of `grid_coord` / `board_xy_mm` / `homography` outputs.
+    /// Reference frame of `grid_coord` / `board_xy_mm` / `homography` outputs
+    /// and whether the board was found complete.
     ///
-    /// `None` when no grid assignment took place (no markers labeled).
+    /// `None` when no grid assignment took place (no markers labeled);
+    /// completeness is then undefined.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub board_frame: Option<BoardFrame>,
-    /// Whether every target cell was detected.
-    ///
-    /// `Some(true)` when grid assignment ran and all `TargetLayout` cells were
-    /// labeled, `Some(false)` when some are missing, and `None` when nothing was
-    /// labeled (completeness is undefined). This is the success criterion for
-    /// plain (uncoded) targets without origin dots, whose orientation can only
-    /// be resolved from a fully-detected board: gate on it when a partial
-    /// board is not acceptable.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub board_complete: Option<bool>,
     /// Estimated self-undistort division model, if self-undistort was run.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub self_undistort: Option<crate::pixelmap::SelfUndistortResult>,
@@ -365,12 +338,10 @@ impl DetectionResult {
     pub fn empty(width: u32, height: u32) -> Self {
         Self {
             detected_markers: Vec::new(),
-            center_frame: DetectionFrame::Image,
             homography_frame: DetectionFrame::Image,
             image_size: [width, height],
             homography: None,
             board_frame: None,
-            board_complete: None,
             self_undistort: None,
         }
     }
@@ -384,10 +355,8 @@ impl DetectionResult {
 /// [`PipelineResult::split`].
 #[derive(Debug, Clone, Default)]
 pub(crate) struct PipelineResult {
-    /// Rich working markers.
+    /// Rich working markers; `center` is in image pixels.
     pub markers: Vec<MarkerRecord>,
-    /// Coordinate frame of `MarkerRecord.center`.
-    pub center_frame: DetectionFrame,
     /// Coordinate frame of `homography` output.
     pub homography_frame: DetectionFrame,
     /// Image dimensions [width, height].
@@ -395,7 +364,7 @@ pub(crate) struct PipelineResult {
     /// Fitted board-to-output-frame homography (3x3, row-major), if available.
     pub homography: Option<[[f64; 3]; 3]>,
     /// Reference frame of grid-labeled outputs; `None` when nothing was labeled.
-    pub board_frame: Option<BoardFrame>,
+    pub board_frame: Option<BoardFrameKind>,
     /// Homography RANSAC statistics, if a homography was fitted.
     pub ransac: Option<crate::homography::RansacStats>,
     /// Estimated self-undistort division model, if self-undistort was run.
@@ -408,10 +377,21 @@ pub(crate) struct PipelineResult {
 
 impl PipelineResult {
     /// Split a finished pipeline result into the public slim
-    /// [`DetectionResult`] plus its [`DetectionDiagnostics`] counterpart.
+    /// [`DetectionResult`] plus its [`DetectionDiagnostics`] counterpart,
+    /// judging board completeness against the target's `n_cells`: the one
+    /// place [`BoardFrame::complete`] is computed.
     ///
     /// The two `Vec`s remain positionally aligned 1:1.
-    pub(crate) fn split(self) -> (DetectionResult, DetectionDiagnostics) {
+    pub(crate) fn split(self, n_cells: usize) -> (DetectionResult, DetectionDiagnostics) {
+        let n_labeled = self
+            .markers
+            .iter()
+            .filter(|m| m.grid_coord.is_some())
+            .count();
+        let board_frame = self.board_frame.map(|kind| BoardFrame {
+            kind,
+            complete: n_labeled >= n_cells,
+        });
         let mut detected_markers = Vec::with_capacity(self.markers.len());
         let mut diagnostics = Vec::with_capacity(self.markers.len());
         for record in self.markers {
@@ -422,13 +402,10 @@ impl PipelineResult {
 
         let result = DetectionResult {
             detected_markers,
-            center_frame: self.center_frame,
             homography_frame: self.homography_frame,
             image_size: self.image_size,
             homography: self.homography,
-            board_frame: self.board_frame,
-            // Set by `Detector`'s finish step, which knows the target cell count.
-            board_complete: None,
+            board_frame,
             self_undistort: self.self_undistort,
         };
         let diag = DetectionDiagnostics {
@@ -462,15 +439,13 @@ fn split_marker_record(record: MarkerRecord) -> (DetectedMarker, MarkerDiagnosti
         decode,
         source,
         center_source,
-        center_cov,
-        center_systematic_px,
-        blur,
+        photometric_center,
         photometric,
     } = record;
 
     let marker = DetectedMarker {
         id,
-        grid_coord,
+        grid_coord: grid_coord.map(GridCoord::from),
         confidence,
         center,
         center_mapped,
@@ -478,9 +453,7 @@ fn split_marker_record(record: MarkerRecord) -> (DetectedMarker, MarkerDiagnosti
         ellipse_outer,
         ellipse_inner,
         center_source,
-        center_cov,
-        center_systematic_px,
-        blur,
+        photometric: photometric_center,
     };
     let diagnostics = MarkerDiagnostics {
         fit,
@@ -647,7 +620,7 @@ mod tests {
             image_size: [640, 480],
             ..PipelineResult::default()
         };
-        let (result, diagnostics) = pipeline.split();
+        let (result, diagnostics) = pipeline.split(1);
 
         assert_eq!(result.detected_markers.len(), diagnostics.markers.len());
         assert_eq!(result.detected_markers[0].id, Some(5));
@@ -657,6 +630,80 @@ mod tests {
         assert_eq!(
             diagnostics.markers[0].edge_points_outer,
             Some(vec![[1.0, 2.0]])
+        );
+    }
+
+    #[test]
+    fn split_judges_completeness_with_the_frame() {
+        let labeled = |coord: Option<[i32; 2]>| MarkerRecord {
+            grid_coord: coord,
+            ..MarkerRecord::default()
+        };
+        let pipeline = |frame| PipelineResult {
+            markers: vec![labeled(Some([0, 0])), labeled(Some([1, 0])), labeled(None)],
+            board_frame: frame,
+            ..PipelineResult::default()
+        };
+        // Nothing labeled: no frame, no completeness.
+        assert_eq!(pipeline(None).split(2).0.board_frame, None);
+        let frame = |n_cells| {
+            pipeline(Some(BoardFrameKind::RelativeCanonical))
+                .split(n_cells)
+                .0
+                .board_frame
+                .expect("labeled")
+        };
+        assert!(frame(2).complete, "two labeled of two cells");
+        assert!(!frame(3).complete, "two labeled of three cells");
+        assert_eq!(frame(2).kind, BoardFrameKind::RelativeCanonical);
+    }
+
+    #[test]
+    fn result_json_shape() {
+        let mut record = marker(Some(5), 0.9, [12.0, 34.0]);
+        record.grid_coord = Some([-3, 7]);
+        record.center_source = CenterSource::Photometric;
+        record.photometric_center = Some(PhotometricCenter {
+            cov: [[0.01, 0.0], [0.0, 0.02]],
+            systematic_px: None,
+            blur: crate::BlurEstimate {
+                sigma_px: 1.5,
+                anisotropy: [0.0, 0.0],
+                cov: [[0.0; 3]; 3],
+            },
+        });
+        let pipeline = PipelineResult {
+            markers: vec![record],
+            board_frame: Some(BoardFrameKind::Absolute),
+            ..PipelineResult::default()
+        };
+        let (result, _) = pipeline.split(1);
+        let json = serde_json::to_value(&result).unwrap();
+        assert_eq!(
+            json["board_frame"],
+            serde_json::json!({"kind": "absolute", "complete": true})
+        );
+        assert!(json.get("center_frame").is_none());
+        assert!(json.get("board_complete").is_none());
+        let m = &json["detected_markers"][0];
+        assert_eq!(m["grid_coord"], serde_json::json!([-3, 7]));
+        assert_eq!(
+            m["photometric"]["cov"],
+            serde_json::json!([[0.01, 0.0], [0.0, 0.02]])
+        );
+        assert!(m["photometric"].get("systematic_px").is_none());
+        assert_eq!(m["photometric"]["blur"]["sigma_px"], 1.5);
+        for moved in ["center_cov", "center_systematic_px", "blur"] {
+            assert!(m.get(moved).is_none(), "{moved}");
+        }
+        let back: DetectionResult = serde_json::from_value(json).unwrap();
+        assert_eq!(
+            back.detected_markers[0].grid_coord,
+            Some(GridCoord::new(-3, 7))
+        );
+        assert_eq!(
+            back.detected_markers[0].center_error_cov(),
+            Some([[0.01, 0.0], [0.0, 0.02]])
         );
     }
 }

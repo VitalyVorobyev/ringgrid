@@ -19,7 +19,7 @@ from enum import Enum
 import json
 import math
 from pathlib import Path
-from typing import Any, ClassVar, Mapping
+from typing import Any, ClassVar, Mapping, NamedTuple
 import warnings
 
 import numpy as np
@@ -1141,9 +1141,73 @@ class BlurEstimate:
         }
 
 
+class GridCoord(NamedTuple):
+    """Lattice coordinate of a target cell: the key that links a detected
+    marker (:attr:`DetectedMarker.grid_coord`) to its cell on the target.
+
+    On a rect lattice ``u`` is the column and ``v`` the row, both counted from
+    the board's centre cell (a 24-wide board runs ``-11..12``). On a hex
+    lattice they are the axial coordinates ``q`` and ``r``, with ``r = 0`` the
+    middle row. Serialized as the pair ``[u, v]``; being a tuple, ``gc[0]`` and
+    ``gc[1]`` still read the two indices.
+    """
+
+    u: int
+    v: int
+
+
+@dataclass(slots=True)
+class PhotometricCenter:
+    """What the photometric fit reports with a centre it produced: the
+    centre's error model and the blur it measured.
+
+    Set as :attr:`DetectedMarker.photometric` exactly when
+    ``center_source == "photometric"``.
+    """
+
+    #: 2x2 covariance of the centre (px^2): the statistical part of the
+    #: centre error; :meth:`error_cov` adds ``systematic_px``.
+    cov: list[list[float]]
+    #: Blur measured by the fit (see :class:`BlurEstimate`).
+    blur: BlurEstimate
+    #: Predicted systematic displacement of the centre (px, image frame) that
+    #: ``cov`` does not contain: the blur-gradient bias, along the local blur
+    #: gradient. An uncertainty to add, not a correction to apply. ``None``
+    #: when the neighbouring markers do not determine a blur gradient.
+    systematic_px: list[float] | None = None
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, Any]) -> "PhotometricCenter":
+        data = _require_mapping(data, name="data")
+        cov = _optional_cov2(data.get("cov"))
+        if cov is None:
+            raise ValueError("photometric centre without a covariance")
+        return cls(
+            cov=cov,
+            blur=BlurEstimate.from_dict(data["blur"]),
+            systematic_px=_optional_vec2(data.get("systematic_px")),
+        )
+
+    def error_cov(self) -> list[list[float]]:
+        """Total error covariance of the centre (px^2): ``cov`` plus ``b b^T``
+        for ``b = systematic_px``. Weight centres by this."""
+        bx, by = self.systematic_px or (0.0, 0.0)
+        c = self.cov
+        return [
+            [float(c[0][0] + bx * bx), float(c[0][1] + bx * by)],
+            [float(c[1][0] + by * bx), float(c[1][1] + by * by)],
+        ]
+
+    def to_dict(self) -> dict[str, Any]:
+        out: dict[str, Any] = {"cov": self.cov, "blur": self.blur.to_dict()}
+        _set_optional(out, "systematic_px", self.systematic_px)
+        return out
+
+
 @dataclass(slots=True)
 class DetectedMarker:
-    """Single detected marker: refined geometry plus the decoded ID.
+    """Single detected marker: refined geometry plus the board cell it
+    identifies.
 
     Slim, stable primary output. Algorithm internals (fit metrics, decode
     metrics, raw edge sample points, stage provenance) live in the separate
@@ -1154,7 +1218,9 @@ class DetectedMarker:
     confidence: float
     center: list[float]
     id: int | None = None
-    grid_coord: list[int] | None = None
+    #: Lattice cell of the marker (see :class:`GridCoord`), in the frame
+    #: :attr:`DetectionResult.board_frame` names.
+    grid_coord: GridCoord | None = None
     center_mapped: list[float] | None = None
     board_xy_mm: list[float] | None = None
     ellipse_outer: Ellipse | None = None
@@ -1162,19 +1228,9 @@ class DetectedMarker:
     #: Which estimator produced ``center``: ``"outer_ellipse"``,
     #: ``"projective_center"`` or ``"photometric"``.
     center_source: str = "outer_ellipse"
-    #: 2x2 covariance of ``center`` (px^2); set for photometric centers only.
-    #: The statistical part of the centre error; add ``center_systematic_px``
-    #: through :meth:`center_error_cov` for the total.
-    center_cov: list[list[float]] | None = None
-    #: Predicted systematic displacement of ``center`` (px, image frame) that
-    #: ``center_cov`` does not contain: the blur-gradient bias of a
-    #: photometric centre, along the local blur gradient. An uncertainty to
-    #: add, not a correction to apply.
-    center_systematic_px: list[float] | None = None
-    #: Blur measured by the photometric fit (see :class:`BlurEstimate`); set
-    #: for photometric centers whose fitted width is at most a quarter of the
-    #: marker's outer radius in pixels.
-    blur: BlurEstimate | None = None
+    #: Error model and measured blur of a photometric centre (see
+    #: :class:`PhotometricCenter`); ``None`` for every other centre.
+    photometric: PhotometricCenter | None = None
 
     @classmethod
     def from_dict(cls, data: Mapping[str, Any]) -> "DetectedMarker":
@@ -1183,7 +1239,7 @@ class DetectedMarker:
             id=None if data.get("id") is None else int(data["id"]),
             grid_coord=None
             if grid_coord is None
-            else [int(grid_coord[0]), int(grid_coord[1])],
+            else GridCoord(int(grid_coord[0]), int(grid_coord[1])),
             confidence=float(data["confidence"]),
             center=[float(data["center"][0]), float(data["center"][1])],
             center_mapped=_optional_vec2(data.get("center_mapped")),
@@ -1195,23 +1251,16 @@ class DetectedMarker:
             if data.get("ellipse_inner") is None
             else Ellipse.from_dict(data["ellipse_inner"]),
             center_source=str(data.get("center_source", "outer_ellipse")),
-            center_cov=_optional_cov2(data.get("center_cov")),
-            center_systematic_px=_optional_vec2(data.get("center_systematic_px")),
-            blur=None if data.get("blur") is None else BlurEstimate.from_dict(data["blur"]),
+            photometric=None
+            if data.get("photometric") is None
+            else PhotometricCenter.from_dict(data["photometric"]),
         )
 
     def center_error_cov(self) -> list[list[float]] | None:
-        """Total error covariance of ``center`` (px^2): ``center_cov`` plus
-        ``b b^T`` for ``b = center_systematic_px``; ``None`` without a
-        ``center_cov``. Weight centres by this."""
-        if self.center_cov is None:
-            return None
-        bx, by = self.center_systematic_px or (0.0, 0.0)
-        c = self.center_cov
-        return [
-            [float(c[0][0] + bx * bx), float(c[0][1] + bx * by)],
-            [float(c[1][0] + by * bx), float(c[1][1] + by * by)],
-        ]
+        """Total error covariance of ``center`` (px^2), when the estimator
+        provides one — currently the photometric fit:
+        :meth:`PhotometricCenter.error_cov`. Weight centres by this."""
+        return None if self.photometric is None else self.photometric.error_cov()
 
     def to_dict(self) -> dict[str, Any]:
         out: dict[str, Any] = {
@@ -1219,11 +1268,15 @@ class DetectedMarker:
             "center": [float(self.center[0]), float(self.center[1])],
             "center_source": str(self.center_source),
         }
-        _set_optional(out, "center_cov", self.center_cov)
-        _set_optional(out, "center_systematic_px", self.center_systematic_px)
-        _set_optional(out, "blur", None if self.blur is None else self.blur.to_dict())
+        _set_optional(
+            out, "photometric", None if self.photometric is None else self.photometric.to_dict()
+        )
         _set_optional(out, "id", self.id)
-        _set_optional(out, "grid_coord", self.grid_coord)
+        _set_optional(
+            out,
+            "grid_coord",
+            None if self.grid_coord is None else [int(self.grid_coord[0]), int(self.grid_coord[1])],
+        )
         _set_optional(out, "center_mapped", self.center_mapped)
         _set_optional(out, "board_xy_mm", self.board_xy_mm)
         _set_optional(out, "ellipse_outer", None if self.ellipse_outer is None else self.ellipse_outer.to_dict())
@@ -1472,23 +1525,55 @@ class SelfUndistortResult:
 
 
 @dataclass(slots=True)
+class BoardFrame:
+    """The board frame of a result whose markers were labeled with lattice
+    cells.
+
+    ``kind`` is ``"absolute"`` (``grid_coord`` / ``board_xy_mm`` /
+    ``homography`` are board-frame values) or ``"relative_canonical"`` (a plain
+    target whose origin was not resolved: ``grid_coord`` is in a canonical
+    relative frame and ``board_xy_mm`` is absent). ``complete`` is whether
+    every target cell was found — the success criterion for plain targets
+    without origin dots.
+    """
+
+    kind: str
+    complete: bool
+
+    @property
+    def origin_resolved(self) -> bool:
+        """``True`` when outputs are anchored to the physical board origin."""
+        return self.kind == "absolute"
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, Any]) -> "BoardFrame":
+        data = _require_mapping(data, name="data")
+        return cls(kind=str(data["kind"]), complete=bool(data["complete"]))
+
+    def to_dict(self) -> dict[str, Any]:
+        return {"kind": str(self.kind), "complete": bool(self.complete)}
+
+
+@dataclass(slots=True)
 class DetectionResult:
     """Detector output for one image.
 
-    Slim, stable primary result: detected markers, frame metadata, and an
-    optional board-to-image homography. Matches the Rust `DetectionResult`
-    schema. Algorithm internals and RANSAC statistics are not part of this type;
-    obtain them via :meth:`Detector.detect_with_diagnostics`.
+    Slim, stable primary result: detected markers (their ``center`` is always
+    in image pixels), frame metadata, and an optional board-to-image
+    homography. Matches the Rust `DetectionResult` schema. Algorithm internals
+    and RANSAC statistics are not part of this type; obtain them via
+    :meth:`Detector.detect_with_diagnostics`.
 
     Use :meth:`to_dict`, :meth:`to_json`, and :meth:`plot` for downstream tasks.
     """
 
     detected_markers: list[DetectedMarker]
-    center_frame: DetectionFrame
     homography_frame: DetectionFrame
     image_size: list[int]
     homography: list[list[float]] | None = None
-    board_frame: str | None = None
+    #: Frame of the grid labels and whether the board was found complete;
+    #: ``None`` when no marker was labeled.
+    board_frame: BoardFrame | None = None
     self_undistort: SelfUndistortResult | None = None
 
     @classmethod
@@ -1496,13 +1581,12 @@ class DetectionResult:
         markers = [DetectedMarker.from_dict(m) for m in data.get("detected_markers", [])]
         return cls(
             detected_markers=markers,
-            center_frame=DetectionFrame(str(data["center_frame"])),
             homography_frame=DetectionFrame(str(data["homography_frame"])),
             image_size=[int(data["image_size"][0]), int(data["image_size"][1])],
             homography=_optional_h(data.get("homography")),
             board_frame=None
             if data.get("board_frame") is None
-            else str(data["board_frame"]),
+            else BoardFrame.from_dict(data["board_frame"]),
             self_undistort=None
             if data.get("self_undistort") is None
             else SelfUndistortResult.from_dict(data["self_undistort"]),
@@ -1516,12 +1600,11 @@ class DetectionResult:
     def to_dict(self) -> dict[str, Any]:
         out: dict[str, Any] = {
             "detected_markers": [m.to_dict() for m in self.detected_markers],
-            "center_frame": self.center_frame.value,
             "homography_frame": self.homography_frame.value,
             "image_size": [int(self.image_size[0]), int(self.image_size[1])],
         }
         _set_optional(out, "homography", self.homography)
-        _set_optional(out, "board_frame", self.board_frame)
+        _set_optional(out, "board_frame", None if self.board_frame is None else self.board_frame.to_dict())
         _set_optional(
             out,
             "self_undistort",

@@ -28,7 +28,7 @@ pub(crate) fn marker_cell_coord(m: &MarkerRecord, target: &TargetLayout) -> Opti
     if let Some(c) = m.grid_coord {
         return Some(Coord::new(c[0], c[1]));
     }
-    m.id.and_then(|id| target.coord_of_id(id))
+    m.id.and_then(|id| target.lattice_coord_of_id(id))
 }
 
 /// Marker centers by lattice cell, for `projective_grid`'s lattice predictor.
@@ -631,8 +631,10 @@ mod tests {
     }
 
     fn lattice_ids(board: &TargetLayout) -> Vec<usize> {
-        (0..=board.max_marker_id())
-            .filter(|&id| board.coord_of_id(id).is_some() && board.xy_mm_of_id(id).is_some())
+        (0..=board.max_marker_id().expect("coded board"))
+            .filter(|&id| {
+                board.lattice_coord_of_id(id).is_some() && board.xy_mm_of_id(id).is_some()
+            })
             .collect()
     }
 
@@ -765,9 +767,9 @@ mod tests {
 
         // Label the interior marker with its neighbour's cell: ~1 pitch off.
         let target = most_interior_id(&board, &h);
-        let tc = board.coord_of_id(target).unwrap();
+        let tc = board.lattice_coord_of_id(target).unwrap();
         let neighbour = board
-            .id_of(Coord::new(tc.u + 1, tc.v))
+            .lattice_id_of(Coord::new(tc.u + 1, tc.v))
             .expect("interior neighbour");
         let mut miscelled: Vec<MarkerRecord> = markers
             .into_iter()
@@ -866,12 +868,12 @@ mod tests {
         h: &Matrix3<f64>,
     ) -> (Vec<MarkerRecord>, usize) {
         let isolated = most_interior_id(board, h);
-        let c = board.coord_of_id(isolated).unwrap();
+        let c = board.lattice_coord_of_id(isolated).unwrap();
         let neighbours: HashSet<usize> = board
             .lattice_kind()
             .neighbour_offsets()
             .iter()
-            .filter_map(|o| board.id_of(Coord::new(c.u + o.u, c.v + o.v)))
+            .filter_map(|o| board.lattice_id_of(Coord::new(c.u + o.u, c.v + o.v)))
             .collect();
         let markers = clean_lattice(board, h)
             .into_iter()
@@ -918,7 +920,9 @@ mod tests {
         // and half a pitch when the ring beyond it holds its label.
         let board = board();
         let h = affine_h(5.0, 100.0, 100.0);
-        let corner = board.coord_of_id(most_interior_id(&board, &h)).unwrap();
+        let corner = board
+            .lattice_coord_of_id(most_interior_id(&board, &h))
+            .unwrap();
         let offsets = board.lattice_kind().neighbour_offsets();
         let (d1, d2) = (offsets[0], offsets[1]);
         let cell = |k1: i32, k2: i32| {
@@ -928,7 +932,7 @@ mod tests {
             )
         };
         let px = |coord: Coord| {
-            let xy = board.cell_xy_mm(coord).unwrap();
+            let xy = board.lattice_cell_xy_mm(coord).unwrap();
             let p = project(&h, [xy[0] as f64, xy[1] as f64]);
             projective_grid::nalgebra::Point2::new(p[0] as f32, p[1] as f32)
         };

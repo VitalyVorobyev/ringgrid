@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from enum import Enum
 from pathlib import Path
-from typing import Any, ClassVar, Mapping, TypeAlias
+from typing import Any, ClassVar, Mapping, NamedTuple, TypeAlias
 import numpy as np
 
 class DetectionFrame(str, Enum):
@@ -346,9 +346,28 @@ class BlurEstimate:
     def from_dict(cls, data: Mapping[str, Any]) -> BlurEstimate: ...
     def to_dict(self) -> dict[str, Any]: ...
 
+class GridCoord(NamedTuple):
+    u: int
+    v: int
+
+class PhotometricCenter:
+    cov: list[list[float]]
+    blur: BlurEstimate
+    systematic_px: list[float] | None
+    def __init__(
+        self,
+        cov: list[list[float]],
+        blur: BlurEstimate,
+        systematic_px: list[float] | None = ...,
+    ) -> None: ...
+    def error_cov(self) -> list[list[float]]: ...
+    @classmethod
+    def from_dict(cls, data: Mapping[str, Any]) -> PhotometricCenter: ...
+    def to_dict(self) -> dict[str, Any]: ...
+
 class DetectedMarker:
     id: int | None
-    grid_coord: list[int] | None
+    grid_coord: GridCoord | None
     confidence: float
     center: list[float]
     center_mapped: list[float] | None
@@ -356,23 +375,19 @@ class DetectedMarker:
     ellipse_outer: Ellipse | None
     ellipse_inner: Ellipse | None
     center_source: str
-    center_cov: list[list[float]] | None
-    center_systematic_px: list[float] | None
-    blur: BlurEstimate | None
+    photometric: PhotometricCenter | None
     def __init__(
         self,
         confidence: float,
         center: list[float],
         id: int | None = ...,
-        grid_coord: list[int] | None = ...,
+        grid_coord: GridCoord | None = ...,
         center_mapped: list[float] | None = ...,
         board_xy_mm: list[float] | None = ...,
         ellipse_outer: Ellipse | None = ...,
         ellipse_inner: Ellipse | None = ...,
         center_source: str = ...,
-        center_cov: list[list[float]] | None = ...,
-        center_systematic_px: list[float] | None = ...,
-        blur: BlurEstimate | None = ...,
+        photometric: PhotometricCenter | None = ...,
     ) -> None: ...
     def center_error_cov(self) -> list[list[float]] | None: ...
     @classmethod
@@ -476,22 +491,30 @@ class SelfUndistortResult:
     def from_dict(cls, data: Mapping[str, Any]) -> SelfUndistortResult: ...
     def to_dict(self) -> dict[str, Any]: ...
 
+class BoardFrame:
+    kind: str
+    complete: bool
+    def __init__(self, kind: str, complete: bool) -> None: ...
+    @property
+    def origin_resolved(self) -> bool: ...
+    @classmethod
+    def from_dict(cls, data: Mapping[str, Any]) -> BoardFrame: ...
+    def to_dict(self) -> dict[str, Any]: ...
+
 class DetectionResult:
     detected_markers: list[DetectedMarker]
-    center_frame: DetectionFrame
     homography_frame: DetectionFrame
     image_size: list[int]
     homography: list[list[float]] | None
-    board_frame: str | None
+    board_frame: BoardFrame | None
     self_undistort: SelfUndistortResult | None
     def __init__(
         self,
         detected_markers: list[DetectedMarker],
-        center_frame: DetectionFrame,
         homography_frame: DetectionFrame,
         image_size: list[int],
         homography: list[list[float]] | None = ...,
-        board_frame: str | None = ...,
+        board_frame: BoardFrame | None = ...,
         self_undistort: SelfUndistortResult | None = ...,
     ) -> None: ...
     @classmethod

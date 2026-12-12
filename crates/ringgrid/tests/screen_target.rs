@@ -49,7 +49,10 @@ fn fits_all_lattice_and_coding_combinations_with_canonical_geometry() {
         let b = template.render_fitted_screen_target(&opts).unwrap();
         assert_eq!(a, b);
         let fitted = TargetLayout::from_json_str(&a.json_text).unwrap();
-        assert_eq!(fitted.lattice_kind(), template.lattice_kind());
+        assert_eq!(
+            std::mem::discriminant(fitted.lattice()),
+            std::mem::discriminant(template.lattice())
+        );
         assert_eq!(fitted.is_coded(), template.is_coded());
         assert_eq!(fitted.fiducials().is_some(), template.fiducials().is_some());
         assert_eq!(fitted.n_cells(), a.metadata.marker_count);

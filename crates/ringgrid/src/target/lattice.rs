@@ -48,7 +48,7 @@ pub enum LatticeGeometry {
 
 impl LatticeGeometry {
     /// The projective-grid lattice kind matching this geometry.
-    pub fn kind(&self) -> LatticeKind {
+    pub(crate) fn kind(&self) -> LatticeKind {
         match self {
             Self::Hex(_) => LatticeKind::Hex,
             Self::Rect(_) => LatticeKind::Square,

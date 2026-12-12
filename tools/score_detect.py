@@ -367,6 +367,19 @@ def resolve_pred_mode(mode: str, pred_data: dict[str, Any], frame_key: str) -> s
     return "image"
 
 
+def resolve_pred_center_mode(mode: str, pred_data: dict[str, Any]) -> str:
+    """Resolve the frame of prediction centers.
+
+    ringgrid reports `center` in image pixels in every mode; results before
+    0.20 said so in a `center_frame` key, 0.20 dropped it. So 'auto' is the
+    key when present, else image (never the camera/self-undistort heuristic,
+    which applies to the homography only).
+    """
+    if mode != "auto":
+        return mode
+    return normalize_frame_name(pred_data.get("center_frame")) or "image"
+
+
 def score(
     gt_markers: list[dict],
     pred_markers: list[dict],
@@ -826,8 +839,8 @@ def main():
         help=(
             "Frame of prediction marker centers: "
             "'image' for distorted image pixels, 'working' for undistorted working pixels. "
-            "'auto' first checks prediction JSON `center_frame`, then falls back to "
-            "legacy camera/self-undistort heuristics."
+            "'auto' reads prediction JSON `center_frame` when present (ringgrid < 0.20); "
+            "without it centers are image pixels, which every ringgrid result reports."
         ),
     )
     parser.add_argument(
@@ -860,7 +873,7 @@ def main():
     division_model = parse_division_model(pred_data)
     center_gt_mode = resolve_gt_mode(args.center_gt_key, pred_data)
     homography_gt_mode = resolve_gt_mode(args.homography_gt_key, pred_data)
-    pred_center_mode = resolve_pred_mode(args.pred_center_frame, pred_data, "center_frame")
+    pred_center_mode = resolve_pred_center_mode(args.pred_center_frame, pred_data)
     pred_h_mode = resolve_pred_mode(
         args.pred_homography_frame, pred_data, "homography_frame"
     )

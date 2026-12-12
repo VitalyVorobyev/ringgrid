@@ -23,7 +23,7 @@ use super::{annotate_radius_ratios, apply_marker_fixup};
 use crate::detector::MarkerRecord;
 use crate::homography::RansacStats;
 use crate::pipeline::{
-    BoardFrame, CompletionScope, DetectConfig, DetectionFrame, PipelineResult,
+    BoardFrameKind, CompletionScope, DetectConfig, DetectionFrame, PipelineResult,
     apply_projective_centers, complete_with_h, global_filter, matrix3_to_array,
     verify_and_correct_ids,
 };
@@ -106,7 +106,7 @@ pub(super) fn finalize_unlabeled_result(
         &mut corrected_markers,
         config,
         mapper,
-        BoardFrame::Absolute,
+        BoardFrameKind::Absolute,
     );
     let fixup_elapsed = fixup_start.elapsed();
 
@@ -121,7 +121,7 @@ pub(super) fn finalize_unlabeled_result(
     sync_marker_board_correspondence_with_logging(
         &mut corrected_markers,
         &config.target,
-        BoardFrame::Absolute,
+        BoardFrameKind::Absolute,
     );
     let sync_elapsed = sync_start.elapsed();
     annotate_radius_ratios(&mut corrected_markers, config);
@@ -129,10 +129,9 @@ pub(super) fn finalize_unlabeled_result(
     let board_frame = corrected_markers
         .iter()
         .any(|m| m.id.is_some())
-        .then_some(crate::pipeline::BoardFrame::Absolute);
+        .then_some(crate::pipeline::BoardFrameKind::Absolute);
     let result = PipelineResult {
         markers: corrected_markers,
-        center_frame: DetectionFrame::Image,
         homography_frame,
         image_size,
         board_frame,
@@ -210,7 +209,7 @@ pub(super) fn finalize_decode_anchored_fallback(
         &mut final_markers,
         config,
         mapper,
-        BoardFrame::Absolute,
+        BoardFrameKind::Absolute,
     );
     drop_unmappable_markers_with_warning(&mut final_markers, mapper);
 
@@ -227,7 +226,7 @@ pub(super) fn finalize_decode_anchored_fallback(
     sync_marker_board_correspondence_with_logging(
         &mut final_markers,
         &config.target,
-        BoardFrame::Absolute,
+        BoardFrameKind::Absolute,
     );
 
     // Final precision-first geometric verification, in the working frame (where
@@ -242,10 +241,9 @@ pub(super) fn finalize_decode_anchored_fallback(
     let board_frame = final_markers
         .iter()
         .any(|m| m.id.is_some())
-        .then_some(crate::pipeline::BoardFrame::Absolute);
+        .then_some(crate::pipeline::BoardFrameKind::Absolute);
     let result = PipelineResult {
         markers: final_markers,
-        center_frame: DetectionFrame::Image,
         homography_frame,
         image_size,
         homography: final_h_mat.as_ref().map(matrix3_to_array),

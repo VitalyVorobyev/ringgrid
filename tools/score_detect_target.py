@@ -35,6 +35,18 @@ import argparse
 import json
 import math
 
+
+def board_frame_kind(det: dict) -> str | None:
+    """Board frame of a detection result: ``"absolute"``,
+    ``"relative_canonical"``, or ``None`` when nothing was labeled.
+
+    Since ringgrid 0.20 ``board_frame`` is ``{"kind": ..., "complete": ...}``;
+    before, it was the kind string (with a separate ``board_complete``).
+    """
+    frame = det.get("board_frame")
+    return frame.get("kind") if isinstance(frame, dict) else frame
+
+
 # Orientation-preserving lattice rotations acting on integer grid coordinates
 # (rows of a 2x2 matrix). Rect: C4. Hex: C6 on axial (q, r), where a 60° turn
 # maps (q, r) -> (-r, q + r).
@@ -196,7 +208,7 @@ def identity_metrics(gt, preds, sources, matches):
 def score(gt, pred, gate_px):
     gt_cells = gt["cells"]
     preds = pred.get("detected_markers", [])
-    board_frame = pred.get("board_frame")
+    board_frame = board_frame_kind(pred)
 
     matches = match_by_center(gt_cells, preds, gate_px)
     n_visible = sum(1 for c in gt_cells if c["visible"])

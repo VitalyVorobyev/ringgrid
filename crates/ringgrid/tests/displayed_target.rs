@@ -217,7 +217,9 @@ fn run_job(
             if m.center_source != CenterSource::Photometric {
                 continue;
             }
-            let Some(cov) = m.center_cov else { continue };
+            let Some(cov) = m.photometric.map(|p| p.cov) else {
+                continue;
+            };
             let t = truth.centers[i];
             let e = [m.center[0] - t[0], m.center[1] - t[1]];
             let c = &target.cells()[i];

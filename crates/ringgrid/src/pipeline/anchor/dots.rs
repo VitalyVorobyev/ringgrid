@@ -298,7 +298,7 @@ pub(super) fn resolve_by_dots(
     let embeds = |map: &CoordMap| {
         entries
             .iter()
-            .all(|(c, _)| target.cell_xy_mm(map.apply(*c)).is_some())
+            .all(|(c, _)| target.lattice_cell_xy_mm(map.apply(*c)).is_some())
     };
     let Some(best) = scored.iter().find(|s| embeds(&s.map)) else {
         tracing::info!(
@@ -472,7 +472,8 @@ fn score_placements(
     anchors: &AnchorCells,
     sites: &HashMap<SiteKey, Site>,
 ) -> Option<(Vec<Scored>, usize)> {
-    let (board_min, board_max) = coord_bbox(target.cells().iter().map(|cell| cell.coord))?;
+    let (board_min, board_max) =
+        coord_bbox(target.cells().iter().map(|cell| cell.coord.lattice()))?;
     let reading = |pos: [f64; 2]| -> Option<Reading> {
         sites.get(&site_key(pos)).and_then(|s| s.z).map(Reading::of)
     };
@@ -991,7 +992,7 @@ fn median(values: &mut [f64]) -> f64 {
 /// The origin dots as fractional lattice offsets from board cell `(0, 0)`, the
 /// cell they surround (`target::fiducials::origin_dot_positions_mm`).
 fn triad_offsets(target: &TargetLayout) -> Option<Vec<[f64; 2]>> {
-    let origin = target.cell_xy_mm(Coord::new(0, 0))?;
+    let origin = target.lattice_cell_xy_mm(Coord::new(0, 0))?;
     let [bu, bv] = target.lattice().basis_mm();
     let det = bu[0] * bv[1] - bv[0] * bu[1];
     let offsets = target
@@ -1094,7 +1095,10 @@ mod tests {
 
         let res = resolve_origin(&img, &markers, &target, None).expect("must resolve");
         for cell in target.cells() {
-            assert_eq!(res.coord_map.apply(cell.coord), cell.coord);
+            assert_eq!(
+                res.coord_map.apply(cell.coord.lattice()),
+                cell.coord.lattice()
+            );
         }
     }
 
@@ -1121,7 +1125,7 @@ mod tests {
         // The resolved map must invert the relabeling.
         for cell in target.cells() {
             let rel = Coord::new(7 - cell.coord.v, cell.coord.u);
-            assert_eq!(res.coord_map.apply(rel), cell.coord);
+            assert_eq!(res.coord_map.apply(rel), cell.coord.lattice());
         }
     }
 
@@ -1234,7 +1238,9 @@ mod tests {
     }
 
     fn origin_mm(target: &TargetLayout) -> [f64; 2] {
-        let xy = target.cell_xy_mm(Coord::new(0, 0)).expect("origin cell");
+        let xy = target
+            .lattice_cell_xy_mm(Coord::new(0, 0))
+            .expect("origin cell");
         [f64::from(xy[0]), f64::from(xy[1])]
     }
 
@@ -1258,8 +1264,13 @@ mod tests {
                 let res = resolve_origin(&img, &markers, &target, None)
                     .unwrap_or_else(|| panic!("{} {g:?}: unresolved", target.name()));
                 for cell in target.cells() {
-                    let rel = CoordMap::new(g, [5, -3]).apply(cell.coord);
-                    assert_eq!(res.coord_map.apply(rel), cell.coord, "{}", target.name());
+                    let rel = CoordMap::new(g, [5, -3]).apply(cell.coord.lattice());
+                    assert_eq!(
+                        res.coord_map.apply(rel),
+                        cell.coord.lattice(),
+                        "{}",
+                        target.name()
+                    );
                 }
             }
         }
@@ -1357,7 +1368,10 @@ mod tests {
             .unwrap_or_else(|| panic!("{} {g:?}: unresolved", target.name()));
             let relabel = CoordMap::new(g, [5, -3]);
             for cell in target.cells() {
-                assert_eq!(coord_map.apply(relabel.apply(cell.coord)), cell.coord);
+                assert_eq!(
+                    coord_map.apply(relabel.apply(cell.coord.lattice())),
+                    cell.coord.lattice()
+                );
             }
         }
     }

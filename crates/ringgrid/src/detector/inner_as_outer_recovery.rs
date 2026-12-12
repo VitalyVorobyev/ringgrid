@@ -124,7 +124,7 @@ fn resolve_recovered_id(
     if let Some(decoded) = decode_result {
         let cell_id = marker
             .grid_coord
-            .map(|c| target.id_of(projective_grid::Coord::new(c[0], c[1])));
+            .map(|c| target.lattice_id_of(projective_grid::Coord::new(c[0], c[1])));
         if cell_id.is_some_and(|cell_id| cell_id != Some(decoded.id)) {
             tracing::debug!(
                 idx,

@@ -1326,7 +1326,7 @@ fn blur_gradient_ink_centroid() {
     );
     for kind in selected_kinds() {
         let target = kind.target();
-        let (lo, hi) = target.marker_bounds_mm().expect("bounds");
+        let (lo, hi) = target.marker_bounds_mm();
         let mid = [
             0.5 * f64::from(lo[0] + hi[0]),
             0.5 * f64::from(lo[1] + hi[1]),
@@ -1563,7 +1563,7 @@ fn blur_gradient_confidence() {
                             continue;
                         };
                         let (Some(xy), Some(cov), Some(e)) =
-                            (m.board_xy_mm, m.center_cov, m.ellipse_outer)
+                            (m.board_xy_mm, m.photometric.map(|p| p.cov), m.ellipse_outer)
                         else {
                             continue;
                         };
@@ -1589,7 +1589,7 @@ fn blur_gradient_confidence() {
                             cov[0][0],
                             cov[0][1],
                             cov[1][1],
-                            m.blur.map_or(nan, |b| b.sigma_px),
+                            m.photometric.map(|p| p.blur).map_or(nan, |b| b.sigma_px),
                             p.residual_sigma.unwrap_or(nan),
                             p.contrast.unwrap_or(nan),
                             p.n_pixels,

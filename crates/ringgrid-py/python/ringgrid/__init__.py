@@ -6,6 +6,7 @@ native Rust detector.
 
 from ._api import (
     BlurEstimate,
+    BoardFrame,
     CameraIntrinsics,
     CameraModel,
     CircleRefinementMethod,
@@ -23,6 +24,7 @@ from ._api import (
     EdgeSampleConfig,
     Ellipse,
     FitMetrics,
+    GridCoord,
     HexGeometry,
     IdCorrectionConfig,
     InnerAsOuterRecoveryConfig,
@@ -39,6 +41,7 @@ from ._api import (
     OriginFiducials,
     OuterEstimationConfig,
     OuterFitConfig,
+    PhotometricCenter,
     PhotometricConfig,
     PhotometricMetrics,
     Plain,
@@ -117,6 +120,9 @@ __all__ = [
     "DetectionResult",
     "DetectedMarker",
     "BlurEstimate",
+    "PhotometricCenter",
+    "GridCoord",
+    "BoardFrame",
     "DetectionDiagnostics",
     "MarkerDiagnostics",
     "FitMetrics",

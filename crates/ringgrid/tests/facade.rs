@@ -26,8 +26,8 @@ use ringgrid::proposal::{
 };
 
 // ── Slim primary result types ───────────────────────────────────────────────
-use ringgrid::{BlurEstimate, CenterSource};
-use ringgrid::{BoardFrame, DetectedMarker, DetectionFrame, DetectionResult};
+use ringgrid::{BlurEstimate, CenterSource, PhotometricCenter};
+use ringgrid::{BoardFrame, BoardFrameKind, DetectedMarker, DetectionFrame, DetectionResult};
 
 // ── Diagnostics channel ─────────────────────────────────────────────────────
 use ringgrid::diagnostics::{
@@ -55,9 +55,9 @@ use ringgrid::codebook::{CodebookInfo, CodewordMatch, codebook_info, decode_word
 // ── Geometry ────────────────────────────────────────────────────────────────
 use ringgrid::Ellipse;
 use ringgrid::{
-    CodedRingSpec, HexGeometry, LatticeGeometry, MarkerCoding, OriginDots, OriginFiducials,
-    RectGeometry, RingGeometry, TARGET_SCHEMA_VERSION, TargetCell, TargetLayout, TargetLoadError,
-    TargetValidationError,
+    CodedRingSpec, GridCoord, HexGeometry, LatticeGeometry, MarkerCoding, OriginDots,
+    OriginFiducials, RectGeometry, RingGeometry, TARGET_SCHEMA_VERSION, TargetCell, TargetLayout,
+    TargetLoadError, TargetValidationError,
 };
 use ringgrid::{
     PageOrientation, PageSize, PageSpec, ScreenTargetArtifacts, ScreenTargetError,
@@ -82,6 +82,8 @@ fn facade_names_resolve() {
     _assert_named::<ProposalConfig>();
     _assert_named::<ProposalResult>();
     _assert_named::<BoardFrame>();
+    _assert_named::<BoardFrameKind>();
+    _assert_named::<PhotometricCenter>();
     _assert_named::<DetectedMarker>();
     _assert_named::<DetectionFrame>();
     _assert_named::<DetectionResult>();
@@ -129,6 +131,7 @@ fn facade_names_resolve() {
     _assert_named::<DetectError>();
     _assert_named::<TargetLayout>();
     _assert_named::<TargetCell>();
+    _assert_named::<GridCoord>();
     _assert_named::<TargetLoadError>();
     _assert_named::<TargetValidationError>();
     _assert_named::<LatticeGeometry>();

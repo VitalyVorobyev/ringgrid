@@ -58,7 +58,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     "board_xy_mm": m.board_xy_mm,
                     "confidence": m.confidence,
                     "center_source": m.center_source,
-                    "center_cov": m.center_cov,
+                    "center_cov": m.photometric.map(|p| p.cov),
                     "outer_mean_axis": m.ellipse_outer.map(|e| e.mean_axis()),
                     "edge_width": d.fit.outer_edge_width_px,
                     "photometric": d.photometric,

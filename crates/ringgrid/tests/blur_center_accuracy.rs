@@ -282,7 +282,7 @@ fn worst_photometric_markers() {
                     e[0].hypot(e[1]),
                     e,
                     m.center,
-                    m.center_cov,
+                    m.photometric.map(|p| p.cov),
                     d.photometric.clone(),
                 ))
             })
@@ -379,7 +379,7 @@ fn scene_covariance_monte_carlo() {
             spec.seed = 1000 + seed;
             let scene = render(&board, &spec);
             for m in det.detect(&scene.image).unwrap().detected_markers {
-                let (Some(id), Some(cov)) = (m.id, m.center_cov) else {
+                let (Some(id), Some(cov)) = (m.id, m.photometric.map(|p| p.cov)) else {
                     continue;
                 };
                 let e = per_id.entry(id).or_insert((Vec::new(), [[0.0; 2]; 2]));

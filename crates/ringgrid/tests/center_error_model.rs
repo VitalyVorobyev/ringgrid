@@ -233,13 +233,13 @@ fn quad(e: [f64; 2], c: [[f64; 2]; 2]) -> f64 {
 }
 
 fn hit_of(m: &DetectedMarker, truth: [f64; 2]) -> Option<Hit> {
-    let cov = m.center_cov?;
+    let cov = m.photometric.map(|p| p.cov)?;
     Some(Hit {
         err: [m.center[0] - truth[0], m.center[1] - truth[1]],
         cov,
         total: m.center_error_cov()?,
-        systematic: m.center_systematic_px,
-        sigma: m.blur.map(|b| b.sigma_px),
+        systematic: m.photometric.and_then(|p| p.systematic_px),
+        sigma: m.photometric.map(|p| p.blur).map(|b| b.sigma_px),
     })
 }
 
@@ -293,7 +293,8 @@ fn run(cell: &Cell, board: &BoardRaster, detector: &Detector, g: f64, seeds: u64
                 continue;
             }
             // 2 % slack for the perspective scale change across the frame.
-            if m.blur
+            if m.photometric
+                .map(|p| p.blur)
                 .is_none_or(|b| b.sigma_px > 0.25 * 1.02 * cell.radius)
             {
                 out.n_beyond += 1;

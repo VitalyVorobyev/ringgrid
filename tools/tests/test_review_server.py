@@ -51,7 +51,6 @@ TODAY = {
         {"confidence": 0.4, "center": [100.0, 50.0]},
     ],
     "image_size": [720, 540],
-    "center_frame": "image",
 }
 
 NEXT = {

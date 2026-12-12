@@ -49,7 +49,7 @@ The demo supports:
 - **Visualization** — confidence-colored outer ellipses, center crosshairs, ID
   or grid-coordinate labels, and the resolved origin (dots + origin cell)
 - **Result chips** — marker count, decoded IDs / labeled cells, homography,
-  origin frame (absolute vs relative), and the `board_complete` signal
+  origin frame (absolute vs relative), and the `board_frame.complete` signal
 - **Hover inspector** — per-marker id/grid coord, center, confidence, and axes
 
 ## Usage
@@ -248,7 +248,7 @@ Detection results are returned as JSON strings matching the Rust `DetectionResul
 Key fields:
 - `detected_markers[].id` — codebook index (0-892) on coded targets; `null` on plain targets
 - `detected_markers[].grid_coord` — lattice coordinate (`[q, r]` hex, `[col, row]` rect), centered on cell `(0, 0)`; the marker key on plain targets
-- `board_frame` — `absolute` (origin-anchored) or `relative_canonical` (plain target with no resolved origin)
+- `board_frame` — present when markers were labeled: `kind` is `absolute` (origin-anchored) or `relative_canonical` (plain target with no resolved origin), `complete` whether every target cell was found
 - `detected_markers[].center` — `[x, y]` pixel coordinates
 - `detected_markers[].confidence` — detection confidence (0-1)
 - `detected_markers[].ellipse_outer` / `ellipse_inner` — fitted ellipse parameters (`{cx, cy, a, b, angle}`)

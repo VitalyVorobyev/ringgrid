@@ -37,6 +37,9 @@ jobs:
       - name: Maintainability guardrails (static)
         run: python3 tools/ci/maintainability_guardrails.py --check static
 
+      - name: User docs describe current behaviour only
+        run: python3 tools/ci/maintainability_guardrails.py --check-user-docs
+
       - name: Check formatting
         run: cargo fmt --all --check
 

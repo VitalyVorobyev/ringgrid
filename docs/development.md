@@ -240,7 +240,7 @@ Features of the `ringgrid` crate that matter for checks:
 `allow(clippy::too_many_arguments)`, no new oversized functions in the hot
 modules), `--check rustdoc` (missing-docs warnings do not grow), both by
 default; baselines in `tools/ci/maintainability_baseline.json`.
-`--check-user-docs` is a separate mode, not part of CI or the default run: it
+`--check-user-docs` is a separate mode with its own CI step: it
 lists the lines of the user docs that break the documentation rules below
 (denylist: ADR / ALGO references, links into `docs/studies/` or
 `docs/decisions/`, `ringgrid-dev`, "since 0.x", "removed in 0.x", "no

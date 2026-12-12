@@ -45,7 +45,7 @@ Orchestrated by the `pipeline/finalize/` module (`grid.rs`), this phase applies 
 | 5 | [Final H Refit](completion.md#final-homography-refit) | Refit homography from all labeled markers |
 | 6 | [Geometric Verify](#geometric-verification) | Precision-first lattice-consistency gate; removes geometrically impossible markers |
 
-When no grid can be labeled (coded targets: or anchored), coded views fall back to the decode-anchored path (`finalize/fallback.rs`): [ID Correction](id-correction.md) (hex targets), a RANSAC [global filter](projective-center.md#global-filter) over decoded markers, completion, final H and verify; with fewer than six consistent decodes the decoded markers are returned without a homography. Plain views without a grid return their markers unlabeled.
+When no grid can be labeled (coded targets: or anchored), coded views fall back to the decode-anchored path (`finalize/fallback.rs`): [ID Correction](id-correction.md) (hex targets), a RANSAC [global filter](projective-center.md#global-homography-filter) over decoded markers, completion, final H and verify; with fewer than six consistent decodes the decoded markers are returned without a homography. Plain views without a grid return their markers unlabeled.
 
 When `use_global_filter` is `false`, finalize runs projective center correction and returns the markers without labeling or homography.
 

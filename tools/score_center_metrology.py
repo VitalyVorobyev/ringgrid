@@ -1,4 +1,4 @@
-"""Score held-out center observations in image pixels. See docs/studies/center-metrology.md."""
+"""Score held-out center observations in image pixels. See docs/studies/center-precision.md."""
 
 from __future__ import annotations
 

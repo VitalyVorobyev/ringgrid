@@ -119,7 +119,7 @@ marker's pixels with a model of the blurred printed pattern (Gaussian PSF,
 affine illumination, a local board-to-image map) and reports the center the fit
 implies, together with a 2×2 center covariance.
 
-Synthetic benchmark ([`docs/performance.md`](docs/performance.md#blur-benchmark-photometric-centers-2026-11)):
+Synthetic benchmark ([`docs/studies/center-precision.md`](docs/studies/center-precision.md#synthetic-accuracy-under-blur)):
 720×540 frames of the default hex board printed with 0.84 mm strokes, ≈33 px
 markers, tilts 0/20/30°, an illumination gradient, a glare blob and σ = 2
 grey-level noise. Center RMS / p95 over decoded markers, px:
@@ -135,9 +135,8 @@ grey-level noise. Center RMS / p95 over decoded markers, px:
 
 Decoded counts are identical for every method; the stage only moves centers.
 
-Real images ([ADR-022](docs/decisions/022-photometric-center-refinement.md),
-2026-11-17 amendment;
-[measurements](docs/studies/photometric-center.md#measurements-amendment-2026-11-17)): a precision plain plate, 58 × 58 rings on a 2 mm rect
+Real images ([ADR-022](docs/decisions/022-photometric-center-refinement.md);
+[measurements](docs/studies/center-precision.md#plain-markers-keep-the-homographys-rotation)): a precision plain plate, 58 × 58 rings on a 2 mm rect
 lattice, 2 cameras × 28 views at 2048 × 1536, rings 80–120 px across, fitted
 blur σ 0.8–6 px. All 6356 reported markers got a photometric center, and the
 smooth-fit residual over every accepted marker (6210) is 0.0163 px. The

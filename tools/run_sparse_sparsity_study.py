@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Which sparsity (``code_period`` k) should I print? Capacity, anchoring, runtime.
 
-Three measurements for k = 1..4 on rect and hex lattices; the tables in
-``docs/studies/sparse-coded-targets.md`` are this script's ``report.md``.
+Three measurements for k = 1..4 on rect and hex lattices; the sparse coded
+targets section of ``docs/studies/anchoring.md`` holds this script's
+``report.md`` tables.
 
 1. **Capacity.** The largest board each (lattice, k, codebook profile) admits,
    found by bisection against the real validation (``ringgrid gen`` on a

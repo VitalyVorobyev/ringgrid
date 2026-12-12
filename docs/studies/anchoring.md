@@ -1,33 +1,239 @@
-# Which sparsity should I print? Capacity, anchoring and runtime of sparse coded targets
+# Anchoring
 
-User-facing companion to [ADR-030](../decisions/030-sparse-coded-targets.md) and the
-[sparse-coding ablation](sparse-coding-ablation.md). The ablation measured centre
-precision per marker kind and the anchoring failures at low resolution and high
-blur; this study does not repeat either. It measures what the ablation did not:
-how many cells a sparse board can hold, how much of the board a view must show
-to be placed on it, and what sparsity costs in runtime. Synthetic images only.
+How does a view get placed on the physical board — its board frame becomes
+`absolute` — and how often is that placement wrong? Plain targets anchor by
+their origin dots ([ADR-025](../decisions/025-plain-anchor-by-anchor-cell.md)),
+coded and sparse coded targets by decoded IDs
+([ADR-030](../decisions/030-sparse-coded-targets.md)). Both fail closed: a view
+that cannot be placed comes back without IDs and labels.
 
-`code_period` k codes one cell in k² (both lattice indices multiples of k);
-every other cell is a plain footprint ring without an ID. k = 1 is the classic
-fully coded board.
+## Reproduce
 
-Everything below is the output of one script, `tools/run_sparse_sparsity_study.py`.
-Capacity and anchoring come from
+```sh
+# Plain targets: blur sweep (ignored test) and the small-board matrix
+cargo test --release -p ringgrid --test plain_anchor_blur -- --ignored --nocapture
+cargo test --release -p ringgrid --test plain_small_boards               # default cases
+cargo test --release -p ringgrid --test plain_small_boards -- --ignored --nocapture
 
-```bash
+# Sparse coded targets: capacity, anchoring windows and runtime (≈ 9 min on 12 cores)
 cargo build --release -p ringgrid --features cli --bin ringgrid -p ringgrid-cli --bin ringgrid-dev
 .venv/bin/python tools/run_sparse_sparsity_study.py --out_dir tools/out/sparse_sparsity
+# runtime section only, re-rendering the saved records
+.venv/bin/python tools/run_sparse_sparsity_study.py --skip capacity anchoring --out_dir tools/out/sparse_sparsity
 ```
 
-(about 9 minutes on a loaded 12-core machine; `--quick` is a smoke run under
-two minutes whose n per cell is too small to conclude from). The runtime table
-is from a second run of the runtime section only, repeated because the machine
-was heavily loaded during the first (`... --skip capacity anchoring --out_dir
-tools/out/sparse_sparsity`, which re-renders the saved capacity and anchoring
-records). Seeds are fixed (`--seed 2000`), the images are deterministic, so the
-capacity and anchoring tables reproduce exactly; the runtime table does not.
+`--quick` is a smoke run under two minutes whose n per cell is too small to
+conclude from. Seeds are fixed (`--seed 2000`), so the capacity and anchoring
+tables reproduce exactly; the runtime table does not. The focus-gradient
+capture of the plain section is private (aggregates only).
 
-## 1. Capacity
+## Plain targets: origin dots
+
+Code: `pipeline/anchor/dots.rs`, `detector/completion.rs`
+(`CompletionScope::PlainAnchored`); book: *Plain Target Path → Origin
+resolution*.
+
+### Data and truth
+
+A focus-gradient capture of a plain rect board (59 × 40 rings, 3.39 mm pitch,
+origin dots 0.34 mm radius) shown on a display: six cameras, 20 poses, 120
+views, 115 of them with the dot triad in view; blur σ 0.7–3 px across each
+view, ring diameter ≈ 8–12 px. The same poses were captured with a coded board,
+which gives each plain view an independent truth: a display-mm → image map
+(homography plus a degree-4 polynomial) fitted on the coded detections,
+inverted at every plain marker and rounded to the plain lattice. One pose moved
+by (+0.4, −2.3) mm, close to one pitch, between the coded and the plain run
+(every camera of that pose shows the same offset, and the dots visible in three
+of its cameras sit where the anchored labelling puts them); its truth is
+shifted accordingly.
+
+### Why the weakest-dot rule anchors so few views
+
+The simple rule projects the triad through one homography of the whole
+labelled patch, samples a disc at 0.55 r against an annulus at 1.6–2.2 r,
+scores a placement by its weakest dot's normalized contrast and requires an
+absolute 0.10 plus a 0.05 margin. On this capture:
+
+- the image is dark: a sharp dot is a few tens of grey levels deep, a blurred
+  one a few, and the best placements score ≈ 0.01 — the absolute thresholds,
+  not the evidence, decide;
+- the annulus reaches into the dot's own blur and the tails of the four rings
+  around the gap, which pull the background towards the dot;
+- one patch homography under lens distortion misplaces the dots by a sizeable
+  fraction of their radius at the patch edge;
+- the weakest-dot score discards the two dots that are clear.
+
+### The statistic
+
+Each candidate dot site is measured once: a local homography from the labelled
+rings around it predicts the dot's centre and projected shape — the rings within
+two spacings, or three or four where the labelling is sparse (at least six, in
+all four quadrants, RMS ≤ 0.1 spacing; a quadrant is excused only where its
+nearest cell's ring would leave the image). A least-squares fit of a background
+plane plus a disc of the dot's projected radius, edge σ 1 px, in the ink-free
+gap gives the darkness amplitude; the image border may cut the window (at most
+half of it) but not the dot. The amplitude of an empty site is not zero (ring
+tails) but is the same at every lattice-equivalent site, so
+`z = (amplitude − median) / max(1.4826·MAD, standard error)` over the
+equivalent sites within 3.5 spacings, at least eight, at least three on each
+side along both axes (a side is excused where the image ends).
+
+Measured on the capture (all sites, truth labels; two-spacing frames, without
+the border and glare rules, which add sites near the image border only):
+
+| | sites | z quantiles |
+|---|---:|---|
+| empty | 38,259 | P(z > 4) = 7.8e-5, P(z > 5) = 2.6e-5 (1 site), max 5.2 |
+| dot | 274 | median 11, min 2.9; none ≤ 2 |
+
+Alternatives measured and rejected:
+
+- **A blur-matched template** (edge σ = the neighbours' fitted blur) separates
+  dots from empty sites worse than the sharp template: the clutter is the
+  smooth ring tails, not pixel noise, and a wide template correlates with them.
+- **A quadratic background** absorbs part of the blurred dot: lower dot z for
+  the same empty tail.
+- **A one-sided null reference** (any eight neighbours): rows of empty sites at
+  the patch edge and image border reach z ≈ 5 — the reference extrapolates the
+  empty-site level across the blur and illumination gradient. The two-sided
+  rule removes them.
+- **An absolute or relative contrast margin** on any statistic: no threshold is
+  valid across exposure, contrast and blur, which the normalization removes.
+- **A curved-background veto** (a present site must also stand out over a
+  quadratic background): removes a glare halo's false presents, but a quadratic
+  absorbs a blurred dot, and 12 correct capture views are lost.
+- **A background-plane match** (a site's fitted level and gradient, robust z ≤ 5
+  against its reference sites'): leaves one of the false glare anchors below,
+  and fails clean synthetic renders in four unit tests and an end-to-end test
+  (cause not traced).
+- **An isolation test** (no elevated reading next to an accepted triad): on the
+  capture a real dot's blur tail lifts its neighbours' `z` — the largest
+  neighbour `z` has median 11 over the views that anchor — so the test cannot
+  tell a dot from a halo.
+
+### Glare
+
+The synthetic sweep adds a clipped glare blob with a halo to half of its views.
+The halo's flank raises the background over a band about one spacing wide, and
+the empty sites in it read `z ≈ 4–6` together: on one hex view three of them
+form a full false triad (posterior error 2e-4 without the rules below), on two
+rect views two adjacent false presents next to an unmeasurable dot site anchor a
+view whose triad is cut by the border or out of view. Two rules remove them:
+
+- a site is compared only with sites clipped alike: where its reference sites
+  see no clipping within one spacing, neither may it (more than 0.05 of the
+  disc, sampled in board coordinates so that equivalent sites see the same
+  pattern), and its window background's clipped fraction may be at most 0.05
+  *above* its reference sites' median. The test is one-sided: glare raises the
+  clipped fraction, a dot only lowers it (on clipped white paper a dot blurred
+  by σ ≥ 2 px reads 0.79 against 0.87 for the empty sites on a 6 × 7 rect board
+  at 47 px rings). The window is sampled on the pixel grid around the dot;
+  bilinear sampling at `centre + (i, j)` averages the noise with weights that
+  depend on the sub-pixel phase, so the clipped fraction of noisy white paper
+  ranges 0.44–0.61 between equivalent sites;
+- every dot of the accepted placement must be measured: the posterior treats
+  readings as independent, and the false presents that occur are correlated,
+  so an unmeasured dot is not left to the prior.
+
+The three glare views are pinned in the default test. `tests/plain_small_boards.rs`
+covers small printed boards: rect 6 × 7 and 10 × 12, hex 5 × 5 and 9 × 9 at
+σ 0.5–3 px by default, and an `#[ignore]`d matrix of rect and hex boards 5 × 5,
+8 × 8 and 12 × 12, rings 12–60 px, σ 0.5–3 px, clean (clipped), noisy (σ 2,
+clipped) and dim (unclipped) renders:
+
+| small-board matrix, 540 views | anchored | wrong |
+|---|---:|---:|
+| two-sided clipped-fraction test (within 0.05 either way) | 318 | 0 |
+| one-sided test, bilinear window | 504 | 0 |
+| one-sided test, pixel-grid window (current) | 514 | 0 |
+
+Of the 26 views not anchored, 23 label fewer than four rings or none at all,
+and 3 have labelled rings but no anchor: a 5 × 5 rect board at 45 px rings and
+σ 2.5–3 px, which labels only 9 and 6 rings, and a 12 × 12 rect board at 12 px
+rings and σ 0.5 with noise, where one of the three dots is read.
+
+### The decision rule
+
+A site reads present (z ≥ 5), absent (z ≤ 2) or undecided; present and absent
+carry log-likelihood ratios ±ln(1e4) (stated rates: an empty site reads present,
+or a dot absent, with probability 1e-4 — four times the measured empty tail;
+synthetic scenes have a lighter one). A placement scores the sum over its dots.
+Under a uniform prior over all admissible placements — the labelled patch on
+the board, those with no measured dot at likelihood ratio 1 — the best placement
+must be wrong with posterior probability at most 1e-3, with at least two dots
+present and every dot measured.
+
+Consequences: one present dot never anchors (thousands of placements remain);
+two present dots anchor when the third is measured and an absent reading
+refutes every placement that shares them; a speck completing a second triad
+ties the scores (unresolved); a triad cut by the image border leaves its third
+dot unmeasured (unresolved).
+
+### Completion after anchoring
+
+Anchored completion grows one lattice ring per round, like the unanchored and
+coded-patch scopes. A single sweep over every board cell in board order, each
+far cell seeded by a local-affine fit to the nearest labelled markers (the
+refits made moments before), walks onto the neighbouring ring under strong
+perspective: in one synthetic view (rect, 12 px rings, σ 2 px, strong tilt) 327
+refits come out one column off, and the final homography fitted over them is
+pulled far enough that geometric verification keeps 323.
+
+### Results
+
+The current rule against the weakest-dot rule on the same images. A wrong view
+is one with any reported board position a quarter spacing or more from the
+truth.
+
+| | dot-evidence posterior (current) | weakest-dot rule |
+|---|---:|---:|
+| capture, triad in view: anchored | 96 / 115 | 23 / 115 |
+| capture: wrong anchors / mislabelled markers | 0 / 0 of 38,050 | 0 / 0 of 11,312 |
+| synthetic, triad in view (479 labelled) | 366 / 576, 0 wrong | 238 / 576, 0 wrong |
+| synthetic, triad near the border (249 labelled) | 147 / 288, 0 wrong | 124 / 288, 0 wrong |
+
+The sweep (`tests/plain_anchor_blur.rs`, `#[ignore]`) covers rect, displayed
+rect and hex boards, ring diameter 12, 20, 28, 40 px, Gaussian blur σ 0.6–4 px
+and focus gradients 0.6 → 2.5 / 4 px, tilt up to 35°, noise σ 2, a ±30 %
+illumination gradient and, on every other view, a clipped glare blob; besides
+the views above, 288 with the triad cut by the border and 288 with it out of
+view, none of which anchors under either rule.
+
+Labelled views anchored with the triad in view, by ring diameter 12 / 20 / 28 /
+40 px (current; weakest-dot rule): rect 23/34/40/36 (6/20/32/35); displayed
+rect 21/40/42/30 (3/17/30/37); hex 3/27/41/30 (1/9/20/28).
+
+On the capture, detection takes 2.55 s per view (median, one worker,
+photometric refinement included); the dot measurement is about 5 ms of it.
+
+### Open
+
+- Some large-ring views the weakest-dot rule anchors stay unanchored
+  (displayed rect at 40 px: 30 against 37; rect near the border at 28 px: 10
+  against 16). At that scale the image holds few rings, so dot sites at the
+  labelled patch's edge lack a surrounded frame or a two-sided reference, and
+  the third dot of a near-border triad goes unmeasured. Untested idea: a frame
+  extrapolated from one side, with its error carried into the template.
+- 19 capture views with the triad in view stay unanchored; most likely the
+  triad is at the labelled patch's edge or under the strongest blur (not
+  verified).
+- Hex boards at 12 px rings anchor 3 of 39 labelled views: the hex gap is small
+  against the dot and the window rule leaves few measurable sites.
+- The outcome is in the tracing log (`origin anchor: dot evidence`), not in
+  `DetectionDiagnostics`.
+
+## Sparse coded targets
+
+`code_period` k codes one cell in k² (both lattice indices multiples of k);
+every other cell is a plain footprint ring without an ID; k = 1 is the fully
+coded board. A sparse board is placed only by decoded IDs. This section
+measures how many cells a sparse board can hold, how much of the board a view
+must show to be placed, and what sparsity costs in runtime; the centre
+precision of its cells is in
+[centre precision](center-precision.md#sparse-boards). Synthetic images only,
+all from `tools/run_sparse_sparsity_study.py`.
+
+### Capacity
 
 Largest near-square board each (lattice, k, codebook profile) admits, found by
 bisection against the library's own validation (`ringgrid gen` on a recipe, so
@@ -64,11 +270,10 @@ k². At 10 mm spacing a fully coded board with the extended codebook is
 about 46 cells (460 mm) across, k = 2 allows 92 (0.9 m), k = 3 138 (1.4 m),
 k = 4 184 (1.8 m). With the base codebook, k = 1 tops out at 29 x 29 (rect) or
 32 x 28 (hex), a 0.3 m board. k = 4 is accepted by validation and the generator
-everywhere; only the shipped example recipes stop at k = 3 (`*_coded_k2`,
-`*_coded_k3`) — there is no `*_k4` example, which would be a
-copy of the k = 3 recipe with one number changed.
+everywhere; the shipped example recipes cover k = 2 and 3 (`*_coded_k2`,
+`*_coded_k3`).
 
-## 2. Anchoring against the visible part of the board
+### Anchoring against the visible part of the board
 
 **Question.** A sparse board is placed on the physical board only by decoded
 IDs. How big a window of the board must a view show before it anchors
@@ -78,7 +283,7 @@ IDs. How big a window of the board must a view show before it anchors
 1380 cells) per k, Extended codebook so k = 1 can code every cell. Coded cells
 (rect / hex): k = 1 1600 / 1380, k = 2 400 / 350, k = 3 196 / 161, k = 4 100 /
 90. The number of coded cells on the board enters the anchor's chance model
-(ADR-030), so sparser boards ask for more agreeing votes. Marker diameter 30 px, blur 1 px,
+([ADR-030](../decisions/030-sparse-coded-targets.md)), so sparser boards ask for more agreeing votes. Marker diameter 30 px, blur 1 px,
 noise 0.01, illumination gradient 0.15; geometry the default coded marker
 (R = 4.8, ring width 1.152 mm; rect pitch 14 mm, hex pitch 8 mm). A "window of N
 x N cells" is an image whose side is N cell-sides (`sqrt(cell area)`: 14 mm on
@@ -89,7 +294,7 @@ non-mirrored view conditions — rotation 0, 90, 180 degrees with no tilt, and
 two views at random in-plane rotation with 25 degree tilt about a random axis —
 plus a mirrored view, the 6th condition, which is reported separately: 66 views
 per (lattice, k, N), 55 of them non-mirrored, so every cell of the tables below
-has n = 55 views (a cell is marked with `\*` if n < 20). 2904 views in total.
+has n = 55 views. 2904 views in total.
 Detection is `ringgrid-dev detect --marker-diameter 30` with the default
 (projective-center) refinement, single-pass.
 
@@ -106,20 +311,20 @@ Counted per view, over the cells *fully* visible (marker disk inside the frame):
   match no cell yet carry an ID or label. Scoring is by position
   (`score_detect_target.match_by_center`, gate 8 px), as in the ablation.
 
-### Precision
+#### Precision
 
 2904 views, 1582 anchored, 196696 correctly labelled visible cells; wrong IDs / wrong cells / spurious labelled detections: **0**.
 
 Mirrored views (484; 332 with >= 3 coded cells visible): 2 anchored, 2 of the 332 rich ones. Wrong labels among them are counted in the line above.
 
 No wrong ID, no wrong cell and no labelled spurious detection in any view,
-including all 484 mirrored ones; failures were all of the "no board frame"
+including all 484 mirrored ones; every failure is of the "no board frame"
 kind. A mirrored view is not a projection of the printed face (the lattice
 symmetries are orientation-preserving), and the detector refuses it (2 of 484
 views anchored, both correct), so mirrored views are excluded from the anchoring
 tables below.
 
-### How large a window anchors
+#### How large a window anchors
 
 Smallest N from which the anchored fraction is at least 95 % for every larger
 sampled N (n = 55 views per N, so the 95 % Wilson interval of an observed 100 %
@@ -230,7 +435,7 @@ window size, so no position effect is claimed. Tilted views anchor less often
 shrinks some markers below what decodes and cuts the window; the tilt is
 about 25 degrees, the stated mid-range pose.)
 
-### The practical rule
+#### The practical rule
 
 Measured, at marker diameter 30 px and blur 1 px, untilted to 25 degrees tilt:
 
@@ -256,7 +461,7 @@ Measured, at marker diameter 30 px and blur 1 px, untilted to 25 degrees tilt:
 - If the view can be smaller than 3k x 3k cells, use a smaller k. Equivalently
   the camera must see about 3 periods of the code in each direction.
 
-## 3. Runtime
+### Runtime
 
 `ringgrid-dev bench`, one image per (lattice, k): the same 20 x 20-cell window
 of the study board (about 420 cells in frame, side 875 px rect / 806 px hex,
@@ -277,20 +482,16 @@ per-round medians (n = 7 per cell). Default thread counts (12 available).
 | rect | single | photometric | 417 | 322 | 313 | 316 | 0.77 | 0.75 | 0.76 | 390/391/390/392 |
 | rect | single | projective | 140 | 174 | 154 | 148 | 1.24 | 1.10 | 1.06 | 386/386/385/387 |
 
-Within one arm the slowest round took 1.58x (median over arms; max 1.86x) the fastest: the machine was shared, so ratios inside that spread are not differences.
-
-Medians of 7 interleaved rounds. Images (lattice, side px, cells inside the frame): [('hex', 806, 420), ('rect', 875, 421)].
-
-What can and cannot be said. Run to run the same cell moved by more than the
-ratios: the first run of this table, taken at load average ~29 on this
-machine, had the same arms at 0.6-1.3 of k = 1. Within each arm the slowest of
-the 7 rounds is on average 1.6x the fastest. So:
+Within one arm the slowest round took 1.58x (median over arms; max 1.86x) the
+fastest: the machine was shared, so ratios inside that spread are not
+differences. A repeat run at load average ~29 had the same arms at 0.6-1.3 of
+k = 1, i.e. run to run the same cell moves by more than the ratios. So:
 
 - With `projective-center`, no dependence on k is distinguishable from noise
   (ratios 0.73-1.28 in both directions, both runs, both entry points).
-- With `photometric` in the single-pass entry point, k >= 2 was faster than
-  k = 1 in both runs and on both lattices (second run ratios 0.75-0.91, first
-  run 0.75-0.95; every one of the 12 ratios below 1), by 10-25 %. A plausible
+- With `photometric` in the single-pass entry point, k >= 2 is faster than
+  k = 1 in both runs and on both lattices (ratios 0.75-0.91 in the table,
+  0.75-0.95 in the repeat; every one of the 12 ratios below 1), by 10-25 %. A plausible
   reason (not tested) is that a coded marker's photometric model is the more
   expensive one, so fewer coded markers cost less; the effect is at the edge
   of the noise and the adaptive entry point does not show it consistently.
@@ -301,7 +502,7 @@ the 7 rounds is on average 1.6x the fastest. So:
 Conclusion: choose k for capacity and field of view, not for speed; the speed
 difference, if any, favours sparse boards slightly under photometric refinement.
 
-## 4. Recommendation
+### Recommendation
 
 | use | k | why |
 |---|---|---|
@@ -310,42 +511,49 @@ difference, if any, favours sparse boards slightly under photometric refinement.
 | Narrow field of view (a close-up that shows only a small part of the board) | k = 1 or 2 | A view must show about 3k x 3k cells; at k = 4 it is 12 x 12 cells, at k = 2 only 6 x 6 |
 | Wide view of a large board, many markers per view | 3 or 4, as large as the board needs | The anchoring window is small compared with the view, and every cell, coded or not, comes back with its grid label |
 
-Known costs, none specific to this study's measurements:
+Known costs:
 
 - **Anchoring loss at low resolution and high blur.** Fewer codes anchor in
-  fewer images: no board frame in 18 % of images for C, 24 % for S2 and 32 % for
-  S3 in the ablation's sweep, concentrated at low marker resolution and high
-  blur ([sparse-coding-ablation](sparse-coding-ablation.md), arm S;
-  `ALGO-031` in [backlog](../backlog.md), origin dots as a second anchor). This
-  study's views are at the good end of that sweep (30 px, blur 1 px); at 16 px
-  or blur 3 the windows above are too small.
+  fewer images: no board frame in 18 % of images for the fully coded board,
+  24 % for k = 2 and 32 % for k = 3 in the ablation's sweep, concentrated at
+  low marker resolution and high blur
+  ([centre precision](center-precision.md#sparse-boards); origin dots as a
+  second anchor are backlog ALGO-031). This study's views are at the good end
+  of that sweep (30 px, blur 1 px); at 16 px or blur 3 the windows above are
+  too small.
 - **Plain cells carry no ID.** They come back with a grid label and board
   position in the absolute frame, but `id` is `None`; anything keyed on IDs
   sees only the 1/k² coded cells.
 - **Footprint cells have a larger systematic centre-error envelope** than the
-  coded cells' calibration assumed (`ALGO-033`; the blur-gradient coefficient
-  of the filled footprint exceeds the envelope's by up to 12 % in 9 of 17
-  cells; the total error covariance still covers the error).
+  coded cells' calibration assumes (backlog ALGO-033; the blur-gradient
+  coefficient of the filled footprint exceeds the envelope's by up to 12 % in
+  9 of 17 cells; the total error covariance still covers the error).
 
-What sparsity does not cost: with `photometric` refinement the centre precision
-of coded and plain cells is close (the ablation, `photometric`: coded/plain
-RMS ratios 1.05-1.06 overall, of mixed sign across conditions; under
-`projective-center` the sparse board's plain cells are 3-4 % worse than the
-equivalent plain board). The main benefit of sparse coding is therefore
-capacity, not precision; the main cost is that a view must show about 3k x 3k
-cells to be placed.
+What sparsity does not cost: centre precision. A sparse board's coded cells
+match a fully coded board's under both refinement methods (S/C 0.99–1.02); its
+plain cells match a uniform plain board's under `photometric` (S/P1
+1.00–1.01) and are 3–4 % worse under `projective-center`. The benefit of sparse
+coding is capacity; the cost is that a view must show about 3k x 3k cells to be
+placed.
 
-## Limitations
+## Limits
 
-- Synthetic images, one marker size (30 px) and one blur (1 px); no lens
-  distortion, no occlusion, no clutter. Marker diameter and blur are the
-  parameters the ablation found to move anchoring most; do not extrapolate the
-  window rule to 16 px or blur >= 2.
-- One board size per (lattice, k) (40 rows). The anchor's chance model depends on
-  the number of coded cells on the board, so a much larger board would ask a
-  little more of a view than reported here.
+- **Plain targets.** One private capture (a displayed board, dark exposure,
+  8–12 px rings) and synthetic sweeps; no printed board under real glare. The
+  stated error rates (1e-4 per reading, 1e-3 per placement) rest on the
+  capture's empty-site tail (P(z > 5) = 2.6e-5 over 38,259 sites); a scene
+  with heavier clutter tails is not covered.
+- **Sparse targets.** Synthetic images, one marker size (30 px) and one blur
+  (1 px); no lens distortion, no occlusion, no clutter, no real capture of a
+  printed k = 2/3 board (backlog). Marker diameter and blur are the parameters
+  the ablation found to move anchoring most; do not extrapolate the window rule
+  to 16 px or blur >= 2.
+- One sparse board size per (lattice, k) (40 rows). The anchor's chance model
+  depends on the number of coded cells on the board, so a much larger board,
+  or one near codebook capacity, asks a little more of a view than reported
+  here.
 - "Fully visible" cells exclude markers cut by the frame; a partly visible
-  marker can still help, so the rule is slightly conservative about window size.
-- Runtime is wall clock on a shared, loaded machine; see section 3 for what it
-  supports.
+  marker can still help, so the window rule is slightly conservative.
+- Runtime is wall clock on a shared, loaded machine; see the runtime section
+  for what it supports.
 - Hex windows are squares in the image, not rhombi; N counts cells by area.

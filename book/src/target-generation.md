@@ -347,7 +347,7 @@ renderer tests each pixel at one point and writes 0 or 255, so it is
 **binary**, and the point it tests is the pixel's corner, so the drawn
 pattern sits **half a pixel off** the layout (a common shift, harmless on its
 own). Rendered at a display's native resolution it is exactly the `binary`
-mode of the [displayed-target study](https://github.com/VitalyVorobyev/ringgrid/blob/main/docs/studies/displayed-target.md).
+mode of the [displayed-target study](https://github.com/VitalyVorobyev/ringgrid/blob/main/docs/studies/negative-results.md#displayed-targets).
 
 That study simulated an e-reader at **166 dpi (0.1530 mm per display
 pixel)** with the default coded hex marker (10.752 mm, 70.3 display px

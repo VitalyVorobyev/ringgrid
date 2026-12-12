@@ -4,13 +4,14 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project Summary
 
-`ringgrid` is a pure-Rust detector for dense coded ring calibration targets on a hex lattice. It detects markers, decodes 16-sector IDs, estimates homography, and exports structured JSON. No OpenCV bindings — all image processing is in Rust. The goal is to provide a polished external Rust library API.
+`ringgrid` is a pure-Rust detector for ring calibration targets on a hex or rect lattice, with coded, plain or sparse coded rings. It detects markers, decodes 16-sector IDs, estimates homography, and exports structured JSON. No OpenCV bindings — all image processing is in Rust. The goal is to provide a polished external Rust library API.
 
 ## Workspace Structure
 
-Cargo workspace (edition 2024, MSRV 1.91) with two crate members plus excluded bindings:
-- `crates/ringgrid/` — detection algorithms, math primitives, result types
-- `crates/ringgrid-cli/` — CLI binary (`ringgrid`) with clap-based argument parsing
+Cargo workspace (edition 2024, MSRV 1.91) with three members plus excluded bindings:
+- `crates/ringgrid/` — detection algorithms, math primitives, result types; also the published `ringgrid` CLI (`src/bin/ringgrid.rs`, feature `cli`)
+- `crates/ringgrid-cli/` — the unpublished dev binary `ringgrid-dev` (clap-based; fixed scale prior, camera flags, `bench`, codebook/board inspection) and study examples
+- `xtask/` — `cargo xtask emit-schemas [--check]` (JSON Schemas in `schemas/`)
 - `crates/ringgrid-py/` — PyO3 Python bindings (excluded from workspace, built via maturin)
 - `crates/ringgrid-wasm/` — WebAssembly bindings (excluded from workspace, built via wasm-pack)
 - `crates/ringgrid-c/` — C/C++ ABI (excluded from workspace, cbindgen header + C++ RAII wrapper, CMake package + vcpkg overlay port)
@@ -63,7 +64,7 @@ crates/ringgrid/src/
 ├── lib.rs              # Re-exports only (public API: root + diagnostics/codebook tiers)
 ├── api.rs              # Detector facade + propose_with_* free functions
 ├── parallel.rs         # map_ordered / join: rayon with feature `parallel`, sequential without
-├── bin/ringgrid.rs     # Published CLI (feature `cli`): `gen` + `detect`
+├── bin/ringgrid.rs     # Published CLI (feature `cli`): `gen`, `gen-screen`, `detect`, `batch`, `example`
 ├── cli/                # Internal CLI support (#[doc(hidden)], feature `cli`)
 │   ├── recipe.rs       # TargetRecipe/RenderRecipe authoring schema (TOML/JSON)
 │   ├── artifacts.rs    # write_target_artifacts — renders the bundle, writes files
@@ -291,8 +292,7 @@ When bumping the version, update **seven** locations:
 5. `crates/ringgrid-wasm/Cargo.toml` — `version` field + `ringgrid` dependency version
 6. `crates/ringgrid-c/Cargo.toml` — `version` field + `ringgrid` dependency version
 7. `crates/ringgrid-c/` packaging: `CMakeLists.txt` `project(... VERSION ...)` **and**
-   `vcpkg/vcpkg.json` `version` — neither is covered by a CI guard, so they
-   silently drift (they sat at 0.10.1 through the 0.11.0 release)
+   `vcpkg/vcpkg.json` `version` (guarded against the tag by `publish-crates.yml`)
 
 **Release step for the vcpkg port:** `vcpkg.json`'s version is what the
 portfile's released-tarball mode fetches as `v${VERSION}`, so between the bump
@@ -302,12 +302,12 @@ rather than failing on a stale hash from an older release. **After tagging,
 replace it with the real hash** (`shasum -a 512` of the
 `github.com/VitalyVorobyev/ringgrid/archive/v<version>.tar.gz` tarball). CI is
 unaffected either way — both vcpkg jobs build from the local checkout via
-`RINGGRID_SOURCE_DIR`. `publish-crates.yml` now guards `CMakeLists.txt` and
-`vcpkg.json` against the tag, so those two can no longer drift silently.
+`RINGGRID_SOURCE_DIR`.
 
 CI workflows (`.github/workflows/publish-crates.yml`, `release-pypi.yml`) verify
 version consistency between the git tag and the Cargo/pyproject files using
-`tomllib` (`publish-crates.yml` guards `ringgrid` + `ringgrid-c`;
+`tomllib` (`publish-crates.yml` guards `ringgrid` + `ringgrid-c`, including
+its `CMakeLists.txt` and `vcpkg.json`;
 `release-pypi.yml` guards `ringgrid` + both `ringgrid-py` files + `ringgrid-c`;
 `release-npm.yml` checks the wasm crate inline). The CI scripts also resolve
 `version.workspace = true` by falling back to the workspace root, for the two
@@ -337,9 +337,14 @@ list them at all.
 
 - `std` (default) — file I/O only: `from_json_file`, `write_json_file`, `write_target_svg`/`_png`/`_dxf`. Disable for WASM targets.
 - WASM crate uses `default-features = false` to exclude `std`. Rendering is unaffected: `render_target_svg`/`_png`/`_dxf` and `render_target_artifacts` (PNG bytes included) work with the feature off, because `png` is a plain dependency — `image`'s png codec links it anyway, so it costs nothing.
-- `cli` — the published `ringgrid` binary (`gen` + `detect`). Off by default; implies `parallel`.
+- `cli` — the published `ringgrid` binary (`gen`, `gen-screen`, `detect`, `batch`, `example`). Off by default; implies `parallel`.
 - `parallel` — runs independent work on rayon's global pool (`RAYON_NUM_THREADS` sizes it; no config knob): the photometric stage's per-marker fits, and the scale tiers and adaptive candidates of multi-scale / adaptive detection. Off by default (a library does not start a thread pool unasked; wasm stays thread-free); `ringgrid-cli`, `ringgrid-py` and `ringgrid-c` enable it. Results are bit-identical to the sequential build: the work goes through ordered maps (`parallel::map_ordered`, `parallel::join`) and everything folded over them is folded afterwards in input order. radsym's own `rayon` feature is deliberately not enabled: it only parallelises the non-fused `rsd_response`/FRST paths, never the fused voting ringgrid uses. CI checks it by running the golden snapshots (blessed sequentially) with the feature on (`--all-features`) and off (`-p ringgrid`). The `PixelMapper` trait is not `Sync`, so mapper-dependent task preparation stays sequential; only the fits run in parallel.
 - `study` — research-only photometric study API (`photometric_residuals`, `Detector::detect_*_with_photometric_residuals`). Off by default, not exposed by the bindings or schemas; `ringgrid-cli` enables it for its examples through a dev-dependency only, so `ringgrid-dev` is built without it.
+
+## Documentation rules
+
+- **User docs** (root `README.md`, crate READMEs, `book/src/`, rustdoc): current behaviour only. No ADR / study / backlog-ticket / PR references, no version-history phrasing ("since 0.x", "no longer", "removed in"), no `ringgrid-dev`. Breaking changes go to `CHANGELOG.md` and, when they need steps, `docs/migrations/`. `tools/ci/maintainability_guardrails.py --check-user-docs` lists violations (not part of CI).
+- **Developer docs** (`docs/decisions/`, `docs/studies/`, `docs/backlog.md`, `docs/performance.md`, `docs/development.md`): the current state — decisions in force with their rationale, current numbers, negative results, exact reproduction commands. No dated amendments, progress logs, superseded numbers, PR / branch / commit references or "previously"; rewrite in place, history lives in git and `CHANGELOG.md`. Details: `docs/development.md`.
 
 ## Decision-Making Rules
 
@@ -392,7 +397,7 @@ The `/regression-gate` skill runs the full regression suite (invoke after signif
    - `bash tools/run_blur2_benchmark.sh`
    - `bash tools/run_target_matrix_benchmark.sh`
    - `.venv/bin/python tools/run_rtv3d_eval.py` (skipped if `data/rtv3d_0` absent;
-     primary strategy: adaptive detection; status in `docs/studies/rtv3d-status.md`)
+     primary strategy: adaptive detection; results in `docs/studies/real-data.md`)
 3. Validate against `tools/ci/regression_baseline.json`
 4. Run `tools/ci/maintainability_guardrails.py`
 

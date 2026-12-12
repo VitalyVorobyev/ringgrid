@@ -13,10 +13,9 @@ so the arms' differing marker radii cannot rescale the scene):
 
 (h = w/2.) Plain arms carry the origin-dot triad that the existing plain
 target-matrix cases use; the coded and sparse arms are anchored by their IDs.
-The sparse arms are run with ``--refine projective-center`` only (photometric
-refinement of sparse plain cells is not implemented yet: they would keep their
-projective centres) and are reported per cell kind: their coded cells against
-C and their plain cells against P1, on the same image and cell. Centre error is
+The sparse arms run under both centre methods, like the other arms, and are
+reported per cell kind: their coded cells against C and their plain cells
+against P1, on the same image and cell. Centre error is
 scored identically in all arms: ``score_detect_target.match_by_center`` pairs
 detections to ground-truth cells by position, so the error is detection centre
 minus the true image of the cell centre whatever the marker kind.
@@ -26,7 +25,7 @@ Reuses ``gen_synth_target`` (Board, generate_one_sample) and
 ``ringgrid-dev detect`` binary with ``--refine projective-center`` and
 ``--refine photometric`` on the same image.
 
-Usage (see docs/studies/sparse-coding-ablation.md):
+Usage (see docs/studies/center-precision.md):
     cargo build --release -p ringgrid-cli --bin ringgrid-dev
     .venv/bin/python tools/run_coding_ablation.py --out_dir tools/out/coding_ablation
 """
@@ -64,7 +63,7 @@ FILL = 0.7  # gen_synth.make_random_homography: board spans 70% of the image
 ARMS = ("C", "P1", "P2")
 SPARSE_ARMS = {"S2": 2, "S3": 3}  # arm -> code_period
 METHODS = {"proj": "projective-center", "phot": "photometric"}
-SPARSE_METHODS = ("proj",)
+SPARSE_METHODS = ("proj", "phot")
 POSES = {"frontal": 0.3, "tilted": 3.0}  # gen_synth_target --tilt_strength
 BLURS = (0.5, 1.0, 2.0, 3.0)
 DIAMETERS = (16, 24, 32, 48)  # nominal outer diameter 2R in px
@@ -448,9 +447,33 @@ def sparse_condition(arm_imgs):
 
 
 def build_sparse_tables(results, n_images):
-    """Arm S: the sparse boards next to C / P1 (projective-center only)."""
-    cells = [c for c in results if "sparse" in c]
-    L = ["### Arm S: sparse boards (`projective-center`)\n",
+    """Arm S: the sparse boards next to C / P1, one section per centre method."""
+    L = []
+    for m in SPARSE_METHODS:
+        L += sparse_method_tables([c for c in results if "sparse" in c and c["method"] == m], m)
+    L.append("#### Recall and anchoring per arm (`projective-center`, all conditions)\n")
+    L.append("`images unresolved` = images where the pipeline reported no board frame; "
+             "`unlabelled` = matched markers without the label their kind needs (an ID "
+             "on a coded cell, a lattice label on a plain cell); `wrong` = wrong IDs or "
+             "cells, and any ID on a plain cell.\n")
+    L.append("| arm | images | images unresolved | recall | matched unlabelled | wrong | false pos |")
+    L.append("|---|---|---|---|---|---|---|")
+    for a in (*ARMS, *SPARSE_ARMS):
+        sts = [c["arms"][a] if a in ARMS else c["sparse"][a]["all"]
+               for c in results if c["method"] == "proj"]
+        vis = sum(x["n_visible"] for x in sts)
+        L.append(
+            f"| {a} | {n_images * len(sts)} | {sum(x['n_frame_none'] for x in sts)} | "
+            f"{sum(x['recall'] * x['n_visible'] for x in sts) / vis:.3f} | "
+            f"{sum(x['n_unlabelled'] for x in sts)} | {sum(x['n_wrong'] for x in sts)} | "
+            f"{sum(x['n_false_pos'] for x in sts)} |")
+    L.append("")
+    return "\n".join(L)
+
+
+def sparse_method_tables(cells, m):
+    """Per-condition and aggregated sparse-arm ratios for one centre method."""
+    L = [f"### Arm S: sparse boards (`{METHODS[m]}`)\n",
          "Each sparse board (k = 2: 36 of 144 cells coded; k = 3: 16) is scored per "
          "cell kind. `S/C` is the RMS ratio of its coded cells to the same cells "
          "on the fully coded board, `S/P1` of its plain cells to the same cells on "
@@ -493,24 +516,7 @@ def build_sparse_tables(results, n_images):
                      f"{fmt_ratio(ps) if ps else '-'} | "
                      f"{cs['n'] if cs else 0}, {ps['n'] if ps else 0} |")
     L.append("")
-    L.append("#### Recall and anchoring per arm (`projective-center`, all conditions)\n")
-    L.append("`images unresolved` = images where the pipeline reported no board frame; "
-             "`unlabelled` = matched markers without the label their kind needs (an ID "
-             "on a coded cell, a lattice label on a plain cell); `wrong` = wrong IDs or "
-             "cells, and any ID on a plain cell.\n")
-    L.append("| arm | images | images unresolved | recall | matched unlabelled | wrong | false pos |")
-    L.append("|---|---|---|---|---|---|---|")
-    for a in (*ARMS, *SPARSE_ARMS):
-        sts = [c["arms"][a] if a in ARMS else c["sparse"][a]["all"]
-               for c in results if c["method"] == "proj"]
-        vis = sum(x["n_visible"] for x in sts)
-        L.append(
-            f"| {a} | {n_images * len(sts)} | {sum(x['n_frame_none'] for x in sts)} | "
-            f"{sum(x['recall'] * x['n_visible'] for x in sts) / vis:.3f} | "
-            f"{sum(x['n_unlabelled'] for x in sts)} | {sum(x['n_wrong'] for x in sts)} | "
-            f"{sum(x['n_false_pos'] for x in sts)} |")
-    L.append("")
-    return "\n".join(L)
+    return L
 
 
 def main():

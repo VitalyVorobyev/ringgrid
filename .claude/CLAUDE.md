@@ -183,7 +183,7 @@ Tiers (up to the merge) and adaptive candidates (up to selection) are independen
 
 Scale probe (`pipeline/scale_probe.rs`): ring angular-variance sweep at top-K gradient proposals over 20 geometric radius candidates (4–110 px). High variance at a radius indicates the code band (alternating bright/dark sectors). Code-band midpoint ≈ 0.8× outer ring radius; results feed `ScaleTiers::from_detected_radii`.
 
-Default `MarkerScalePrior` (the default `ScaleMode::Fixed`) is **[14, 66] px**. Adaptive and tiers modes derive their base config from the default prior.
+Default `MarkerScalePrior` (the default `ScaleMode::Fixed`) is **[14, 66] px**; a pass detects rings from about half its upper bound to a little below it, so the default finds about 30–56 px rings (ALGO-042). Adaptive and tiers modes derive their base config from the default prior.
 
 ## Public API
 

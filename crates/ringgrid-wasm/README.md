@@ -72,7 +72,7 @@ for (const m of result.detected_markers) {
 
 The detection strategy is configuration, as in the Rust `DetectConfig`: the
 config's `scale` selects `fixed` (one pass for a marker-diameter range, the
-default 14-66 px), `adaptive` (a search for an unknown size, optionally around a
+default prior 14-66 px, reliable for rings of about 30-56 px), `adaptive` (a search for an unknown size, optionally around a
 hint) or `tiers` (an explicit multi-scale tier set). `detect` runs whichever is
 configured.
 

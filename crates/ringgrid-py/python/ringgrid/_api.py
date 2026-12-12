@@ -805,7 +805,8 @@ class FixedScale:
     """``ScaleMode`` ``fixed``: one detection pass for a marker-diameter range.
 
     The default scale strategy; ``prior`` defaults to the native
-    ``MarkerScalePrior::default()`` (14-66 px). Every scale-dependent stage
+    ``MarkerScalePrior::default()`` (14-66 px; it detects rings of about
+    30-56 px reliably). Every scale-dependent stage
     parameter is derived from ``prior``.
     """
 

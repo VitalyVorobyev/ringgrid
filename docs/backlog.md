@@ -156,6 +156,15 @@ goes to `CHANGELOG.md`, and a measured negative result to
 
 ## Photometric centres
 
+- `ALGO-043` · P3 — **Adaptive join judges reportability before the
+  photometric stage.** The anchored-candidate join in adaptive selection swaps
+  markers in from other candidates by the pre-photometric checks; the
+  photometric stage's geometric check can then drop them (seen with a
+  `[12, 36] + [24, 72]` candidate on `testdata/target_3_split_00.png`: six
+  right-column cells joined 7–9 px off the final homography, adaptive +
+  photometric 115 → 109 IDs). Not reachable with the current candidate set; it
+  constrains which candidates adaptive may add.
+
 - `ALGO-026` · P3 — **Blur-gradient bias near the validity limit.** On a
   focus-gradient capture the along-gradient error at σ/R 0.2–0.25 is 1.3–5×
   the `center_systematic_px` bound, which holds on every synthetic Gaussian

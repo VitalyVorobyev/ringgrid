@@ -38,11 +38,15 @@ the mode by what you know about it:
 
 | Mode | When | Cost |
 |---|---|---|
-| `Fixed(prior)` (default 14–66 px outer diameter) | the size is known to within about 3× | one pass |
+| `Fixed(prior)` (default 14–66 px outer diameter) | the size is known to within about 2× | one pass |
 | `Adaptive { hint_diameter_px }` | the size is unknown or varies a lot across the image | several passes and a selection; a hint makes the main candidate a bracket around it |
-| `Tiers { tiers }` | you know the size bands (presets `four_tier_wide` 8–220 px, `two_tier_standard`) | one pass per tier, merged |
+| `Tiers { tiers }` | you know the size bands (presets `four_tier_wide` 8–220 px, `two_tier_standard` about 20–66 px) | one pass per tier, merged |
 
-Keep `diameter_max_px / diameter_min_px` within about 3 per band. The CLI
+A pass reliably finds rings from about half its upper diameter bound to a
+little below that bound: the default 14–66 px prior detects rings of about
+30–56 px (synthetic views, blur 1–2 px: recall ≥ 0.86 from 32 to 56 px, 0 at
+22 px and below and at 66 px; never a wrong ID). For a known size use
+`ScaleMode::fixed_diameter_px(d)`; for anything else, `Adaptive`. The CLI
 runs `Adaptive` unless `--marker-diameter` is given; `--marker-diameter d`
 means `Fixed` at exactly `d` px, so pass it only when you know the size well.
 `Detector::adaptive_tiers(image, hint)` returns the tiers the adaptive mode

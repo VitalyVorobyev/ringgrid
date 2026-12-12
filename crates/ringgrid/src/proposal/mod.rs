@@ -193,7 +193,7 @@ impl ImageGradient {
         // proposal-stage *regression* with no accuracy gain — the fused single-blur
         // voting is no longer pixel-count-dominated, so the extra full-image thinning
         // pass costs more than the voting pixels it removes. Deliberately not used;
-        // see docs/proposal-performance-analysis.md for the A/B evidence.
+        // see docs/performance.md (bottlenecks and levers) for the A/B evidence.
 
         // Translate relative gradient threshold to absolute
         let abs_threshold = config.grad_threshold * max_mag;

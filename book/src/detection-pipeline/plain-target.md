@@ -53,7 +53,7 @@ lattice-labeled correspondences:
    still recovers the correct handedness in that case.
 5. Refit the frame homography in `f64` with ringgrid's `fit_homography_ransac`
    over the labeled correspondences, keeping only homography inliers — mirroring
-   the coded [global filter](projective-center.md#global-filter).
+   the coded [global filter](projective-center.md#global-homography-filter).
 
 The result is a set of markers labeled in a **canonical relative frame**. If
 fewer than four centers survive, grid assignment returns `None` and the markers

@@ -30,6 +30,14 @@ The C ABI in `include/ringgrid.h` is the source of truth. `include/ringgrid.hpp`
 is a thin, header-only C++17 RAII layer over it (move-only `ringgrid::Detector`,
 `std::string` results, exceptions).
 
+**Why a C ABI rather than a C++-first binding (such as the `cxx` crate):** a
+flat `extern "C"` surface is the most stable and most widely consumable
+contract, it is the easiest to keep semver-safe, and it packages cleanly for
+CMake `find_package`, pkg-config, vcpkg and Conan alike. JSON at the boundary
+keeps one serialization contract across the Python, WASM and C bindings, so
+the C surface needs no mirrored struct layouts. The library builds as both a
+`cdylib` and a `staticlib`.
+
 ## Surface
 
 Lifecycle/config: `ringgrid_detector_new` / `_with_marker_scale` /

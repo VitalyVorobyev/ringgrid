@@ -106,7 +106,7 @@ The largest square board has `k · ⌊√N⌋` cells per side. For example, a
 
 Which `k` to print for a given board size, field of view and speed budget is
 measured in the
-[sparse coded targets study](https://github.com/VitalyVorobyev/ringgrid/blob/main/docs/studies/sparse-coded-targets.md).
+[sparse coded targets study](https://github.com/VitalyVorobyev/ringgrid/blob/main/docs/studies/anchoring.md#sparse-coded-targets).
 
 **Detecting a sparse target.** The coded cells' decodes anchor the board; then
 every labeled ring, coded or plain, is identified by its cell and reported with

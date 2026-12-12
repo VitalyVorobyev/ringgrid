@@ -6,7 +6,7 @@ It enforces structural consistency between decoded marker IDs and the board's he
 
 ## Applicability
 
-ID correction is a hex-neighbor BFS consensus, so it runs **only for hex coded targets** — its algorithmic domain. Rect coded targets carry decodable IDs but have no hex neighborhood, so their fallback relies on the global RANSAC homography filter plus [geometric verification](overview.md#geometric-verification) alone. Plain targets carry no IDs at all and are labeled by [grid assignment](overview.md#grid-assignment). The gate is `config.advanced.id_correction.enable && target.is_coded() && lattice == Hex`.
+ID correction is a hex-neighbor BFS consensus, so it runs **only for hex coded targets** — its algorithmic domain. Rect coded targets carry decodable IDs but have no hex neighborhood, so their fallback relies on the global RANSAC homography filter plus [geometric verification](overview.md#geometric-verification) alone. Plain targets carry no IDs at all and are labeled by [grid assignment](overview.md#phase-2-finalize). The gate is `config.advanced.id_correction.enable && target.is_coded() && lattice == Hex`.
 
 ## Inputs and Outputs
 

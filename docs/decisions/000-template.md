@@ -1,43 +1,32 @@
 # ADR-NNN: [Title]
 
-- **Status:** proposed | accepted | rejected | superseded by ADR-NNN
-- **Date:** YYYY-MM-DD
+- **Status:** accepted
 - **Author role:** algorithm-engineer | pipeline-architect | performance-engineer
-- **Supersedes:** ADR-NNN or none
-- **Evidence:** `docs/studies/<topic>.md` (measurements, tables, study narrative)
+- **Related:** ADR-NNN (one line on how they relate), or omit
+- **Evidence:** `docs/studies/<topic>.md#<section>` (measurements, tables)
 
-About a page in all (see [README.md](README.md)). Amend the Decision in place
-when it changes.
+About a page. State the decision as it stands, in the present tense. When it
+changes, rewrite it; do not append amendment notes, dates, PR numbers or
+"previously" — history lives in git and `CHANGELOG.md`.
 
 ## Context
 
-What is the problem or decision point? What prompted this decision? Quote the
-one or two numbers that motivate it and link the study for the rest.
+What problem does the decision solve? Quote the one or two numbers that
+motivate it and link the study for the rest.
 
 ## Decision
 
-What was decided and why, as it stands today. Be specific about the chosen
-approach.
+The decision, specifically enough to check against the code.
 
 ### Alternatives rejected
 
-- **Alternative** — one-line reason (link to its section of `docs/studies/<topic>.md`).
+- **Alternative** — one-line reason, with the number that rejects it (link to
+  its section of `docs/studies/<topic>.md`).
 
 ## Consequences
 
-What changes as a result?
-
-**Positive:**
--
-
-**Negative:**
--
-
-**Neutral:**
--
+What the decision costs and buys, and the known gaps (link the backlog item).
 
 ## Affected Modules
 
-List `crates/ringgrid/src/` paths affected by this decision.
-
--
+`crates/ringgrid/src/` paths that implement the decision.

@@ -1,22 +1,19 @@
 # ADR-030: Sparse coded targets
 
-- **Status:** accepted (target model, rendering, detection and photometric
-  refinement)
-- **Date:** 2026-12-11
+- **Status:** accepted
 - **Author role:** pipeline-architect
-- **Supersedes:** none
-- **Evidence:** `docs/studies/sparse-coding-ablation.md` (PR #138);
+- **Evidence:** [coded vs plain markers](../studies/center-precision.md#coded-vs-plain-markers);
   choosing `k` (capacity, anchoring against the visible part of the board,
-  runtime): `docs/studies/sparse-coded-targets.md`
+  runtime): [anchoring](../studies/anchoring.md#sparse-coded-targets)
 
 ## Context
 
-Before this change a coded target coded every cell, so a board could hold at
-most as many markers as its codebook profile has words: 893 (`base`) or 2180
-(`extended`), at most a 29 × 29 or 46 × 46 square board. Larger boards could
-only be plain, which needs origin dots or a complete-board view to anchor.
-Every coded cell also prints a code band, and the code band is what limits
-decoding at low resolution.
+A target that codes every cell holds at most as many markers as its codebook
+profile has words: 893 (`base`) or 2180 (`extended`), at most a 29 × 29 or
+46 × 46 square board. A larger board would otherwise have to be plain, which
+needs origin dots or a complete-board view to anchor. Every coded cell also
+prints a code band, and the code band is what limits decoding at low
+resolution.
 
 Sparse coding keeps codes on some cells and makes the rest plain rings. The
 ablation measured whether a plain ring locates its centre better than a coded
@@ -80,8 +77,9 @@ Rules, stage by stage (`pipeline/finalize/`, `detector/completion.rs`):
   | 203 (hex 203, `k = 1`) | none | 3 | 3 | 3 | 3 | 3 | 3 | 4 | 4 | 4 | 5 |
   | 1156 (rect 100², `k = 3`) | 2 | 3 | 3 | 3 | 3 | 3 | 3 | 3 | 3 | 3 | 4 |
 
-  On the 23-coded board, counting 203 cells would have let 3 votes of 10
-  anchor; it now takes 5. Fully coded boards: unchanged.
+  On the 23-coded board, counting all 203 cells would let 3 votes of 10
+  anchor; counting the coded cells it takes 5. On a fully coded board the two
+  counts are the same.
 
   *Extra evidence considered and not added.* "An undecoded ring on a coded
   cell" or "a decode on an uncoded cell" cannot separate the voted placements:
@@ -92,19 +90,19 @@ Rules, stage by stage (`pipeline/finalize/`, `detector/completion.rs`):
 - **Identify** (`finalize/grid.rs`). Every labeled ring takes its cell's ID,
   `None` on a cell without one. A decode naming another cell — including any
   decode on a cell without an ID — takes the ring out of the labeling
-  (ADR-023 contradicted-decode rule, now on every cell).
+  (ADR-024's contradicted-decode rule, applied on every cell).
 - **Join + completion.** A board anchored by decoded IDs (dense or sparse)
   lets decoded dropped rings join and grows then sweeps with the labeler's
   dropped rings as the adoption pool. Completion targets every board cell
   with `id: Option<usize>`; `require_perfect_decode` applies to cells with an
   ID, a refit that decodes on a cell without one is rejected
   (`DecodeOnUncodedCell`), and local support is required by cells with an ID
-  and by every refit of the board sweep. A plain target keeps its own
-  completion unchanged: anchored by origin dots it only grows (no pool, no
-  sweep); unanchored it grows in its relative frame. Giving plain targets the
-  pool and sweep changed 6 of 18 GT-checked plain views (+53 cells, −20 in
-  one, re-adopted centres moved up to 0.6 px) without evidence that it is
-  more precise; that study is ALGO-030 (`docs/backlog.md`).
+  and by every refit of the board sweep. A plain target has its own
+  completion: anchored by origin dots it only grows (no pool, no sweep);
+  unanchored it grows in its relative frame. Giving plain targets the pool
+  and sweep changes 6 of 18 GT-checked plain views (+53 cells, −20 in one,
+  re-adopted centres moved up to 0.6 px) without evidence that it is more
+  precise (backlog ALGO-030).
 - **Correspondence sync** (`finalize/common.rs`). In the absolute frame a
   marker with an ID takes that ID's cell; an ID that contradicts the marker's
   label is cleared with the label. A marker without an ID keeps its label
@@ -113,14 +111,14 @@ Rules, stage by stage (`pipeline/finalize/`, `detector/completion.rs`):
   Fail closed: no output carries an ID and a cell that disagree.
 - **Marker fixup** (inner-as-outer recovery + axis-ratio filter) runs on every
   path; a recovered refit whose decode contradicts its cell is rejected.
-- **Geometric verify.** Cell-keyed; unchanged. The code-confirmed-neighbourhood
-  test (#132) still needs 8 decodes within 3 steps: reachable at `k = 2`
+- **Geometric verify.** Cell-keyed, as on every target. The unconfirmed-ring
+  test (ADR-028) needs 8 decodes within 3 steps: reachable at `k = 2`
   (at most 10 hex / 16 rect coded cells in the neighbourhood), almost never at
   `k ≥ 3`, where uncoded rings are judged by the homography tests alone, as on
   a plain target. The radius is not scaled by `k`; it rests on distortion
   being near-projective over a few cells.
-- **Fallback** (`finalize/fallback.rs`). Triggered, as before, when a target
-  with codes is not anchored on the grid. ID correction runs only where it
+- **Fallback** (`finalize/fallback.rs`). Triggered when a target with codes
+  is not anchored on the grid. ID correction runs only where it
   has evidence: a hex target whose coded cells' neighbours carry IDs
   (`id_correction::applies_to`) — never on a sparse target, where no two
   coded cells are neighbours. The decode-anchored RANSAC filter needs 6
@@ -149,7 +147,7 @@ target is refined, each with its own cell's print
 
 - **Placement by cell.** In the absolute frame a marker's cell is its label
   (`grid_coord`; its ID's cell only when it has no label); the relative frame
-  of an unanchored plain target is unchanged. The fit's codeword is `Some`
+  of an unanchored plain target keeps the assignment-frame position. The fit's codeword is `Some`
   exactly when the cell carries an ID, and the marker must carry that ID: an
   ID-less marker on a coded cell, or an ID on another cell, is not fitted
   (`no_board_position`; it cannot occur after the correspondence sync, so it
@@ -174,8 +172,8 @@ target is refined, each with its own cell's print
   With the nominal radii instead, the same misprint raised the photometric
   RMS on full views (`photometric_sparse_matrix`, `MATRIX_PRINT_GAIN_MM=±0.1`)
   from 0.006–0.025 px to 0.027–0.050 px (coded cells) and 0.011–0.028 px
-  (plain cells). Fully coded and plain boards take the same path as before (only
-  one kind is present).
+  (plain cells). Fully coded and plain boards take the same path with only
+  one kind present.
 - **Blur-gradient coefficient and covariance** need nothing per kind: `κ`
   is one envelope over coded and plain targets, and the covariance floor
   (`center_floor_rel`) one value for both. The filled footprint is a plain
@@ -190,7 +188,7 @@ target is refined, each with its own cell's print
   total σ; the thin annulus 0.65 and 99.5–100 %), because the statistical
   covariance and the floor absorb the excess. A filled footprint is a wider
   stroke, and the envelope should be revisited if it is to bound the
-  systematic part on its own (Follow-ups). Stated against Monte-Carlo centre
+  systematic part on its own (Open items). Stated against Monte-Carlo centre
   scatter (`photometric_sparse_matrix`, 10 seeds, floor 0, outer radius
   17/25 px, blur 1/2.5, tilt 0/30°) the sparse board's plain cells report
   0.98–1.30× the scatter (0.88–0.98× the error against the truth, which also
@@ -209,8 +207,8 @@ of seed 0 in parentheses):
 | 25 px, 2.5 (tilt 0) | 0.0157 (0.262) | 0.0153 (0.318) | 0.0161 (0.335) | 0.0166 (0.321) |
 
 Sparse plain cells match the plain footprint board and sparse coded cells
-the fully coded one. At 25 px, blur 2.5, tilt 30° the sparse board was not
-anchored (too few codes read; the fully coded board was). Under projective
+the fully coded one. At 25 px, blur 2.5, tilt 30° the sparse board is not
+anchored (too few codes read; the fully coded board is). Under projective
 centres the sparse board's plain cells are 3–6 % worse than the footprint
 board's (`projective_centres_by_origin_study` in `sparse_target_e2e`, 16
 views, tilt 0/30°, blur 1/2): already on
@@ -239,7 +237,8 @@ The photometric centres do not show the gap.
 - Capacity scales with `k²`. A rect board of `a·k × b·k` cells codes `a·b`,
   so `base` reaches 3 572 cells at `k = 2` and `extended` reaches 19 620 at
   `k = 3`.
-- Existing targets, JSON and renderings are unchanged.
+- `code_period` 1 is omitted from JSON, so a fully coded target's file and
+  rendering do not depend on the feature.
 
 **Negative:**
 - A view needs enough codes to anchor: with 23 coded cells of 203, a crop
@@ -261,16 +260,13 @@ The photometric centres do not show the gap.
 **Neutral:**
 - `TargetValidationError::CodebookCapacityExceeded` reports `n_coded_cells`.
 
-## Follow-ups
+## Open items
 
-- The blur-gradient coefficient of the filled footprint (`κ` up to 12 %
-  beyond `BLUR_GRADIENT_COEFFICIENT`, ALGO-033): widen the envelope or make
-  it per marker kind. Either changes `center_systematic_px` (and the golden
-  snapshots) of existing targets, so it was left out of the per-cell model.
-
-- The projective-centre gap of plain cells on a sparse board (see Photometric
-  refinement): why fit-decode rings of plain cells are 3–6 % worse than on a
-  plain board, and why more of them come from completion under tilt.
+Tracked in the [backlog](../backlog.md): the blur-gradient coefficient of the
+filled footprint (ALGO-033; widening the envelope or making it per marker kind
+changes `center_systematic_px` of existing targets), and the projective-centre
+gap of plain cells on a sparse board (ALGO-032; the photometric centres do not
+show it).
 
 ## Affected Modules
 

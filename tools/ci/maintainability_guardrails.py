@@ -6,6 +6,11 @@ Checks:
 2) No new `allow(clippy::too_many_arguments)` in configured hot modules.
 3) No new oversized functions in hot modules (baseline-locked).
 4) Rustdoc missing-docs warning count does not increase.
+
+Separate mode, not part of CI or the default run:
+`--check-user-docs` lists lines of the user docs (README.md, crates/*/README.md,
+book/src/**/*.md) that refer to developer material or use version-history
+phrasing. User docs describe current behaviour only.
 """
 
 from __future__ import annotations
@@ -32,6 +37,17 @@ ALLOW_TOO_MANY_ARGS_RE = re.compile(r"allow\s*\(\s*clippy::too_many_arguments\s*
 MISSING_DOCS_WARNING_RE = re.compile(r"warning: missing documentation")
 STRING_LITERAL_RE = re.compile(r'"(?:\\.|[^"\\])*"')
 CHAR_LITERAL_RE = re.compile(r"'(?:\\.|[^'\\])'")
+
+# User docs (`--check-user-docs`): current behaviour only, no references to
+# ADRs, studies, backlog tickets, PRs, the dev-only binary or version history.
+USER_DOC_GLOBS = ("README.md", "crates/*/README.md", "book/src/**/*.md")
+USER_DOC_DENY_RE = re.compile(
+    r"ADR-\d|ALGO-\d|docs/(studies|decisions)/|ringgrid-dev|\bsince 0\.\d"
+    r"|\bremoved in 0\.|\bno longer\b|\bPR #\d"
+)
+# Allowed matches: links into the migration notes, which are the one place a
+# user doc may point at version history.
+USER_DOC_ALLOW_RE = re.compile(r"docs/migrations/")
 
 
 @dataclass(frozen=True)
@@ -296,6 +312,27 @@ def run_rustdoc_guardrail(baseline: dict) -> bool:
     return True
 
 
+def collect_user_doc_violations() -> list[tuple[str, int, str]]:
+    """Lines of the user docs that match the denylist and not the allowlist."""
+    paths = sorted({p for pattern in USER_DOC_GLOBS for p in ROOT.glob(pattern)})
+    hits = []
+    for path in paths:
+        rel = path.relative_to(ROOT).as_posix()
+        for lineno, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+            if USER_DOC_DENY_RE.search(line) and not USER_DOC_ALLOW_RE.search(line):
+                hits.append((rel, lineno, line.strip()))
+    return hits
+
+
+def run_user_docs_check() -> bool:
+    hits = collect_user_doc_violations()
+    for rel, lineno, line in hits:
+        print(f"{rel}:{lineno}: {line}")
+    files = len({rel for rel, _, _ in hits})
+    print(f"[user-docs] {len(hits)} violation(s) in {files} file(s)")
+    return not hits
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
@@ -309,7 +346,16 @@ def main() -> int:
         default="all",
         help="Which guardrails to run.",
     )
+    parser.add_argument(
+        "--check-user-docs",
+        action="store_true",
+        help="Only list user-doc lines that reference developer material or "
+        "version history (not part of CI or the default run).",
+    )
     args = parser.parse_args()
+
+    if args.check_user_docs:
+        return 0 if run_user_docs_check() else 1
 
     baseline_path = Path(args.baseline)
     if not baseline_path.is_absolute():

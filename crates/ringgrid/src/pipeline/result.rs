@@ -71,7 +71,7 @@ pub struct DetectedMarker {
     /// How far this marker's centre can be trusted, in [0, 1]: a product of
     /// decode / fit evidence, rim coverage, inner-edge agreement, outer-edge
     /// sharpness and distance to the image border (see the book's
-    /// `DetectedMarker` page). Markers below
+    /// Output Reference). Markers below
     /// [`DetectConfig::min_confidence`](crate::DetectConfig::min_confidence) are not reported.
     ///
     /// One formula for every [`DetectionSource`]: the decode score (normalised

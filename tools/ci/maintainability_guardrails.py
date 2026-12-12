@@ -7,7 +7,7 @@ Checks:
 3) No new oversized functions in hot modules (baseline-locked).
 4) Rustdoc missing-docs warning count does not increase.
 
-Separate mode, not part of CI or the default run:
+Separate mode, run as its own CI step (not part of the default run):
 `--check-user-docs` lists lines of the user docs (README.md, crates/*/README.md,
 book/src/**/*.md) that refer to developer material or use version-history
 phrasing. User docs describe current behaviour only.
@@ -350,7 +350,7 @@ def main() -> int:
         "--check-user-docs",
         action="store_true",
         help="Only list user-doc lines that reference developer material or "
-        "version history (not part of CI or the default run).",
+        "version history (its own CI step; not part of the default run).",
     )
     args = parser.parse_args()
 

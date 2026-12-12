@@ -1,81 +1,83 @@
 # Introduction
 
-**ringgrid** is a pure-Rust library for detecting dense ring calibration targets. It detects markers with subpixel accuracy, decodes unique IDs from the shipped baseline 893-codeword profile (with an opt-in extended profile available for larger ID spaces), estimates a board-to-image homography, and returns structured results ready for downstream camera calibration.
-
-Since 0.8, targets are described compositionally rather than as a single fixed layout: a hex or rect lattice, coded (16-sector, ID-bearing) or plain rings, and optional origin fiducials for plain targets that carry no per-marker identity. See [The Compositional Target Model](targets/target-model.md) for the full picture.
-
-> *No OpenCV bindings — all image processing is implemented in Rust.*
+**ringgrid** detects ring calibration targets in grayscale images. It fits
+every ring with a sub-pixel ellipse, identifies each ring's cell on the
+board, estimates the board-to-image homography, and returns the
+board-millimetre ↔ image-pixel correspondences a camera calibration needs.
+Everything is pure Rust, with no OpenCV; Python, C/C++ and WebAssembly
+bindings and a command-line tool wrap the same engine.
 
 ![A sparse coded hex board in perspective with its detection: fitted outer ellipses, decoded IDs on the coded cells and dots on the plain cells](assets/hero.png)
 
+A target is a lattice of identical ring markers. You choose:
+
+- the **lattice**: hexagonal or rectangular;
+- the **coding**: every ring carries a 16-sector code that names its cell
+  (coded), no ring does (plain), or only a periodic subset does (sparse
+  coded, for boards larger than the codebook);
+- for plain targets, three **origin dots** that fix the board's origin and
+  orientation.
+
 ![Four printed targets at one scale: coded hex, sparse coded rect, plain hex with origin dots, plain rect with origin dots](assets/targets.png)
 
-## The Problem
+## Why rings
 
-Camera calibration requires detecting fiducial markers — known patterns printed on a calibration target — with high geometric precision. Traditional approaches use checkerboard corners or square markers (ArUco). These patterns have limitations:
+**Many edge points per marker.** A ring's boundary is a strong edge all the
+way round. The detector samples dozens to hundreds of edge points per ring
+and fits an ellipse to all of them at once, so the centre is averaged over
+the whole circumference instead of being read from one corner.
 
-- **Checkerboards** provide subpixel corner accuracy but carry no per-corner identity, making automatic correspondence ambiguous when the full board is not visible.
-- **Square markers** (ArUco, AprilTag) encode identity in a binary grid, but their corners are detected via contour intersection, which limits subpixel precision.
+**A centre that perspective does not bias.** The centre of a projected circle
+is not the centre of the fitted ellipse. A marker has two concentric rings,
+and the pair of conics determines the true projected centre exactly, without
+camera intrinsics ([projective centre](math.md#projective-centre-recovery)).
+For defocused images an opt-in [photometric fit](photometric.md) of the whole
+blurred marker goes further: on blurred synthetic views it locates centres to
+0.008–0.04 px RMS where edge-based centres err by 0.45–0.74 px, and it reports
+each centre's error covariance.
 
-ringgrid introduces a different target design: **concentric ring markers** with binary-coded sectors, arranged on a hex lattice.
+**Identity without corners.** Coded rings carry one of 893 codewords (2180
+with the extended profile), readable at any in-plane rotation. Every ring,
+decoded or not, is then identified by its position in the lattice: the codes
+only vote for where the board is, and a ring whose misread code names another
+cell is dropped rather than moved there.
 
-## The Solution
+![Checkerboard corners carry no identity, square markers give four corners each, ringgrid rings give hundreds of edge points and a rotation-free ID](assets/why-rings.svg)
 
-Each ringgrid marker consists of two concentric rings — an outer ring and an inner ring — separated by a 16-sector binary code band that encodes a unique ID. This design provides three key advantages:
+| | ringgrid | Checkerboard | ArUco / AprilTag |
+|---|---|---|---|
+| Centre from | ellipse fit to the whole ring, or a photometric fit | one saddle point | four contour corners |
+| Identity | 16-sector code + lattice position | none (full board must be visible) | binary grid per marker |
+| Partial views | yes (coded and sparse targets, plain with dots) | no | yes |
+| Packing | dense hex or rect lattice | dense | white border per marker |
 
-1. **Subpixel edge detection.** Ring boundaries produce strong, omnidirectional intensity gradients. The detector samples edge points along radial rays and fits an ellipse using the Fitzgibbon direct least-squares method, achieving center localization well below one pixel.
+## Precision first
 
-2. **Projective center correction.** Under perspective projection, the center of a fitted ellipse is *not* the true projected center of the circle. ringgrid fits both the outer and inner ring ellipses and uses their conic pencil to recover the unbiased projected center — without requiring camera intrinsics.
+A calibration is ruined by one wrong correspondence, so ringgrid fails closed.
+A ring is reported at a board cell only when the lattice and the codes (or
+origin dots) agree on the placement; a view that cannot be placed reliably is
+reported without board positions rather than with a guess. The trade-off
+between recall and centre quality is one knob,
+[`min_confidence`](configuration.md#recall-against-centre-quality).
 
-3. **Large identification capacity.** The 16-sector binary code band ships with a stable 893-codeword baseline profile at minimum cyclic Hamming distance 2, plus an opt-in 2180-codeword extended profile when larger ID capacity matters more than the baseline ambiguity guarantee without introducing new polarity ambiguity beyond the shipped baseline.
+## What the detector returns
 
-## What You Get
+`Detector::detect` returns a [`DetectionResult`](output.md): the list of
+detected markers — each with its image centre, cell (`grid_coord`), board
+position in millimetres, codeword ID where the cell has one, fitted ellipses
+and a confidence — plus the board-to-image homography and the frame the
+labels are in. Per-marker fit internals are available on request.
 
-The detector returns a `DetectionResult` containing:
+## Reading this book
 
-- A list of `DetectedMarker` structs, each with:
-  - Decoded ID (from the active codebook profile; baseline by default)
-  - Subpixel center in image coordinates
-  - Board coordinates in millimeters when the ID is valid for the active layout
-  - Fitted outer and inner ellipses
-  - Quality metrics (fit residuals, decode confidence) and detection source
-- A board-to-image homography (when enough markers are decoded)
-- Coordinate frame metadata describing the output conventions
+- [Quick Start](quick-start.md) generates a target, detects it and reads the
+  result from the CLI, Rust and Python.
+- **Targets** covers the target model, printing, screen targets and the
+  marker's code.
+- **Detection** explains the pipeline, how boards are anchored, the
+  photometric refinement, configuration, lens handling and the output format.
+- [Interfaces](interfaces.md) is the reference for the CLI and the bindings;
+  the [Math Appendix](math.md) derives the geometry.
 
-See [Detection Output Format](output-format.md) for the exact JSON shape written
-by the CLI and the corresponding Rust `DetectionResult` fields.
-
-## Detection Modes
-
-ringgrid supports four high-level detection modes:
-
-1. **Simple detection** — single-pass detection in image coordinates. No distortion correction.
-2. **Adaptive scale detection** — multi-tier detection that auto-selects scale bands (or uses explicit tiers) for scenes with large marker size variation.
-3. **External pixel mapper** — two-pass detection using a user-provided coordinate mapping (e.g., camera distortion model). Pass-1 finds seed positions, pass-2 refines in the undistorted working frame.
-4. **Self-undistort** — automatic estimation of a single-parameter division distortion model from the detected ellipses, followed by a corrected second pass. No external calibration required.
-
-## Who This Is For
-
-This book is for engineers integrating high-precision fiducial detection into:
-
-- Camera calibration pipelines
-- Photogrammetry and 3D reconstruction
-- Computer vision applications requiring high-precision fiducial detection
-- Metrology and measurement systems
-
-ringgrid is a Rust library, but you do not have to write Rust to use it: it also
-ships Python, C/C++, and WebAssembly bindings and a command-line tool — see
-[Language Bindings](bindings/overview.md).
-
-## Book Structure
-
-- **Fast Start** — one-command workflow to generate `target_spec.json` + printable SVG/PNG and run first detection
-- **Targets** — the compositional target model: hex/rect lattices, coded/plain marker rings, optional origin fiducials
-- **Marker Design** — anatomy of the ring marker, coding scheme, and hex lattice layout
-- **Detection Pipeline** — a walkthrough of every detection stage
-- **Mathematical Foundations** — full derivations of the core algorithms (ellipse fitting, RANSAC, homography, projective center recovery, division model)
-- **Using ringgrid** — configuration, output types, detection modes, and CLI usage
-- **Language Bindings** — Python, C/C++, and WebAssembly/npm
-
-Upgrading across a pre-1.0 release? Per-interface migration notes live in
+Upgrading from an earlier release? The per-release migration notes are in
 [`docs/migrations/`](https://github.com/VitalyVorobyev/ringgrid/tree/main/docs/migrations).

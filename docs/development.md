@@ -67,14 +67,13 @@ crates/
   ringgrid-c/          # C ABI + C++ wrapper, CMake package, vcpkg port (excluded)
 xtask/                 # `cargo xtask emit-schemas [--check]`
 schemas/               # JSON Schemas of the config / target / render-option types
-book/                  # mdBook user guide
+book/                  # mdBook user guide (symptom-driven tuning: book/src/configuration.md)
 docs/
   decisions/           # ADRs: one decision in force per file
   studies/             # evidence: centre precision, anchoring, real data, negative results
   migrations/          # upgrade notes for breaking releases
   backlog.md           # open work
   performance.md       # how to measure, current costs, levers
-  tuning-guide.md      # symptom-driven config adjustments
 tools/                 # Python: synthetic generation, eval, scoring, benchmarks, review
   gen_synth.py, gen_synth_target.py   # synthetic datasets (any target kind)
   run_synth_eval.py, score_detect.py  # generate -> detect -> score
@@ -241,7 +240,7 @@ Features of the `ringgrid` crate that matter for checks:
 `allow(clippy::too_many_arguments)`, no new oversized functions in the hot
 modules), `--check rustdoc` (missing-docs warnings do not grow), both by
 default; baselines in `tools/ci/maintainability_baseline.json`.
-`--check-user-docs` is a separate mode, not part of CI or the default run: it
+`--check-user-docs` is a separate mode with its own CI step: it
 lists the lines of the user docs that break the documentation rules below
 (denylist: ADR / ALGO references, links into `docs/studies/` or
 `docs/decisions/`, `ringgrid-dev`, "since 0.x", "removed in 0.x", "no

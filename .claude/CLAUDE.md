@@ -349,7 +349,7 @@ list them at all.
 
 ## Documentation rules
 
-- **User docs** (root `README.md`, crate READMEs, `book/src/`, rustdoc): current behaviour only. No ADR / study / backlog-ticket / PR references, no version-history phrasing ("since 0.x", "no longer", "removed in"), no `ringgrid-dev`. Breaking changes go to `CHANGELOG.md` and, when they need steps, `docs/migrations/`. `tools/ci/maintainability_guardrails.py --check-user-docs` lists violations (not part of CI).
+- **User docs** (root `README.md`, crate READMEs, `book/src/`, rustdoc): current behaviour only. No ADR / study / backlog-ticket / PR references, no version-history phrasing ("since 0.x", "no longer", "removed in"), no `ringgrid-dev`. Breaking changes go to `CHANGELOG.md` and, when they need steps, `docs/migrations/`. `tools/ci/maintainability_guardrails.py --check-user-docs` lists violations and fails CI on any.
 - **Developer docs** (`docs/decisions/`, `docs/studies/`, `docs/backlog.md`, `docs/performance.md`, `docs/development.md`): the current state — decisions in force with their rationale, current numbers, negative results, exact reproduction commands. No dated amendments, progress logs, superseded numbers, PR / branch / commit references or "previously"; rewrite in place, history lives in git and `CHANGELOG.md`. Details: `docs/development.md`.
 
 ## Decision-Making Rules

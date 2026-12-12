@@ -1,0 +1,143 @@
+# Output Reference
+
+`Detector::detect` returns a `DetectionResult`; its JSON form is what
+`ringgrid detect` writes, what the WebAssembly package returns and what the C
+API returns as a string. `detect_with_diagnostics` returns per-marker
+internals beside it.
+
+## Example
+
+`ringgrid detect --image testdata/target_3_split_00.png --target
+testdata/board_ringgrid.json --out result.json` (102 markers; the first shown,
+arrays put on one line):
+
+```json
+{
+  "detected_markers": [
+    {
+      "id": 59,
+      "grid_coord": [0, -3],
+      "confidence": 0.4929641,
+      "center": [462.41077281775273, 341.8543950133315],
+      "board_xy_mm": [69.28203582763672, 48.0],
+      "ellipse_outer": { "cx": 462.41139761144944, "cy": 341.9144700230076,
+                         "a": 22.909196640481525, "b": 22.225052954644212,
+                         "angle": 0.11299412238229678 },
+      "ellipse_inner": { "cx": 462.41088078787885, "cy": 341.8677820621551,
+                         "a": 10.80770224394443, "b": 10.493801468609696,
+                         "angle": 0.07717473740899528 },
+      "center_source": { "kind": "projective_center" }
+    }
+  ],
+  "homography_frame": "image",
+  "image_size": [720, 540],
+  "homography": [[-4.415833482887244, 0.22268219772599934, 783.8915952644537],
+                 [0.19580833734929048, -3.913797294603147, 536.3451101501972],
+                 [0.00014385641119648738, 0.0010891875913124223, 1.0]],
+  "board_frame": { "kind": "absolute", "complete": false }
+}
+```
+
+Fields that are `None` are left out of the JSON: `center_mapped` without a
+mapper, `self_undistort` unless it ran, `id` on cells without one,
+`board_xy_mm` in a relative frame.
+
+## `DetectionResult`
+
+| Field | Type | Meaning |
+|---|---|---|
+| `detected_markers` | list of `DetectedMarker` | the markers |
+| `homography` | 3 × 3, optional | board (mm) → `homography_frame` pixels, row-major; absent when no homography was accepted |
+| `homography_frame` | `"image"` \| `"working"` | `working` when a mapper or self-undistort produced the result |
+| `image_size` | `[width, height]` | the input's size |
+| `board_frame` | `BoardFrame`, optional | `{kind, complete}`; `None` when nothing was labelled |
+| `self_undistort` | optional | the estimated division model, when self-undistort ran ([Detection Modes](detection-modes.md#self-undistort)) |
+
+`board_frame.kind` is `absolute` (labels and millimetres on the physical
+board) or `relative_canonical` (a plain target whose origin was not resolved:
+labels in a relative frame, no millimetres). `board_frame.complete` is `true`
+when every cell of the board was identified. See
+[Board frames](anchoring.md#board-frames).
+
+## `DetectedMarker`
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id` | integer, optional | the codeword ID of the marker's cell; `None` on cells without one (plain targets, plain cells of sparse targets) |
+| `grid_coord` | `[u, v]`, optional | the marker's lattice cell (`GridCoord`); hex: axial `(q, r)`, rect: `(col, row)` |
+| `board_xy_mm` | `[x, y]`, optional | the cell's centre on the board, mm; set for every identified marker in the absolute frame |
+| `center` | `[x, y]` | the marker centre, **always image pixels** |
+| `center_mapped` | `[x, y]`, optional | the centre in the working frame, with a mapper |
+| `confidence` | 0–1 | how far the centre can be trusted ([Configuration](configuration.md#recall-against-centre-quality)) |
+| `ellipse_outer`, `ellipse_inner` | `Ellipse`, optional | `{cx, cy, a, b, angle}`: centre, semi-axes (px), rotation (rad), in the working frame |
+| `center_source` | tagged by `kind` | `outer_ellipse` (no inner ellipse or no accepted correction), `projective_center`, or `photometric` with its error model ([Photometric](photometric.md#outputs)) |
+
+Key on `grid_coord` (or `board_xy_mm`), not on `id`: every identified marker
+has a cell, only coded cells have an ID. `TargetLayout::cell_xy_mm(coord)`,
+`id_of(coord)` and `coord_of_id(id)` convert between them.
+
+`DetectedMarker::center_error_cov()` is the 2 × 2 centre error covariance
+when the centre is photometric (statistical plus blur-gradient part);
+`DetectedMarker::photometric()` returns the photometric record.
+
+### For calibration
+
+Use markers that have `board_xy_mm`; pair it (z = 0) with `center`:
+
+```rust,noplayground
+{{#include ../../crates/ringgrid/examples/book_detect.rs:correspondences}}
+```
+
+With a plain target without dots, use only views with
+`board_frame.complete == true`, and resolve the board's rotation in the
+calibration.
+
+## Coordinate frames
+
+| Quantity | Frame |
+|---|---|
+| `center` | image pixels, always |
+| `center_mapped`, `ellipse_outer`, `ellipse_inner` | working frame (the image when no mapper is used) |
+| `homography` | board mm → `homography_frame` |
+| `board_xy_mm` | board mm, origin at the first generated cell (the leftmost of the top row), x right, y down |
+| `grid_coord` | lattice cells, `(0, 0)` at the board's centre cell |
+
+To project a board point into the image when a mapper was used, apply the
+homography and then the mapper's `working_to_image_pixel`.
+
+## Diagnostics
+
+`detect_with_diagnostics(&image, mapper)` returns `(DetectionResult,
+DetectionDiagnostics)`, with `diagnostics.markers[i]` describing
+`result.detected_markers[i]`:
+
+```rust,noplayground
+{{#include ../../crates/ringgrid/examples/book_modes.rs:diagnostics}}
+```
+
+```text
+Some(79): FitDecoded, 48 outer edge points, own decode Some(79)
+Some(58): FitDecoded, 48 outer edge points, own decode Some(58)
+...
+homography: 97/101 inliers, mean 1.62 px
+```
+
+The types live in `ringgrid::diagnostics` and are not part of the result's
+stable contract:
+
+| Field | Meaning |
+|---|---|
+| `markers[i].source` | `fit_decoded`, `completion` or `seeded_pass` |
+| `markers[i].fit` (`FitMetrics`) | edge-point counts, RANSAC inlier ratios, RMS residuals, largest angular gaps, `inner_fit_status` (`ok`, `rejected`, `failed`) and `inner_fit_reason`, `neighbor_radius_ratio`, `outer_edge_width_px` |
+| `markers[i].decode` (`DecodeMetrics`) | the ring's own decode: `observed_word`, `best_id`, continuous `rotation` in sectors; `None` when it did not decode |
+| `markers[i].edge_points_outer` / `_inner` | the inlier edge points of the fits |
+| `markers[i].photometric` (`PhotometricMetrics`) | `status`, pixel count, masked fraction, contrast, residual, centre shift |
+| `ransac` (`RansacStats`) | the board homography's candidates, inliers, threshold, mean and p95 error |
+| `timings` (`StageTimings`) | proposal, fit/decode, finalize, photometric and total ms; for multi-pass modes the stage fields are summed over passes and only `total_ms` is wall clock |
+| `photometric_print_radii_mm` | the print radii the photometric stage estimated |
+
+A ring's own decode can differ from its `id`: the ID comes from its cell. On a
+cell without an ID the ring has none even if `decode` matched a codeword.
+`ringgrid detect` writes the result only; diagnostics come from the library
+and bindings (Python `detect_with_diagnostics`, C
+`ringgrid_detect_with_diagnostics`, WebAssembly `detect_with_diagnostics`).

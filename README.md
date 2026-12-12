@@ -81,7 +81,8 @@ marker-size range.
 fields as needed:
 
 ```rust,no_run
-# use ringgrid::{DetectConfig, Detector, ScaleMode, SelfUndistortConfig, TargetLayout};
+# use ringgrid::{DetectConfig, Detector, ScaleMode, TargetLayout};
+# use ringgrid::config::SelfUndistortConfig;
 let mut config = DetectConfig::from_target(TargetLayout::rect_24x24())
     .with_scale(ScaleMode::fixed_diameter_px(32.0)); // scale strategy
 config.self_undistort = Some(SelfUndistortConfig::default()); // estimate & correct lens distortion

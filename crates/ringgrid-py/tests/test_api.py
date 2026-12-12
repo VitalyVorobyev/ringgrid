@@ -234,7 +234,7 @@ def test_target_layout_validation_errors_surface_as_valueerror() -> None:
         coding=ringgrid.Coded16(1.152),
     )
     with pytest.raises(
-        ValueError, match="marker_inner_radius_mm must be < marker_outer_radius_mm"
+        ValueError, match="ring_inner_radius_mm must be < ring_outer_radius_mm"
     ):
         bad_ring.to_spec_json()
     with pytest.raises(ValueError):
@@ -1219,23 +1219,23 @@ def test_photometric_config_roundtrips_through_detect_config() -> None:
     assert defaults.saturation_level == 250
     assert defaults.max_iterations == 30
     assert defaults.estimate_print_radii is True
-    assert defaults.max_center_shift_px is None
+    assert defaults.max_correction_shift_px is None
 
     cfg.photometric = ringgrid.PhotometricConfig(
         saturation_level=240,
         max_iterations=12,
         estimate_print_radii=False,
-        max_center_shift_px=3.5,
+        max_correction_shift_px=3.5,
     )
     section = cfg.to_dict()["advanced"]["photometric"]
     assert section["saturation_level"] == 240
     assert section["max_iterations"] == 12
     assert section["estimate_print_radii"] is False
-    assert section["max_center_shift_px"] == pytest.approx(3.5)
-    assert cfg.photometric.max_center_shift_px == pytest.approx(3.5)
+    assert section["max_correction_shift_px"] == pytest.approx(3.5)
+    assert cfg.photometric.max_correction_shift_px == pytest.approx(3.5)
 
     cfg.photometric = ringgrid.PhotometricConfig()
-    assert cfg.to_dict()["advanced"]["photometric"]["max_center_shift_px"] is None
+    assert cfg.to_dict()["advanced"]["photometric"]["max_correction_shift_px"] is None
 
     cfg.circle_refinement = ringgrid.CircleRefinementMethod.PHOTOMETRIC
     assert cfg.circle_refinement == ringgrid.CircleRefinementMethod.PHOTOMETRIC
@@ -1340,3 +1340,21 @@ def test_photometric_diagnostics_parse_and_tolerate_absent_fields() -> None:
     )
     assert dd.photometric_print_radii_mm == [1.0, 2.0, 3.0, 4.0]
     assert ringgrid.DetectionDiagnostics.from_dict({"markers": []}).photometric_print_radii_mm is None
+
+
+def test_derived_config_fields_cannot_be_set() -> None:
+    cfg = ringgrid.DetectConfig(ringgrid.TargetLayout.default_hex())
+    derived_ratio = cfg.decode.code_band_ratio
+    derived_r_min = cfg.proposal.r_min
+    # Derived fields are output-only: a value set on them is ignored and the
+    # field derived again from the target and scale.
+    decode = cfg.decode
+    decode.code_band_ratio = 0.5
+    cfg.decode = decode
+    assert cfg.decode.code_band_ratio == pytest.approx(derived_ratio)
+    proposal = cfg.proposal
+    proposal.r_min = derived_r_min + 1.0
+    proposal.max_candidates = 32
+    cfg.proposal = proposal
+    assert cfg.proposal.r_min == pytest.approx(derived_r_min)
+    assert cfg.proposal.max_candidates == 32

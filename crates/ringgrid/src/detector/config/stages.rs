@@ -4,7 +4,7 @@
 /// Seed-injection controls for proposal generation.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
-#[serde(default)]
+#[serde(default, deny_unknown_fields)]
 #[non_exhaustive]
 pub struct SeedProposalConfig {
     /// Maximum number of seeds consumed in one run; `null` means no cap.
@@ -23,7 +23,7 @@ impl Default for SeedProposalConfig {
 /// missing IDs at H-projected board locations.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
-#[serde(default)]
+#[serde(default, deny_unknown_fields)]
 #[non_exhaustive]
 pub struct CompletionConfig {
     /// Enable completion (runs only when a valid homography is available).
@@ -93,7 +93,7 @@ impl Default for CompletionConfig {
 /// Projective-only unbiased center recovery from inner/outer conics.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
-#[serde(default)]
+#[serde(default, deny_unknown_fields)]
 #[non_exhaustive]
 pub struct ProjectiveCenterConfig {
     /// Use `marker_spec.r_inner_expected` as an eigenvalue prior when selecting the center.
@@ -107,10 +107,6 @@ pub struct ProjectiveCenterConfig {
     /// center is kept. `None` (JSON `null`) means "auto": the gate uses the nominal marker
     /// diameter derived from the active [`MarkerScalePrior`](super::MarkerScalePrior).
     /// Explicit values are honored as-is and survive target re-derivation.
-    /// (Renamed from `max_center_shift_px` in 0.8.0 to disambiguate from the
-    /// unrelated inner-fit field of the same name; the old JSON key is still
-    /// accepted as an alias.)
-    #[serde(alias = "max_center_shift_px")]
     #[cfg_attr(feature = "schemars", schemars(extend("x-unit" = "px")))]
     pub max_correction_shift_px: Option<f64>,
     /// Optional maximum accepted projective-selection residual (dimensionless); higher values are less strict, `null` disables the gate.
@@ -136,7 +132,7 @@ impl Default for ProjectiveCenterConfig {
 /// is selected.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
-#[serde(default)]
+#[serde(default, deny_unknown_fields)]
 #[non_exhaustive]
 pub struct PhotometricConfig {
     /// Grey level (0 to 255) at or above which a pixel counts as saturated.
@@ -167,7 +163,7 @@ pub struct PhotometricConfig {
     /// centre. `None` (JSON `null`) means "auto": half the marker's outer
     /// radius.
     #[cfg_attr(feature = "schemars", schemars(extend("x-unit" = "px")))]
-    pub max_center_shift_px: Option<f64>,
+    pub max_correction_shift_px: Option<f64>,
     /// Per-axis standard deviation of the centre error the fit cannot see,
     /// as a fraction of the marker's outer radius in pixels; added
     /// isotropically (in quadrature) to every photometric
@@ -195,7 +191,7 @@ impl Default for PhotometricConfig {
             saturation_level: 250,
             max_iterations: 30,
             estimate_print_radii: true,
-            max_center_shift_px: None,
+            max_correction_shift_px: None,
             center_floor_rel: 0.0015,
         }
     }
@@ -218,7 +214,7 @@ impl Default for PhotometricConfig {
 /// This keeps wrong IDs away from the fallback's global filter and completion.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
-#[serde(default)]
+#[serde(default, deny_unknown_fields)]
 #[non_exhaustive]
 pub struct IdCorrectionConfig {
     /// Enable structural ID verification and correction.
@@ -336,7 +332,7 @@ impl Default for IdCorrectionConfig {
 /// the inner ring even under the relaxed thresholds.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
-#[serde(default)]
+#[serde(default, deny_unknown_fields)]
 #[non_exhaustive]
 pub struct InnerAsOuterRecoveryConfig {
     /// Enable inner-as-outer recovery (default: `true`).
@@ -419,47 +415,35 @@ mod tests {
     }
 
     #[test]
-    fn id_correction_config_unknown_fields_are_silently_ignored() {
-        // Old config JSON with fields that no longer exist — serde should ignore them
-        // and fill in current defaults for the missing new fields.
-        let json = r#"{
-            "enable": true,
-            "neighbor_search_radius_px": null,
-            "homography_ransac_max_iters": 1200,
-            "homography_use_recovered_seeds": false,
-            "homography_candidate_top_k": 19,
-            "min_votes": 2,
-            "min_votes_recover": 1,
-            "min_vote_weight_frac": 0.55,
-            "h_reproj_gate_px": 30.0,
-            "max_iters": 5,
-            "remove_unverified": false,
-            "seed_min_decode_confidence": 0.7
-        }"#;
-        let cfg: IdCorrectionConfig =
-            serde_json::from_str(json).expect("deserialize old id correction config");
-        assert_eq!(
-            cfg.auto_search_radius_outer_muls,
-            vec![2.4, 2.9, 3.5, 4.2, 5.0]
-        );
-        assert!((cfg.consistency_outer_mul - 3.2).abs() < 1e-9);
-        assert_eq!(cfg.consistency_min_neighbors, 1);
-        assert_eq!(cfg.consistency_min_support_edges, 1);
-        assert!(cfg.homography_fallback_enable);
-        assert_eq!(cfg.homography_min_trusted, 24);
-        assert_eq!(cfg.homography_min_inliers, 12);
+    fn id_correction_config_rejects_unknown_fields() {
+        // Removed keys fail loudly instead of being ignored.
+        let err =
+            serde_json::from_str::<IdCorrectionConfig>(r#"{"homography_ransac_max_iters": 1200}"#)
+                .expect_err("a removed key must be rejected");
+        assert!(err.to_string().contains("unknown field"), "{err}");
     }
 
     #[test]
-    fn projective_center_accepts_pre_0_8_shift_key() {
-        // 0.7.x configs used `max_center_shift_px`; the alias must keep them
-        // loading into the renamed field.
-        let cfg: ProjectiveCenterConfig =
-            serde_json::from_str(r#"{"max_center_shift_px": 7.5}"#).expect("deserialize");
-        assert_eq!(cfg.max_correction_shift_px, Some(7.5));
-
+    fn projective_center_rejects_pre_0_8_shift_key() {
+        // The 0.8.0 rename's alias is gone: the old key fails loudly.
+        assert!(
+            serde_json::from_str::<ProjectiveCenterConfig>(r#"{"max_center_shift_px": 7.5}"#)
+                .is_err()
+        );
         let cfg: ProjectiveCenterConfig =
             serde_json::from_str(r#"{"max_correction_shift_px": 3.0}"#).expect("deserialize");
         assert_eq!(cfg.max_correction_shift_px, Some(3.0));
+    }
+
+    #[test]
+    fn photometric_rejects_pre_0_20_shift_key() {
+        // Renamed to `max_correction_shift_px` in 0.20; the old key fails
+        // loudly instead of silently dropping the setting.
+        assert!(
+            serde_json::from_str::<PhotometricConfig>(r#"{"max_center_shift_px": 2.0}"#).is_err()
+        );
+        let cfg: PhotometricConfig =
+            serde_json::from_str(r#"{"max_correction_shift_px": 2.0}"#).expect("deserialize");
+        assert_eq!(cfg.max_correction_shift_px, Some(2.0));
     }
 }

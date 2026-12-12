@@ -23,7 +23,7 @@ struct ScaleTiersWire {
 #[derive(Serialize)]
 pub(crate) struct ProposalPayload<'a> {
     pub image_size: [u32; 2],
-    pub proposals: &'a [ringgrid::Proposal],
+    pub proposals: &'a [ringgrid::proposal::Proposal],
 }
 
 /// Combined payload for the diagnostics-returning entry points: the slim

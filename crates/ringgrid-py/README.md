@@ -502,7 +502,7 @@ Controls the center-refinement stage used when
 |---|---|---|
 | `use_expected_ratio` | `True` | Uses the board-driven inner/outer ratio as a prior in the selector. Usually leave this on. |
 | `ratio_penalty_weight` | `1.0` | Strength of that ratio prior. Lower it if you need the selector to trust raw conic evidence more. |
-| `max_correction_shift_px` | `None` (auto) | Maximum accepted correction jump (pre-0.8 name: `max_center_shift_px`). `None` falls back to the nominal marker diameter; explicit values are honored as-is. |
+| `max_correction_shift_px` | `None` (auto) | Maximum accepted correction jump. `None` falls back to the nominal marker diameter; explicit values are honored as-is. |
 | `max_selected_residual` | `0.25` | Rejects unstable projective-center candidates. Raise only if valid markers are failing this gate. |
 | `min_eig_separation` | `1e-06` | Guards against unstable conic-pencil eigenpairs. Lower only if you have evidence the default is too strict. |
 
@@ -516,7 +516,7 @@ Controls the blur-robust centre fit used when
 | `saturation_level` | `250` | Pixels at or above this gray level are masked out of the fit. Lower it for sensors that clip earlier. |
 | `max_iterations` | `30` | Iteration cap of the photometric solver. |
 | `estimate_print_radii` | `True` | Estimates the printed marker radii from the image, coded or plain (reported in `DetectionDiagnostics.photometric_print_radii_mm`). |
-| `max_center_shift_px` | `None` (auto) | Maximum accepted shift from the starting centre. `None` derives it from the marker size; explicit values are honored as-is. |
+| `max_correction_shift_px` | `None` (auto) | Maximum accepted shift from the starting centre. `None` derives it from the marker size; explicit values are honored as-is. |
 | `center_floor_rel` | `0.0015` | Floor of the reported centre standard deviation per axis, as a fraction of the outer radius, added in quadrature to `center_cov` (the scatter of sharp markers on real captures the fit cannot see). `0.0` reports the fit's covariance alone. |
 
 ### `completion`

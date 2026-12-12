@@ -61,7 +61,7 @@ better than it found them.
 
 ```
 crates/ringgrid/src/
-├── lib.rs              # Re-exports only (public API: root + diagnostics/codebook tiers)
+├── lib.rs              # Re-exports only (public API: root + config/proposal/diagnostics/codebook tiers)
 ├── api.rs              # Detector facade + propose_with_* free functions
 ├── parallel.rs         # map_ordered / join: rayon with feature `parallel`, sequential without
 ├── bin/ringgrid.rs     # Published CLI (feature `cli`): `gen`, `gen-screen`, `detect`, `batch`, `example`
@@ -78,7 +78,7 @@ crates/ringgrid/src/
 │   ├── schema.rs       # JSON v6 (the only supported schema)
 │   └── error.rs        # TargetValidationError, TargetLoadError
 ├── target_generation.rs # SVG/PNG/DXF rendering + TargetRenderOptions/TargetArtifacts
-├── proposal/           # Center proposal generation (delegates to radsym)
+├── proposal/           # Public `ringgrid::proposal`: center proposals (delegates to radsym)
 │   ├── mod.rs          # Adapter: radsym fused RSD → ringgrid Proposal types (ImageGradient: radius-independent half)
 │   ├── config.rs       # ProposalConfig (translated to radsym RsdConfig)
 │   └── tests.rs        # Behavioral tests
@@ -186,24 +186,25 @@ Default `MarkerScalePrior` (the default `ScaleMode::Fixed`) is **[14, 66] px**. 
 
 ## Public API
 
-All detection goes through the `Detector` struct (`api.rs`): `new`, `with_config`, `config`, `config_mut`, `detect`, `detect_with_mapper`, `detect_with_diagnostics(image, Option<&dyn PixelMapper>)`, `propose`, `propose_with_heatmap`, `adaptive_tiers`. Each honours every config field; there are no per-mode methods (`study` adds `detect_with_photometric_residuals` / `detect_with_photometric_study`). Standalone proposal functions are also available:
-- `find_ellipse_centers`, `find_ellipse_centers_with_heatmap` — low-level proposal generation
-- `propose_with_marker_scale`, `propose_with_heatmap_and_marker_scale` — board-aware proposal helpers
+All detection goes through the `Detector` struct (`api.rs`): `new`, `with_config`, `config`, `update_config`, `detect`, `detect_with_mapper`, `detect_with_diagnostics(image, Option<&dyn PixelMapper>)`, `propose`, `propose_with_heatmap`, `adaptive_tiers`. Each honours every config field; there are no per-mode methods (`study` adds `detect_with_photometric_residuals` / `detect_with_photometric_study`). `Detector` is `Debug + Clone`. Standalone proposal functions live in `ringgrid::proposal` (below).
 
 Key public types (root tier):
 - `Detector`, `DetectError` (`UnsupportedMode`, `ConflictingLensModels`) — entry point
-- `DetectConfig`, `ScaleMode`, `MarkerScalePrior`, `CircleRefinementMethod`, `SelfUndistortConfig` — configuration (`scale` is private: `scale()`/`set_scale`/`with_scale` re-derive the scale-coupled params; `ScaleMode::fixed_diameter_px` is the one diameter-hint helper)
+- `DetectConfig`, `ScaleMode`, `MarkerScalePrior`, `CircleRefinementMethod` — configuration (`scale` and `target` are private: `scale()`/`set_scale`/`with_scale` and `target()`/`with_target` re-derive the coupled params; `ScaleMode::fixed_diameter_px` is the one diameter-hint helper). **Derived parameters are not writable:** `proposal.r_min/r_max/min_distance`, `edge_sample.r_min/r_max`, `outer_estimation.search_halfwidth_px`, `marker_spec.r_inner_expected`, `decode.code_band_ratio` (and the unserialized `min_semi_axis`/`max_semi_axis`) are `pub(crate)`, written only by `apply_marker_scale_prior` / `apply_target_geometry_priors`. JSON: output-only — serialized `readOnly`; `Deserialize` (serde `remote = "Self"` + a hand impl) and `with_json_overlay` ignore document values and re-derive. `DetectConfig::rederive` is the one derivation path; every entry into a `Detector` runs it (`with_config`, and `update_config(|cfg| ..)` after its closure — there is no `config_mut`), so a wholesale-replaced sub-config never reaches detection with stale derived values.
 - `ScaleTier`, `ScaleTiers` — multi-scale tier configuration (presets: `four_tier_wide`, `two_tier_standard`, `single`)
 - `DetectionResult`, `DetectedMarker`, `BoardFrame`, `DetectionFrame` — stable results
 - `TargetLayout` + `LatticeGeometry`/`RingGeometry`/`MarkerCoding`/`OriginFiducials` — target geometry (JSON is `ringgrid.target.v6` only: v4/v5 files are rejected with an "unsupported schema" error, convert them by loading with 0.15 and re-saving; the `BoardLayout`/`BoardMarker` types were removed in 0.9). `TARGET_SCHEMA_VERSION` is the one definition of the emitted schema string.
-- `TargetRenderOptions`, `TargetArtifacts`, `PageSpec`/`PageSize`/`PageOrientation`, `TargetGenerationError` — target rendering. `render_target_artifacts` returns all four formats in memory and works without the `std` feature, so every binding shares one contract.
+- `TargetRenderOptions`, `TargetArtifacts`, `PageSpec`/`PageSize`/`PageOrientation`, `TargetGenerationError` — target rendering. `render_target_artifacts` returns all four formats in memory and works without the `fs` feature, so every binding shares one contract. Error enums have the same variants with and without `fs`; foreign encoder errors are boxed behind `Encoding(Box<dyn Error + Send + Sync>)` (`source()` keeps them), never named in the API.
 - `CodebookProfile` — `Base` (893) or `Extended` (2180). Lives on `CodedRingSpec`, i.e. on the **target**: rendering draws from it and decoding matches only the target's own codewords from it (`TargetCodes`), so a printed target can never be decoded against a different table.
 - `CodedRingSpec::code_period` (`k`, `NonZeroU32`, default 1) — sparse coded targets (ADR-030): a cell is coded iff both lattice coords differ from the first generated cell's by multiples of `k` (`CodedRingSpec::codes_cell`, the one rule; preserved by every lattice symmetry about a coded cell). Other cells have `id: None` and are plain rings filling the coded footprint `[r − h, R + h]` (`ring::filled_footprint` / `MarkerCoding::plain_cell_ink_radii_mm_f64` — the one definition; never recompute it). IDs and `id_assignment` index coded cells in generation order; capacity checks use `TargetLayout::n_coded_cells()`. A coded target therefore does **not** imply every cell has an ID. Detection identifies every cell: identify, join, completion and sync decide per cell via `TargetLayout::id_of`, never per target. The photometric stage refines every labelled cell with its own print — a cell with an ID gets the code band, any other cell the filled footprint — and estimates print radii edge by edge from the markers that print them: the coded markers' consensus when there is one, otherwise the hole edge from the plain cells with the code band kept nominal.
 - `CameraModel`, `CameraIntrinsics`, `PixelMapper` (`Send + Sync`) — camera/distortion
 - `Ellipse` — conic geometry
-- `Proposal`, `ProposalConfig`, `ProposalResult` — proposal types
+
+Every config section (`DetectConfig`, `ScaleMode` and its priors, all of `ringgrid::config`, `ProposalConfig`) is `deny_unknown_fields`: no legacy-key tolerance. Public enums and structs that may grow are `#[non_exhaustive]`; a struct users build gets a constructor or builder (`PageSpec::new`, `TargetRenderOptions::with_*`, `ProposalConfig::new`).
 
 Tiered modules (deliberately not at the root):
+- `ringgrid::config` — per-stage tuning: `AdvancedDetectConfig` and its sections (`ProposalDownscale`, `SeedProposalConfig`, `EdgeSampleConfig`, `OuterEstimationConfig`, `DecodeConfig`, `MarkerSpecConfig`, `AngularAggregator`, `GradPolarity`, `InnerFitConfig`, `OuterFitConfig`, `RansacConfig`, `ProjectiveCenterConfig`, `PhotometricConfig`, `CompletionConfig`, `IdCorrectionConfig`, `InnerAsOuterRecoveryConfig`) and `SelfUndistortConfig`
+- `ringgrid::proposal` — the proposal stage on its own: `find_ellipse_centers`, `find_ellipse_centers_with_heatmap`, `propose_with_marker_scale`, `propose_with_heatmap_and_marker_scale`, `Proposal`, `ProposalConfig` (`new(r_min, r_max, min_distance)`; radii are read-only inside a `DetectConfig`), `ProposalResult`
 - `ringgrid::diagnostics` — opt-in channel from `detect_with_diagnostics`: `DetectionDiagnostics`, `MarkerDiagnostics`, `FitMetrics`, `DecodeMetrics`, `DetectionSource`, `InnerFitReason`, `InnerFitStatus`, `RansacStats`, `StageTimings`
 - `ringgrid::codebook` — codebook inspection: `CodebookInfo`, `CodewordMatch`, `codebook_info`, `decode_word`
 
@@ -337,8 +338,8 @@ list them at all.
 
 ## Feature Flags (ringgrid crate)
 
-- `std` (default) — file I/O only: `from_json_file`, `write_json_file`, `write_target_svg`/`_png`/`_dxf`. Disable for WASM targets.
-- WASM crate uses `default-features = false` to exclude `std`. Rendering is unaffected: `render_target_svg`/`_png`/`_dxf` and `render_target_artifacts` (PNG bytes included) work with the feature off, because `png` is a plain dependency — `image`'s png codec links it anyway, so it costs nothing.
+- `fs` (default; named `std` before 0.20) — file I/O only: `from_json_file`, `write_json_file`, `write_target_svg`/`_png`/`_dxf`. Disable for WASM targets. Test targets/examples that read files declare `required-features = ["fs"]` (and `tests/support/golden_scenes.rs` is `cfg(feature = "fs")`), so `cargo test -p ringgrid --no-default-features` builds.
+- WASM crate uses `default-features = false` to exclude `fs`. Rendering is unaffected: `render_target_svg`/`_png`/`_dxf` and `render_target_artifacts` (PNG bytes included) work with the feature off, because `png` is a plain dependency — `image`'s png codec links it anyway, so it costs nothing.
 - `cli` — the published `ringgrid` binary (`gen`, `gen-screen`, `detect`, `batch`, `example`). Off by default; implies `parallel`.
 - `parallel` — runs independent work on rayon's global pool (`RAYON_NUM_THREADS` sizes it; no config knob): the photometric stage's per-marker fits, and the scale tiers and adaptive candidates of multi-scale / adaptive detection. Off by default (a library does not start a thread pool unasked; wasm stays thread-free); `ringgrid-cli`, `ringgrid-py` and `ringgrid-c` enable it. Results are bit-identical to the sequential build: the work goes through ordered maps (`parallel::map_ordered`, `parallel::join`) and everything folded over them is folded afterwards in input order. radsym's own `rayon` feature is deliberately not enabled: it only parallelises the non-fused `rsd_response`/FRST paths, never the fused voting ringgrid uses. CI checks it by running the golden snapshots (blessed sequentially) with the feature on (`--all-features`) and off (`-p ringgrid`). The `PixelMapper` trait is not `Sync`, so mapper-dependent task preparation stays sequential; only the fits run in parallel.
 - `study` — research-only photometric study API (`photometric_residuals`, `Detector::detect_*_with_photometric_residuals`). Off by default, not exposed by the bindings or schemas; `ringgrid-cli` enables it for its examples through a dev-dependency only, so `ringgrid-dev` is built without it.

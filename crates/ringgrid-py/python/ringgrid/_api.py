@@ -1762,12 +1762,10 @@ class ProjectiveCenterConfig:
     @classmethod
     def from_dict(cls, data: Mapping[str, Any]) -> "ProjectiveCenterConfig":
         data = _require_mapping(data, name="data")
-        # `max_center_shift_px` is the pre-0.8 name of `max_correction_shift_px`.
-        shift = data.get("max_correction_shift_px", data.get("max_center_shift_px"))
         return cls(
             use_expected_ratio=bool(data["use_expected_ratio"]),
             ratio_penalty_weight=float(data["ratio_penalty_weight"]),
-            max_correction_shift_px=_optional_float(shift),
+            max_correction_shift_px=_optional_float(data.get("max_correction_shift_px")),
             max_selected_residual=float(data["max_selected_residual"]),
             min_eig_separation=float(data["min_eig_separation"]),
         )
@@ -1796,7 +1794,7 @@ class PhotometricConfig:
     max_iterations: int = 30
     estimate_print_radii: bool = True
     # None means "auto" (derived from the marker size).
-    max_center_shift_px: float | None = None
+    max_correction_shift_px: float | None = None
     #: Per-axis centre error the fit cannot see, as a fraction of the outer
     #: radius, added to every photometric ``center_cov``.
     center_floor_rel: float = 0.0015
@@ -1808,7 +1806,7 @@ class PhotometricConfig:
             saturation_level=int(data["saturation_level"]),
             max_iterations=int(data["max_iterations"]),
             estimate_print_radii=bool(data["estimate_print_radii"]),
-            max_center_shift_px=_optional_float(data.get("max_center_shift_px")),
+            max_correction_shift_px=_optional_float(data.get("max_correction_shift_px")),
             center_floor_rel=float(data["center_floor_rel"]),
         )
 
@@ -1819,9 +1817,9 @@ class PhotometricConfig:
             "saturation_level": int(self.saturation_level),
             "max_iterations": int(self.max_iterations),
             "estimate_print_radii": bool(self.estimate_print_radii),
-            "max_center_shift_px": None
-            if self.max_center_shift_px is None
-            else float(self.max_center_shift_px),
+            "max_correction_shift_px": None
+            if self.max_correction_shift_px is None
+            else float(self.max_correction_shift_px),
             "center_floor_rel": float(self.center_floor_rel),
         }
 

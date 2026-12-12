@@ -115,37 +115,37 @@ pub struct OuterEstimate {
 /// The number of theta samples (rays) is **not** stored here; it is passed
 /// explicitly to `estimate_outer_from_prior_with_mapper` so the caller can
 /// synchronise it with the edge-sampling resolution without a silent override.
-/// Set [`crate::EdgeSampleConfig::n_rays`] to control angular density for both stages.
+/// Set [`EdgeSampleConfig::n_rays`](crate::config::EdgeSampleConfig::n_rays) to control angular density for both stages.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
-#[serde(default)]
+#[serde(default, deny_unknown_fields)]
 #[non_exhaustive]
 pub struct OuterEstimationConfig {
     /// Search half-width around the expected outer radius, in pixels (at least 0.5).
-    /// Derived from the `scale` prior and the target layout; a value supplied in JSON is overwritten when the config is loaded.
+    /// Derived from the `scale` prior and the target layout (read-only): a value supplied in a config document or overlay is ignored and re-derived.
     #[cfg_attr(feature = "schemars", schemars(range(min = 0.5), extend("readOnly" = true, "x-unit" = "px")))]
-    pub search_halfwidth_px: f32,
+    pub(crate) search_halfwidth_px: f32,
     /// Number of radial samples used to build the aggregated response.
     ///
-    /// Same convention as [`crate::MarkerSpecConfig::radial_samples`], calibrated
+    /// Same convention as [`MarkerSpecConfig::radial_samples`](crate::config::MarkerSpecConfig::radial_samples), calibrated
     /// independently for the outer estimation stage.
     #[cfg_attr(feature = "schemars", schemars(range(min = 7)))]
     pub radial_samples: usize,
     /// Aggregation method across theta.
     ///
-    /// Same convention as [`crate::MarkerSpecConfig::aggregator`], applied to the outer
+    /// Same convention as [`MarkerSpecConfig::aggregator`](crate::config::MarkerSpecConfig::aggregator), applied to the outer
     /// radial profile.
     pub aggregator: AngularAggregator,
     /// Expected polarity of `dI/dr` at the outer edge.
     pub grad_polarity: GradPolarity,
     /// Minimum fraction (0 to 1) of theta samples required for an estimate.
     ///
-    /// Same convention as [`crate::MarkerSpecConfig::min_theta_coverage`], calibrated
+    /// Same convention as [`MarkerSpecConfig::min_theta_coverage`](crate::config::MarkerSpecConfig::min_theta_coverage), calibrated
     /// independently for the outer estimation stage.
     pub min_theta_coverage: f32,
     /// Minimum fraction (0 to 1) of theta samples that must agree with the selected peak.
     ///
-    /// Same convention as [`crate::MarkerSpecConfig::min_theta_consistency`]; the outer
+    /// Same convention as [`MarkerSpecConfig::min_theta_consistency`](crate::config::MarkerSpecConfig::min_theta_consistency); the outer
     /// estimator uses a stricter default (0.35) than the inner estimator (0.25)
     /// because the outer edge is anchored to a scale prior.
     pub min_theta_consistency: f32,

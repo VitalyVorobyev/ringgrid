@@ -22,6 +22,7 @@ use super::outer_fit::OuterFitCandidate;
     Debug, Clone, Copy, Default, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize,
 )]
 #[serde(rename_all = "snake_case")]
+#[non_exhaustive]
 pub enum DetectionSource {
     /// Marker was produced by the primary gradient-proposal → fit → decode path.
     #[default]

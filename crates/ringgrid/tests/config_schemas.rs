@@ -8,10 +8,11 @@
 #![cfg(feature = "schemars")]
 
 use jsonschema::Validator;
+use ringgrid::config::SelfUndistortConfig;
 use ringgrid::{
     CodebookProfile, CodedRingSpec, DetectConfig, HexGeometry, LatticeGeometry, MarkerCoding,
     MarkerScalePrior, OriginDots, PageOrientation, PageSize, PageSpec, RingGeometry, ScaleMode,
-    ScaleTiers, SelfUndistortConfig, TargetLayout, TargetRenderOptions, target_spec_schema,
+    ScaleTiers, TargetLayout, TargetRenderOptions, target_spec_schema,
 };
 use schemars::schema_for;
 use serde_json::{Value, json};
@@ -118,7 +119,7 @@ fn non_default_variants_and_overlays_validate() {
     for doc in [
         json!({ "advanced": { "proposal_downscale": { "factor": 3 } } }),
         json!({ "circle_refinement": "None" }),
-        json!({ "advanced": { "decode": { "codebook_profile": "extended" } } }),
+        json!({ "advanced": { "decode": { "min_decode_contrast": 0.05 } } }),
         json!({ "advanced": { "outer_estimation": { "aggregator": { "trimmed_mean": { "trim_fraction": 0.2 } }, "grad_polarity": "auto" } } }),
         json!({ "advanced": { "marker_spec": { "inner_grad_polarity": "dark_to_light" } } }),
         // Option fields accept both a value and null.
@@ -165,6 +166,10 @@ fn detect_config_schema_rejects_invalid_documents() {
         (
             "tiers without tiers",
             json!({ "scale": { "mode": "tiers" } }),
+        ),
+        (
+            "unknown key in a nested section",
+            json!({ "advanced": { "decode": { "codebook_profile": "extended" } } }),
         ),
         (
             "removed marker_scale",
@@ -537,11 +542,12 @@ fn render_options_schema_rejects_invalid_documents() {
     }
 }
 
-/// Fields the schema marks `readOnly` are re-derived from the `scale` prior and the
-/// target whenever a config is loaded, so a form must not offer them as inputs.
-/// This pins both halves: the annotation is present, and the claim is true.
+/// Fields the schema marks `readOnly` are derived from the `scale` prior and the
+/// target, so a form must not offer them as inputs. This pins both halves: the
+/// annotation is present, and the claim is true — the value an overlay or a
+/// whole document gives one is discarded on load.
 #[test]
-fn read_only_fields_are_overwritten_on_load() {
+fn read_only_fields_cannot_be_set() {
     let schema = schema_for!(DetectConfig).to_value();
     let defs = &schema["$defs"];
     let derived = [
@@ -571,7 +577,15 @@ fn read_only_fields_are_overwritten_on_load() {
             "{def}.{field} must be readOnly in the schema"
         );
         let overlay = json!({ "advanced": { section: { field: value.clone() } } });
-        let loaded = base.with_json_overlay(overlay).unwrap();
+        let overlaid = serde_json::to_value(base.with_json_overlay(overlay).unwrap()).unwrap();
+        assert_ne!(
+            overlaid["advanced"][section][field], value,
+            "advanced.{section}.{field} is documented as derived but an overlay set it"
+        );
+
+        let mut doc = serde_json::to_value(&base).unwrap();
+        doc["advanced"][section][field] = value.clone();
+        let loaded: DetectConfig = serde_json::from_value(doc).unwrap();
         let after = serde_json::to_value(&loaded).unwrap();
         assert_ne!(
             after["advanced"][section][field], value,

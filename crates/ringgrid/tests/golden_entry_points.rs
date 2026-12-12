@@ -71,10 +71,11 @@
 
 mod support;
 
+use ringgrid::config::SelfUndistortConfig;
 use ringgrid::diagnostics::DetectionDiagnostics;
 use ringgrid::{
     BoardFrame, CircleRefinementMethod, DetectConfig, DetectionResult, Detector, PixelMapper,
-    ScaleMode, ScaleTiers, SelfUndistortConfig,
+    ScaleMode, ScaleTiers,
 };
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
@@ -161,7 +162,7 @@ fn run_mapper(scene: &SceneData, refine: CircleRefinementMethod) -> Run {
 
 fn run_self_undistort(scene: &SceneData, refine: CircleRefinementMethod) -> Run {
     let mut det = detector(scene, refine, ScaleMode::default());
-    det.config_mut().self_undistort = Some(SelfUndistortConfig::default());
+    det.update_config(|cfg| cfg.self_undistort = Some(SelfUndistortConfig::default()));
     run_both(&det, scene, None)
 }
 

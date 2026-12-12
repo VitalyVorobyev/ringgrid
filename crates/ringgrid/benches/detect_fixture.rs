@@ -56,7 +56,7 @@ fn bench_detect_fixture(c: &mut Criterion) {
 fn bench_detect_fixture_photometric(c: &mut Criterion) {
     let image = load_fixture_image();
     let mut detector = Detector::new(load_fixture_target());
-    detector.config_mut().circle_refinement = CircleRefinementMethod::Photometric;
+    detector.update_config(|cfg| cfg.circle_refinement = CircleRefinementMethod::Photometric);
 
     // The photometric fits cost seconds per call on this fixture: few samples.
     let mut group = c.benchmark_group("detect_target_3_split_00_photometric");
@@ -88,7 +88,7 @@ fn bench_detect_adaptive_fixture(c: &mut Criterion) {
         ("projective", CircleRefinementMethod::ProjectiveCenter),
         ("photometric", CircleRefinementMethod::Photometric),
     ] {
-        detector.config_mut().circle_refinement = method;
+        detector.update_config(|cfg| cfg.circle_refinement = method);
         group.bench_function(name, |b| {
             b.iter(|| {
                 let result = detector

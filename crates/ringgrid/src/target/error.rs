@@ -43,24 +43,24 @@ pub enum TargetValidationError {
     /// Validation failed: outer radius is non-positive or non-finite.
     InvalidOuterRadius {
         /// The invalid outer radius value.
-        marker_outer_radius_mm: f32,
+        ring_outer_radius_mm: f32,
     },
     /// Validation failed: inner radius is non-positive or non-finite.
     InvalidInnerRadius {
         /// The invalid inner radius value.
-        marker_inner_radius_mm: f32,
+        ring_inner_radius_mm: f32,
     },
     /// Validation failed: ring width is non-positive or non-finite.
     InvalidRingWidth {
         /// The invalid ring width value.
-        marker_ring_width_mm: f32,
+        ring_width_mm: f32,
     },
     /// Validation failed: inner radius must be strictly less than outer radius.
     InnerRadiusNotSmallerThanOuter {
         /// The inner radius value.
-        marker_inner_radius_mm: f32,
+        ring_inner_radius_mm: f32,
         /// The outer radius value.
-        marker_outer_radius_mm: f32,
+        ring_outer_radius_mm: f32,
     },
     /// Validation failed: code band gap between inner and outer rings is non-positive.
     NonPositiveCodeBandGap {
@@ -72,7 +72,7 @@ pub enum TargetValidationError {
     /// Validation failed: outer diameter exceeds minimum center-to-center spacing.
     OuterDiameterExceedsMinCenterSpacing {
         /// Outer diameter in mm.
-        marker_outer_diameter_mm: f32,
+        ring_outer_diameter_mm: f32,
         /// Minimum center spacing in mm.
         min_center_spacing_mm: f32,
     },
@@ -196,44 +196,44 @@ impl std::fmt::Display for TargetValidationError {
                 rows, long_row_cols
             ),
             Self::InvalidOuterRadius {
-                marker_outer_radius_mm,
+                ring_outer_radius_mm,
             } => write!(
                 f,
-                "marker_outer_radius_mm must be finite and > 0 (got {marker_outer_radius_mm})"
+                "ring_outer_radius_mm must be finite and > 0 (got {ring_outer_radius_mm})"
             ),
             Self::InvalidInnerRadius {
-                marker_inner_radius_mm,
+                ring_inner_radius_mm,
             } => write!(
                 f,
-                "marker_inner_radius_mm must be finite and > 0 (got {marker_inner_radius_mm})"
+                "ring_inner_radius_mm must be finite and > 0 (got {ring_inner_radius_mm})"
             ),
             Self::InvalidRingWidth {
-                marker_ring_width_mm,
+                ring_width_mm,
             } => write!(
                 f,
-                "marker_ring_width_mm must be finite and > 0 (got {marker_ring_width_mm})"
+                "ring_width_mm must be finite and > 0 (got {ring_width_mm})"
             ),
             Self::InnerRadiusNotSmallerThanOuter {
-                marker_inner_radius_mm,
-                marker_outer_radius_mm,
+                ring_inner_radius_mm,
+                ring_outer_radius_mm,
             } => write!(
                 f,
-                "marker_inner_radius_mm must be < marker_outer_radius_mm (inner={}, outer={})",
-                marker_inner_radius_mm, marker_outer_radius_mm
+                "ring_inner_radius_mm must be < ring_outer_radius_mm (inner={}, outer={})",
+                ring_inner_radius_mm, ring_outer_radius_mm
             ),
             Self::NonPositiveCodeBandGap {
                 inner_ring_outer_edge_mm,
                 outer_ring_inner_edge_mm,
             } => write!(
                 f,
-                "marker geometry leaves no code band between rings (inner ring outer edge={inner_ring_outer_edge_mm:.4}mm, outer ring inner edge={outer_ring_inner_edge_mm:.4}mm)"
+                "ring geometry leaves no code band between rings (inner ring outer edge={inner_ring_outer_edge_mm:.4}mm, outer ring inner edge={outer_ring_inner_edge_mm:.4}mm)"
             ),
             Self::OuterDiameterExceedsMinCenterSpacing {
-                marker_outer_diameter_mm,
+                ring_outer_diameter_mm,
                 min_center_spacing_mm,
             } => write!(
                 f,
-                "marker outer diameter ({marker_outer_diameter_mm:.4}mm) must be smaller than minimum center spacing ({min_center_spacing_mm:.4}mm)"
+                "ring outer diameter ({ring_outer_diameter_mm:.4}mm) must be smaller than minimum center spacing ({min_center_spacing_mm:.4}mm)"
             ),
             Self::MarkerDrawDiameterExceedsMinCenterSpacing {
                 marker_draw_diameter_mm,
@@ -310,8 +310,8 @@ impl std::error::Error for TargetValidationError {}
 #[derive(Debug)]
 #[non_exhaustive]
 pub enum TargetLoadError {
-    /// File I/O error while reading the layout JSON.
-    #[cfg(feature = "std")]
+    /// File I/O error while reading the layout JSON (`from_json_file`, `fs`
+    /// feature). The variants are the same with the feature off.
     Io(std::io::Error),
     /// JSON deserialization failed.
     JsonParse(serde_json::Error),
@@ -322,7 +322,6 @@ pub enum TargetLoadError {
 impl std::fmt::Display for TargetLoadError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            #[cfg(feature = "std")]
             Self::Io(err) => write!(f, "failed to read target JSON: {err}"),
             Self::JsonParse(err) => write!(f, "failed to parse target JSON: {err}"),
             Self::Validation(err) => write!(f, "invalid target spec: {err}"),
@@ -333,7 +332,6 @@ impl std::fmt::Display for TargetLoadError {
 impl std::error::Error for TargetLoadError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
-            #[cfg(feature = "std")]
             Self::Io(err) => Some(err),
             Self::JsonParse(err) => Some(err),
             Self::Validation(err) => Some(err),
@@ -341,7 +339,6 @@ impl std::error::Error for TargetLoadError {
     }
 }
 
-#[cfg(feature = "std")]
 impl From<std::io::Error> for TargetLoadError {
     fn from(value: std::io::Error) -> Self {
         Self::Io(value)

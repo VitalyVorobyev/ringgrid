@@ -37,7 +37,7 @@ struct ScaleTiersWire {
 #[derive(Serialize)]
 struct ProposalResultPayload {
     image_size: [u32; 2],
-    proposals: Vec<ringgrid::Proposal>,
+    proposals: Vec<ringgrid::proposal::Proposal>,
 }
 
 /// Combined payload for the diagnostics-returning detection entry points.
@@ -78,10 +78,8 @@ fn py_target_generation_error(err: ringgrid::TargetGenerationError) -> PyErr {
             PyValueError::new_err(err.to_string())
         }
         ringgrid::TargetGenerationError::Io(io) => PyOSError::new_err(io.to_string()),
-        ringgrid::TargetGenerationError::Image(_)
-        | ringgrid::TargetGenerationError::PngEncoding(_) => {
-            PyRuntimeError::new_err(err.to_string())
-        }
+        // Encoding failures, and any variant a later release adds.
+        _ => PyRuntimeError::new_err(err.to_string()),
     }
 }
 
@@ -144,7 +142,7 @@ fn detector_with_scale(
     scale: ringgrid::ScaleMode,
 ) -> PyResult<ringgrid::Detector> {
     let mut detector = detector_from_json(board_spec_json, config_json)?;
-    detector.config_mut().set_scale(scale);
+    detector.update_config(|cfg| cfg.set_scale(scale));
     Ok(detector)
 }
 
@@ -246,10 +244,12 @@ fn parse_scale_tiers(tiers_json: &str) -> PyResult<ringgrid::ScaleTiers> {
     scale_tiers_from_wire(wire)
 }
 
-fn parse_proposal_config(config_json: Option<&str>) -> PyResult<ringgrid::ProposalConfig> {
+fn parse_proposal_config(
+    config_json: Option<&str>,
+) -> PyResult<ringgrid::proposal::ProposalConfig> {
     match config_json {
         Some(config_json) => serde_json::from_str(config_json).map_err(py_value_error),
-        None => Ok(ringgrid::ProposalConfig::default()),
+        None => Ok(ringgrid::proposal::ProposalConfig::default()),
     }
 }
 
@@ -307,15 +307,15 @@ fn gray_image_from_array(array: PyReadonlyArrayDyn<'_, u8>) -> PyResult<GrayImag
     }
 }
 
-fn proposal_json(proposals: &[ringgrid::Proposal]) -> PyResult<String> {
+fn proposal_json(proposals: &[ringgrid::proposal::Proposal]) -> PyResult<String> {
     serde_json::to_string(proposals).map_err(py_value_error)
 }
 
 fn proposal_result_payload<'py>(
     py: Python<'py>,
-    result: ringgrid::ProposalResult,
+    result: ringgrid::proposal::ProposalResult,
 ) -> PyResult<(String, Py<PyArray2<f32>>)> {
-    let ringgrid::ProposalResult {
+    let ringgrid::proposal::ProposalResult {
         image_size,
         proposals,
         heatmap,
@@ -879,7 +879,7 @@ fn target_page_size_mm(spec_json: &str, options_json: &str) -> PyResult<(f32, f3
 fn proposal_json_path(image_path: &str, config_json: Option<&str>) -> PyResult<String> {
     let gray = load_gray_image(image_path)?;
     let config = parse_proposal_config(config_json)?;
-    let proposals = ringgrid::find_ellipse_centers(&gray, &config);
+    let proposals = ringgrid::proposal::find_ellipse_centers(&gray, &config);
     proposal_json(&proposals)
 }
 
@@ -891,7 +891,7 @@ fn proposal_json_array(
 ) -> PyResult<String> {
     let gray = gray_image_from_array(image)?;
     let config = parse_proposal_config(config_json)?;
-    let proposals = ringgrid::find_ellipse_centers(&gray, &config);
+    let proposals = ringgrid::proposal::find_ellipse_centers(&gray, &config);
     proposal_json(&proposals)
 }
 
@@ -906,7 +906,7 @@ fn proposal_result_payload_path<'py>(
     let config = parse_proposal_config(config_json)?;
     proposal_result_payload(
         py,
-        ringgrid::find_ellipse_centers_with_heatmap(&gray, &config),
+        ringgrid::proposal::find_ellipse_centers_with_heatmap(&gray, &config),
     )
 }
 
@@ -921,7 +921,7 @@ fn proposal_result_payload_array<'py>(
     let config = parse_proposal_config(config_json)?;
     proposal_result_payload(
         py,
-        ringgrid::find_ellipse_centers_with_heatmap(&gray, &config),
+        ringgrid::proposal::find_ellipse_centers_with_heatmap(&gray, &config),
     )
 }
 
@@ -934,7 +934,7 @@ fn proposal_with_scale_json_path(
     let gray = load_gray_image(image_path)?;
     let target = target_from_spec_json(board_spec_json)?;
     let marker_scale = parse_marker_scale(marker_scale_json)?;
-    let proposals = ringgrid::propose_with_marker_scale(&gray, &target, marker_scale);
+    let proposals = ringgrid::proposal::propose_with_marker_scale(&gray, &target, marker_scale);
     proposal_json(&proposals)
 }
 
@@ -947,7 +947,7 @@ fn proposal_with_scale_json_array(
     let gray = gray_image_from_array(image)?;
     let target = target_from_spec_json(board_spec_json)?;
     let marker_scale = parse_marker_scale(marker_scale_json)?;
-    let proposals = ringgrid::propose_with_marker_scale(&gray, &target, marker_scale);
+    let proposals = ringgrid::proposal::propose_with_marker_scale(&gray, &target, marker_scale);
     proposal_json(&proposals)
 }
 
@@ -963,7 +963,7 @@ fn proposal_result_with_scale_payload_path<'py>(
     let marker_scale = parse_marker_scale(marker_scale_json)?;
     proposal_result_payload(
         py,
-        ringgrid::propose_with_heatmap_and_marker_scale(&gray, &target, marker_scale),
+        ringgrid::proposal::propose_with_heatmap_and_marker_scale(&gray, &target, marker_scale),
     )
 }
 
@@ -979,7 +979,7 @@ fn proposal_result_with_scale_payload_array<'py>(
     let marker_scale = parse_marker_scale(marker_scale_json)?;
     proposal_result_payload(
         py,
-        ringgrid::propose_with_heatmap_and_marker_scale(&gray, &target, marker_scale),
+        ringgrid::proposal::propose_with_heatmap_and_marker_scale(&gray, &target, marker_scale),
     )
 }
 

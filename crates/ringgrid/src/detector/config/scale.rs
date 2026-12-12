@@ -7,6 +7,7 @@
 // The command-line tools' `--refine` value (`none`, `projective-center`,
 // `photometric`).
 #[cfg_attr(feature = "cli", derive(clap::ValueEnum))]
+#[non_exhaustive]
 pub enum CircleRefinementMethod {
     /// Disable center correction.
     None,
@@ -31,7 +32,7 @@ pub enum CircleRefinementMethod {
     /// photometric status saying why. The result's homography and its
     /// RANSAC statistics are then refit from the refined centres. Tuning
     /// lives in
-    /// [`AdvancedDetectConfig::photometric`](crate::AdvancedDetectConfig::photometric).
+    /// [`AdvancedDetectConfig::photometric`](crate::config::AdvancedDetectConfig::photometric).
     ///
     /// [`DetectedMarker::center_cov`]: crate::DetectedMarker::center_cov
     /// [`DetectedMarker::center_source`]: crate::DetectedMarker::center_source
@@ -394,6 +395,7 @@ impl ScaleMode {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
+#[non_exhaustive]
 pub enum ProposalDownscale {
     /// Auto-select downscale factor from the scale prior's `diameter_min_px`.
     ///

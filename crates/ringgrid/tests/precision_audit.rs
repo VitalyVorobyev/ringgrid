@@ -725,11 +725,13 @@ fn classify_missing(
     use ringgrid::CircleRefinementMethod;
     let run = |refine: Option<CircleRefinementMethod>, verify: bool, global: bool| {
         let mut d = case_detector(case);
-        if let Some(r) = refine {
-            d.config_mut().circle_refinement = r;
-        }
-        d.config_mut().advanced.geometric_verify = verify;
-        d.config_mut().advanced.use_global_filter = global;
+        d.update_config(|cfg| {
+            if let Some(r) = refine {
+                cfg.circle_refinement = r;
+            }
+            cfg.advanced.geometric_verify = verify;
+            cfg.advanced.use_global_filter = global;
+        });
         d.detect(image).expect("detect")
     };
     let none = Some(CircleRefinementMethod::None);
@@ -903,10 +905,10 @@ fn precision_inner_coverage() {
             continue;
         }
         let mut d = case_detector(case);
-        d.config_mut().circle_refinement = ringgrid::CircleRefinementMethod::None;
+        d.update_config(|cfg| cfg.circle_refinement = ringgrid::CircleRefinementMethod::None);
         let (raw, diag) = d.detect_with_diagnostics(&image, None).expect("detect");
         let mut d = case_detector(case);
-        d.config_mut().advanced.geometric_verify = false;
+        d.update_config(|cfg| cfg.advanced.geometric_verify = false);
         let no_verify = correct_cells(&truth, &d.detect(&image).expect("detect"));
         let near = |p: [f64; 2], c: &precision::GtCell| {
             (p[0] - c.px[0]).hypot(p[1] - c.px[1]) <= 0.25 * c.diam_px

@@ -21,7 +21,7 @@
 //! - **External mapper** — [`Detector::detect_with_mapper`]: two-pass pipeline
 //!   with a [`PixelMapper`] (e.g. [`CameraModel`]) for distortion-aware detection.
 //! - **Self-undistort** — [`DetectConfig::self_undistort`] set to
-//!   `Some(SelfUndistortConfig)`: estimates a 1-parameter division-model
+//!   `Some(`[`config::SelfUndistortConfig`]`)`: estimates a 1-parameter division-model
 //!   distortion from detected markers and optionally re-runs detection with
 //!   the estimated correction.
 //!
@@ -35,6 +35,8 @@
 //! use ringgrid::{Detector, TargetLayout};
 //! use std::path::Path;
 //!
+//! # #[cfg(feature = "fs")] // `from_json_file` needs the `fs` feature
+//! # {
 //! let target = TargetLayout::from_json_file(Path::new("target.json")).unwrap();
 //! let image = image::open("photo.png").unwrap().to_luma8();
 //!
@@ -46,6 +48,7 @@
 //!         println!("Marker {id} at ({:.1}, {:.1})", marker.center[0], marker.center[1]);
 //!     }
 //! }
+//! # }
 //! ```
 //!
 //! Targets can also be built in code (no files needed):
@@ -93,7 +96,7 @@ mod marker;
 mod parallel;
 mod pipeline;
 mod pixelmap;
-mod proposal;
+pub mod proposal;
 mod ring;
 mod target;
 mod target_generation;
@@ -102,14 +105,10 @@ pub(crate) mod test_utils;
 
 // ── Public API ──────────────────────────────────────────────────────────
 
-// High-level detector facade and proposal-only convenience helpers
-pub use api::{
-    DetectError, Detector, propose_with_heatmap_and_marker_scale, propose_with_marker_scale,
-};
-
-// Proposal module (standalone ellipse center detection)
-pub use proposal::{Proposal, ProposalConfig, ProposalResult};
-pub use proposal::{find_ellipse_centers, find_ellipse_centers_with_heatmap};
+// High-level detector facade. The center-proposal stage on its own
+// (`find_ellipse_centers*`, `propose_with_*`, `Proposal*`) is the public
+// `proposal` module.
+pub use api::{DetectError, Detector};
 
 // Result types — slim, stable primary output of `Detector::detect`.
 pub use detector::CenterSource;
@@ -154,18 +153,40 @@ pub mod photometric_bench {
     pub use crate::ring::photometric_center::fixtures::SyntheticFit;
 }
 
-// Configuration
-pub use conic::RansacConfig;
+// Configuration: the durable choices of the common path. Per-stage tuning
+// lives in the `config` module.
 pub use detector::{
-    AdvancedDetectConfig, CircleRefinementMethod, CompletionConfig, DetectConfig,
-    IdCorrectionConfig, InnerAsOuterRecoveryConfig, InnerFitConfig, MarkerScalePrior,
-    OuterFitConfig, PhotometricConfig, ProjectiveCenterConfig, ProposalDownscale, ScaleMode,
-    ScaleTier, ScaleTiers, SeedProposalConfig,
+    CircleRefinementMethod, DetectConfig, MarkerScalePrior, ScaleMode, ScaleTier, ScaleTiers,
 };
+pub use marker::CodebookProfile;
 
-// Sub-configs
-pub use marker::{AngularAggregator, CodebookProfile, DecodeConfig, GradPolarity};
-pub use ring::{EdgeSampleConfig, OuterEstimationConfig};
+/// Per-stage tuning of the detection pipeline: the types of
+/// [`DetectConfig::advanced`] ([`AdvancedDetectConfig`](config::AdvancedDetectConfig)
+/// and its sections) and of [`DetectConfig::self_undistort`].
+///
+/// Most callers never need them: [`DetectConfig::from_target`] derives every
+/// scale- and target-dependent parameter, and the defaults of the rest are
+/// tuned on the regression suite.
+///
+/// ```
+/// use ringgrid::{DetectConfig, TargetLayout};
+/// use ringgrid::config::SelfUndistortConfig;
+///
+/// let mut config = DetectConfig::from_target(TargetLayout::default_hex());
+/// config.advanced.completion.enable = false;
+/// config.self_undistort = Some(SelfUndistortConfig::default());
+/// ```
+pub mod config {
+    pub use crate::conic::RansacConfig;
+    pub use crate::detector::{
+        AdvancedDetectConfig, CompletionConfig, IdCorrectionConfig, InnerAsOuterRecoveryConfig,
+        InnerFitConfig, OuterFitConfig, PhotometricConfig, ProjectiveCenterConfig,
+        ProposalDownscale, SeedProposalConfig,
+    };
+    pub use crate::marker::{AngularAggregator, DecodeConfig, GradPolarity, MarkerSpecConfig};
+    pub use crate::pixelmap::SelfUndistortConfig;
+    pub use crate::ring::{EdgeSampleConfig, OuterEstimationConfig};
+}
 
 /// Inspection helpers for the embedded 16-sector codebook profiles.
 ///
@@ -200,7 +221,6 @@ pub use target::{
 };
 
 pub use conic::Ellipse;
-pub use marker::MarkerSpecConfig;
 pub use target_generation::{
     ScreenTargetArtifacts, ScreenTargetError, ScreenTargetMetadata, ScreenTargetOptions,
     TargetArtifacts, TargetGenerationError, TargetRenderOptions,
@@ -209,5 +229,5 @@ pub use target_generation::{
 // Camera / distortion
 pub use pixelmap::{
     CameraIntrinsics, CameraModel, DivisionModel, PixelMapper, RadialTangentialDistortion,
-    SelfUndistortConfig, SelfUndistortResult, UndistortConfig,
+    SelfUndistortResult, UndistortConfig,
 };

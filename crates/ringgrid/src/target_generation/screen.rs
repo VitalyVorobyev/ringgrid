@@ -66,20 +66,31 @@ impl ScreenTargetOptions {
             || self.height_px == 0
             || u64::from(self.width_px) * u64::from(self.height_px) > MAX_SCREEN_PIXELS
         {
-            return Err(ScreenTargetError::Resolution);
+            return Err(ScreenTargetError::Resolution {
+                width_px: self.width_px,
+                height_px: self.height_px,
+            });
         }
         if !self.pixel_pitch_mm.is_finite()
             || self.pixel_pitch_mm <= 0.0
             || !(f64::from(self.width_px.max(self.height_px)) * self.pixel_pitch_mm).is_finite()
         {
-            return Err(ScreenTargetError::PixelPitch);
+            return Err(ScreenTargetError::PixelPitch {
+                pixel_pitch_mm: self.pixel_pitch_mm,
+            });
         }
         if !self.marker_diameter_mm.is_finite() || self.marker_diameter_mm <= 0.0 {
-            return Err(ScreenTargetError::MarkerDiameter);
+            return Err(ScreenTargetError::MarkerDiameter {
+                marker_diameter_mm: self.marker_diameter_mm,
+            });
         }
         let margin = self.margin_px.saturating_mul(2);
         if margin >= self.width_px.min(self.height_px) {
-            return Err(ScreenTargetError::Margin);
+            return Err(ScreenTargetError::Margin {
+                margin_px: self.margin_px,
+                width_px: self.width_px,
+                height_px: self.height_px,
+            });
         }
         Ok([self.width_px - margin, self.height_px - margin]
             .map(|size| f64::from(size) * self.pixel_pitch_mm))
@@ -120,46 +131,106 @@ pub struct ScreenTargetArtifacts {
     pub metadata: ScreenTargetMetadata,
 }
 
-/// Errors specific to screen fitting and export.
+/// Errors specific to screen fitting and export. Each variant carries the
+/// offending values.
 #[non_exhaustive]
 #[derive(Debug)]
 pub enum ScreenTargetError {
-    /// The resolution is empty or exceeds the raster budget.
-    Resolution,
-    /// The physical pixel pitch is invalid.
-    PixelPitch,
+    /// The resolution is empty or exceeds the raster budget (33 554 432 pixels).
+    Resolution {
+        /// The requested width in pixels.
+        width_px: u32,
+        /// The requested height in pixels.
+        height_px: u32,
+    },
+    /// The physical pixel pitch is not positive, or gives an infinite screen
+    /// extent.
+    PixelPitch {
+        /// The requested pixel pitch in millimeters.
+        pixel_pitch_mm: f64,
+    },
     /// The physical marker size is invalid or outside the target model's range.
-    MarkerDiameter,
+    MarkerDiameter {
+        /// The requested drawn marker diameter in millimeters.
+        marker_diameter_mm: f64,
+    },
     /// Margins consume the entire screen.
-    Margin,
+    Margin {
+        /// The requested margin on each edge, in pixels.
+        margin_px: u32,
+        /// The screen width in pixels.
+        width_px: u32,
+        /// The screen height in pixels.
+        height_px: u32,
+    },
     /// A two-dimensional detection grid cannot fit with the requested geometry.
-    NoFit,
-    /// An explicit ID assignment cannot move to a different lattice.
-    ExplicitIds,
-    /// Native PNG encoding failed.
-    Png(png::EncodingError),
+    NoFit {
+        /// The requested drawn marker diameter in millimeters.
+        marker_diameter_mm: f64,
+        /// The requested margin on each edge, in pixels.
+        margin_px: u32,
+    },
+    /// An explicit ID assignment cannot move to a different lattice: the
+    /// screen fits another grid than the template's.
+    ExplicitIds {
+        /// The template's `[rows, columns]` (longest row on hex).
+        template_grid: [usize; 2],
+        /// The `[rows, columns]` that fit the screen.
+        fitted_grid: [usize; 2],
+    },
+    /// Native PNG encoding failed;
+    /// [`source`](std::error::Error::source) is the encoder's error.
+    Encoding(Box<dyn std::error::Error + Send + Sync>),
 }
 
 impl std::fmt::Display for ScreenTargetError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::Resolution => f.write_str(
-                "screen dimensions must be positive and contain at most 33554432 pixels",
+            Self::Resolution {
+                width_px,
+                height_px,
+            } => write!(
+                f,
+                "screen dimensions must be positive and contain at most {MAX_SCREEN_PIXELS} \
+                 pixels (got {width_px} x {height_px})"
             ),
-            Self::PixelPitch => {
-                f.write_str("pixel_pitch_mm must be positive and give a finite screen extent")
-            }
-            Self::MarkerDiameter => f.write_str(
-                "marker_diameter_mm must be positive, finite, and representable in target geometry",
+            Self::PixelPitch { pixel_pitch_mm } => write!(
+                f,
+                "pixel_pitch_mm must be positive and give a finite screen extent \
+                 (got {pixel_pitch_mm})"
             ),
-            Self::Margin => f.write_str("pixel margins leave no usable screen area"),
-            Self::NoFit => f.write_str(
-                "no valid two-dimensional target fits at that marker diameter and margin",
+            Self::MarkerDiameter { marker_diameter_mm } => write!(
+                f,
+                "marker_diameter_mm must be positive, finite, and representable in target \
+                 geometry (got {marker_diameter_mm})"
             ),
-            Self::ExplicitIds => f.write_str(
-                "screen fitting changed the grid dimensions of a target with explicit codebook IDs",
+            Self::Margin {
+                margin_px,
+                width_px,
+                height_px,
+            } => write!(
+                f,
+                "a {margin_px} px margin leaves no usable area on a {width_px} x {height_px} \
+                 px screen"
             ),
-            Self::Png(error) => write!(f, "failed to encode screen PNG: {error}"),
+            Self::NoFit {
+                marker_diameter_mm,
+                margin_px,
+            } => write!(
+                f,
+                "no valid two-dimensional target fits at a {marker_diameter_mm} mm marker \
+                 diameter and a {margin_px} px margin"
+            ),
+            Self::ExplicitIds {
+                template_grid,
+                fitted_grid,
+            } => write!(
+                f,
+                "screen fitting changed the grid of a target with explicit codebook IDs \
+                 ({} x {} to {} x {})",
+                template_grid[0], template_grid[1], fitted_grid[0], fitted_grid[1]
+            ),
+            Self::Encoding(error) => write!(f, "failed to encode screen PNG: {error}"),
         }
     }
 }
@@ -167,15 +238,9 @@ impl std::fmt::Display for ScreenTargetError {
 impl std::error::Error for ScreenTargetError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
-            Self::Png(error) => Some(error),
+            Self::Encoding(error) => Some(error.as_ref()),
             _ => None,
         }
-    }
-}
-
-impl From<png::EncodingError> for ScreenTargetError {
-    fn from(error: png::EncodingError) -> Self {
-        Self::Png(error)
     }
 }
 
@@ -205,9 +270,10 @@ impl TargetLayout {
         let mut encoder = Encoder::new(&mut png_bytes, image.width(), image.height());
         encoder.set_color(ColorType::Grayscale);
         encoder.set_depth(BitDepth::Eight);
-        let mut writer = encoder.write_header()?;
-        writer.write_image_data(image.as_raw())?;
-        writer.finish()?;
+        let encoding = |error: png::EncodingError| ScreenTargetError::Encoding(Box::new(error));
+        let mut writer = encoder.write_header().map_err(encoding)?;
+        writer.write_image_data(image.as_raw()).map_err(encoding)?;
+        writer.finish().map_err(encoding)?;
         Ok(ScreenTargetArtifacts {
             png_bytes,
             json_text: format!("{}\n", target.to_json_string()),
@@ -267,14 +333,18 @@ impl FitGeometry {
             || ring.outer_radius_mm <= ring.inner_radius_mm
             || pitch <= 0.0
         {
-            return Err(ScreenTargetError::MarkerDiameter);
+            return Err(ScreenTargetError::MarkerDiameter {
+                marker_diameter_mm: diameter,
+            });
         }
         let mut coding = template.coding().clone();
         let mut cell_limit = MAX_CELLS;
         if let MarkerCoding::Coded16(spec) = &mut coding {
             spec.ring_width_mm = scaled(spec.ring_width_mm);
             if !spec.ring_width_mm.is_finite() || spec.ring_width_mm <= 0.0 {
-                return Err(ScreenTargetError::MarkerDiameter);
+                return Err(ScreenTargetError::MarkerDiameter {
+                    marker_diameter_mm: diameter,
+                });
             }
             // With every cell coded the codebook bounds the cell count
             // exactly, which prunes the search. On a sparse target the coded
@@ -400,12 +470,20 @@ fn fit(template: &TargetLayout, options: &ScreenTargetOptions) -> Result<Fit, Sc
             }
         }
     }
-    let mut best = best.ok_or(ScreenTargetError::NoFit)?;
+    let no_fit = || ScreenTargetError::NoFit {
+        marker_diameter_mm: options.marker_diameter_mm,
+        margin_px: options.margin_px,
+    };
+    let mut best = best.ok_or_else(no_fit)?;
     if let MarkerCoding::Coded16(original) = template.coding()
         && original.id_assignment.is_some()
     {
-        if (best.rows, best.cols) != dimensions(template.lattice()) {
-            return Err(ScreenTargetError::ExplicitIds);
+        let template_grid = dimensions(template.lattice());
+        if (best.rows, best.cols) != template_grid {
+            return Err(ScreenTargetError::ExplicitIds {
+                template_grid: [template_grid.0, template_grid.1],
+                fitted_grid: [best.rows, best.cols],
+            });
         }
         let MarkerCoding::Coded16(mut fitted) = best.target.coding().clone() else {
             unreachable!()
@@ -418,7 +496,7 @@ fn fit(template: &TargetLayout, options: &ScreenTargetOptions) -> Result<Fit, Sc
             MarkerCoding::Coded16(fitted),
             None,
         )
-        .map_err(|_| ScreenTargetError::NoFit)?;
+        .map_err(|_| no_fit())?;
     }
     Ok(best)
 }

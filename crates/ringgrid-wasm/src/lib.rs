@@ -293,7 +293,10 @@ impl RinggridDetector {
     /// Apply a partial config overlay (only provided fields are updated).
     /// Pass a JSON object with any subset of config fields.
     pub fn update_config(&mut self, overlay_json: &str) -> Result<(), JsValue> {
-        apply_config_overlay(self.detector.config_mut(), overlay_json)
+        let mut result = Ok(());
+        self.detector
+            .update_config(|cfg| result = apply_config_overlay(cfg, overlay_json));
+        result
     }
 
     // ── Detection: grayscale ────────────────────────────────────────
@@ -868,7 +871,7 @@ fn bundle_to_js(bundle: &ringgrid::TargetArtifacts) -> Result<JsValue, JsValue> 
 #[derive(serde::Serialize)]
 struct ProposalPayload<'a> {
     image_size: [u32; 2],
-    proposals: &'a [ringgrid::Proposal],
+    proposals: &'a [ringgrid::proposal::Proposal],
 }
 
 /// Combined payload for the diagnostics-returning detection entry points.

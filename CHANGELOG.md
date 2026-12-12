@@ -95,6 +95,62 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     `None`.
   - Results are unchanged: the golden snapshots match byte for byte under the
     new entry points.
+- **Breaking: config hygiene and module tiering** (migration table in
+  `docs/migrations/0.19-to-0.20.md`). Results are unchanged: the golden
+  snapshots match byte for byte.
+  - The crate root keeps the common path. Per-stage tuning moved to
+    `ringgrid::config` (`AdvancedDetectConfig` and its sections,
+    `ProposalDownscale`, `RansacConfig`, `MarkerSpecConfig`, `DecodeConfig`,
+    `AngularAggregator`, `GradPolarity`, `EdgeSampleConfig`,
+    `OuterEstimationConfig`, `SelfUndistortConfig`, ...). The proposal stage
+    on its own moved to `ringgrid::proposal` (`find_ellipse_centers*`,
+    `propose_with_*`, `Proposal`, `ProposalConfig`, `ProposalResult`).
+  - Scale- and target-derived parameters are no longer writable:
+    `proposal.{r_min, r_max, min_distance}`, `edge_sample.{r_min, r_max}`,
+    `outer_estimation.search_halfwidth_px`, `marker_spec.r_inner_expected`
+    and `decode.code_band_ratio`. `ProposalConfig::new(r_min, r_max,
+    min_distance)` and its getters serve standalone proposal use. In JSON they
+    are output-only: serialized (`readOnly`), and a value a document or an
+    overlay gives them is ignored and derived again.
+  - Every way into a `Detector` re-derives them: `Detector::with_config`
+    does, and `Detector::config_mut` is replaced by
+    `Detector::update_config(|cfg| ...)`, which re-derives after the closure.
+    A sub-config replaced wholesale (`cfg.advanced.decode =
+    DecodeConfig::default()`) can no longer bring values derived for another
+    target or scale into detection.
+  - `DetectConfig::target` is private: read it with `target()`, set it with
+    `with_target`.
+  - `#[non_exhaustive]` on `CircleRefinementMethod`, `ProposalDownscale`,
+    `DetectionFrame`, `BoardFrame`, `CodebookProfile`, `MarkerCoding`,
+    `LatticeGeometry`, `OriginDots`, `PageSize`, `DetectionSource`,
+    `InnerFitStatus`, `InnerFitReason`, `ProposalConfig`, `MarkerSpecConfig`,
+    `SelfUndistortConfig`, `RansacStats`, `TargetRenderOptions` and
+    `PageSpec`. Matches need a wildcard arm; structs are built from
+    `Default`, a constructor or the builders.
+  - `TargetGenerationError` is `#[non_exhaustive]` and has the same variants
+    with and without the file-I/O feature (`Io` always exists). The
+    `Image(image::ImageError)` and `PngEncoding(png::EncodingError)` variants
+    become one `Encoding(Box<dyn Error + Send + Sync>)`; `source()` still
+    returns the encoder's error. `TargetLoadError::Io` likewise always exists.
+  - `ScreenTargetError` variants carry the offending values (`Resolution {
+    width_px, height_px }`, `PixelPitch { pixel_pitch_mm }`, ...), and `Png`
+    becomes `Encoding(Box<dyn Error + Send + Sync>)`.
+  - The cargo feature `std` is renamed `fs`: it only gates file I/O.
+  - `PhotometricConfig::max_center_shift_px` is renamed
+    `max_correction_shift_px` (JSON and Python too), so it no longer shares a
+    name with `InnerFitConfig::max_center_shift_px`.
+  - `TargetValidationError` fields describing the ring geometry are renamed
+    `marker_* → ring_*` (`ring_outer_radius_mm`, `ring_inner_radius_mm`,
+    `ring_width_mm`, `ring_outer_diameter_mm`).
+  - Every config section rejects unknown keys (`deny_unknown_fields` on
+    `AdvancedDetectConfig` and all its sections, `ProposalConfig` and
+    `AngularAggregator`, as already on `DetectConfig`, `ScaleMode`, its priors
+    and `SelfUndistortConfig`). Removed keys such as the pre-0.8
+    `projective_center.max_center_shift_px`, `seed_proposals.merge_radius_px`
+    or old `id_correction` fields fail to load instead of being ignored.
+  - `Detector` implements `Debug` and `Clone`.
+  - `cargo test -p ringgrid --no-default-features` builds: the test targets
+    and examples that read files declare `required-features = ["fs"]`.
 - The anchor's chance model counts the target's coded cells (the cells a
   misread can name) instead of all cells: sparse targets need more agreeing
   decodes to anchor; fully coded targets are unchanged (ADR-027, ADR-030).

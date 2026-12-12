@@ -13,6 +13,7 @@ use std::cmp::Ordering;
 /// - `Working` — undistorted coordinates produced by a [`PixelMapper`](crate::PixelMapper).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[non_exhaustive]
 pub enum DetectionFrame {
     /// Raw image pixel coordinates.
     #[default]
@@ -108,7 +109,7 @@ pub struct DetectedMarker {
     /// (model misfit, correlated sensor noise); with white residuals it is the
     /// inverse Fisher information of the fit, plus an isotropic floor for
     /// the error the fit cannot see on real images
-    /// ([`PhotometricConfig::center_floor_rel`](crate::PhotometricConfig::center_floor_rel)).
+    /// ([`PhotometricConfig::center_floor_rel`](crate::config::PhotometricConfig::center_floor_rel)).
     /// It is the statistical part of the centre error: it does not contain
     /// the systematic displacement a blur gradient causes, which is
     /// [`center_systematic_px`](Self::center_systematic_px); weight centres
@@ -210,6 +211,7 @@ pub struct MarkerDiagnostics {
 /// worse than none).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[non_exhaustive]
 pub enum BoardFrame {
     /// Outputs are absolute board-frame values.
     Absolute,

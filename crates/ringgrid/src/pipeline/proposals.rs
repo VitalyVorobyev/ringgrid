@@ -207,11 +207,13 @@ mod tests {
                 config.set_scale(crate::ScaleMode::Fixed(crate::MarkerScalePrior::new(
                     d_min, d_max,
                 )));
-                config.advanced.proposal_downscale = crate::ProposalDownscale::Factor(factor);
+                config.advanced.proposal_downscale =
+                    crate::config::ProposalDownscale::Factor(factor);
                 let seeds = shared.seeds(&config);
                 assert_eq!(seeds, proposal_seeds_for_config(&gray, &config));
                 if factor == 1 {
-                    let direct = crate::find_ellipse_centers(&gray, &config.advanced.proposal);
+                    let direct =
+                        crate::proposal::find_ellipse_centers(&gray, &config.advanced.proposal);
                     assert_eq!(seeds, direct);
                 }
                 assert_eq!(

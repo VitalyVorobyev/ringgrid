@@ -7,19 +7,19 @@ use crate::pixelmap::PixelMapper;
 /// Configuration for radial edge sampling.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
-#[serde(default)]
+#[serde(default, deny_unknown_fields)]
 #[non_exhaustive]
 pub struct EdgeSampleConfig {
     /// Number of radial rays to cast per candidate.
     pub n_rays: usize,
     /// Maximum sampling radius (pixels).
-    /// Derived from the `scale` prior and the target layout; a value supplied in JSON is overwritten when the config is loaded.
+    /// Derived from the `scale` prior and the target layout (read-only): a value supplied in a config document or overlay is ignored and re-derived.
     #[cfg_attr(feature = "schemars", schemars(extend("readOnly" = true, "x-unit" = "px")))]
-    pub r_max: f32,
+    pub(crate) r_max: f32,
     /// Minimum sampling radius (pixels).
-    /// Derived from the `scale` prior and the target layout; a value supplied in JSON is overwritten when the config is loaded.
+    /// Derived from the `scale` prior and the target layout (read-only): a value supplied in a config document or overlay is ignored and re-derived.
     #[cfg_attr(feature = "schemars", schemars(extend("readOnly" = true, "x-unit" = "px")))]
-    pub r_min: f32,
+    pub(crate) r_min: f32,
     /// Step size along each ray (pixels).
     #[cfg_attr(feature = "schemars", schemars(extend("x-unit" = "px")))]
     pub r_step: f32,

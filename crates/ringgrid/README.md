@@ -166,7 +166,8 @@ When you want to inspect candidate centers before fit/decode, use the proposal
 API directly:
 
 ```rust,no_run
-use ringgrid::{DetectConfig, Detector, ProposalConfig, ScaleMode, TargetLayout};
+use ringgrid::proposal::{ProposalConfig, find_ellipse_centers_with_heatmap};
+use ringgrid::{DetectConfig, Detector, ScaleMode, TargetLayout};
 use std::path::Path;
 
 let target = TargetLayout::from_json_file(Path::new("target.json")).unwrap();
@@ -178,15 +179,8 @@ let detector = Detector::with_config(
 let proposals = detector.propose(&image);
 let diagnostics = detector.propose_with_heatmap(&image);
 
-let result = ringgrid::find_ellipse_centers_with_heatmap(
-    &image,
-    &ProposalConfig {
-        r_min: 4.0,
-        r_max: 18.0,
-        min_distance: 12.0,
-        ..ProposalConfig::default()
-    },
-);
+// Voting radii 4-18 px, proposals at least 12 px apart.
+let result = find_ellipse_centers_with_heatmap(&image, &ProposalConfig::new(4.0, 18.0, 12.0));
 
 println!("{}", proposals.len());
 println!("{:?}", diagnostics.image_size);
@@ -208,11 +202,11 @@ For scenes with large marker size variation, select an adaptive or multi-scale
 # let target = TargetLayout::from_json_file(Path::new("target.json")).unwrap();
 # let image = image::open("photo.png").unwrap().to_luma8();
 let mut detector = Detector::new(target);
-detector.config_mut().set_scale(ScaleMode::Adaptive { hint_diameter_px: None });
+detector.update_config(|cfg| cfg.set_scale(ScaleMode::Adaptive { hint_diameter_px: None }));
 let result = detector.detect(&image).unwrap();
-detector.config_mut().set_scale(ScaleMode::Adaptive { hint_diameter_px: Some(32.0) });
+detector.update_config(|cfg| cfg.set_scale(ScaleMode::Adaptive { hint_diameter_px: Some(32.0) }));
 let result = detector.detect(&image).unwrap();
-detector.config_mut().set_scale(ScaleMode::Tiers { tiers: ScaleTiers::four_tier_wide() });
+detector.update_config(|cfg| cfg.set_scale(ScaleMode::Tiers { tiers: ScaleTiers::four_tier_wide() }));
 let result = detector.detect(&image).unwrap();
 ```
 
@@ -237,7 +231,7 @@ Inspect adaptive tiers before detecting:
 # let mut detector = Detector::new(target);
 # let image = image::open("photo.png").unwrap().to_luma8();
 let tiers = detector.adaptive_tiers(&image, Some(32.0));
-detector.config_mut().set_scale(ScaleMode::Tiers { tiers });
+detector.update_config(|cfg| cfg.set_scale(ScaleMode::Tiers { tiers }));
 let result = detector.detect(&image).unwrap();
 ```
 
@@ -320,7 +314,8 @@ When camera calibration is unavailable, ringgrid can estimate a single-parameter
 division-model distortion correction from the detected markers:
 
 ```rust,no_run
-use ringgrid::{DetectConfig, Detector, SelfUndistortConfig, TargetLayout};
+use ringgrid::config::SelfUndistortConfig;
+use ringgrid::{DetectConfig, Detector, TargetLayout};
 use std::path::Path;
 
 let target = TargetLayout::from_json_file(Path::new("target.json")).unwrap();

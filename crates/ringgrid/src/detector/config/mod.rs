@@ -73,7 +73,7 @@ pub(crate) fn derive_proposal_config(
         description = "Per-stage tuning parameters of the detection pipeline (proposals, edge sampling, ellipse fitting, decoding, ID correction, completion). Most users never need to change them; several defaults are derived from the target layout and `scale`, see the top-level description."
     )
 )]
-#[serde(default)]
+#[serde(default, deny_unknown_fields)]
 #[non_exhaustive]
 pub struct AdvancedDetectConfig {
     /// Outer edge estimation configuration (anchored on the scale prior).
@@ -205,8 +205,15 @@ impl Default for AdvancedDetectConfig {
 /// windows, validation bounds) from the target geometry and scale prior.
 /// Individual fields can be tuned after construction.
 ///
-/// A `DetectConfig` deserialized from JSON has a default `target` (the target
-/// layout is not serialized) and zeroed derived bounds. Call
+/// The scale- and target-derived parameters (proposal radii, edge-sampling
+/// range, outer search window, expected inner-radius and code-band ratios,
+/// ellipse bounds) are not writable: they are re-derived whenever the target
+/// ([`DetectConfig::with_target`]) or the scale ([`DetectConfig::set_scale`])
+/// changes. They are serialized (read-only, for inspection), and
+/// deserialization ignores them and derives them again.
+///
+/// A `DetectConfig` deserialized from JSON has the default target layout (the
+/// target is not serialized) and parameters derived for it. Call
 /// [`DetectConfig::with_target`] to attach the real target layout and
 /// re-derive all scale- and geometry-coupled parameters. Unknown top-level
 /// keys (including the removed `marker_scale` and `require_complete_board`)
@@ -220,14 +227,19 @@ impl Default for AdvancedDetectConfig {
         description = "Detector configuration: scale strategy, center refinement, self-undistort controls and per-stage tuning under `advanced`. Every field is optional; omitted fields keep their defaults. The target layout is not part of this object. Defaults are board-dependent: scale- and geometry-coupled values (proposal radii, edge search windows, ellipse bounds, completion ROI, code-band ratio, expected inner radius, codebook profile) are derived from the target layout and the `fixed` scale prior (the default prior for the `adaptive` and `tiers` modes, whose tiers derive their own), and the defaults embedded in this schema are those of the default hex target. Use `DetectConfig::from_target` (or `default_config_json(board_json)` in the WebAssembly package) to obtain the defaults for a specific board."
     )
 )]
-#[serde(default, deny_unknown_fields)]
+// `remote = "Self"` turns the derived serde impls into inherent functions so
+// that the trait impls below can re-derive the scale- and target-coupled
+// parameters after deserializing.
+#[serde(remote = "Self", default, deny_unknown_fields)]
 #[non_exhaustive]
 pub struct DetectConfig {
     /// Target layout: marker cell positions and geometry.
     ///
-    /// Not serialized — supply it via a constructor or [`DetectConfig::with_target`].
+    /// Not serialized. Private so that changing it always re-derives the
+    /// geometry-coupled parameters: read it with [`DetectConfig::target`],
+    /// set it with [`DetectConfig::with_target`].
     #[serde(skip)]
-    pub target: TargetLayout,
+    pub(crate) target: TargetLayout,
     /// Scale strategy: `fixed` (one pass for a marker outer-diameter range in working-frame pixels, from which the scale-dependent stage parameters are derived; the default, 14-66 px), `adaptive` (robust search for an unknown size, optionally around `hint_diameter_px`) or `tiers` (an explicit multi-scale tier set). `adaptive` and `tiers` cannot be combined with `self_undistort` or a pixel mapper.
     //
     // Private so that changing it always re-derives the scale-dependent
@@ -242,6 +254,23 @@ pub struct DetectConfig {
     pub self_undistort: Option<SelfUndistortConfig>,
     /// Advanced per-stage tuning parameters.
     pub advanced: AdvancedDetectConfig,
+}
+
+impl serde::Serialize for DetectConfig {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        Self::serialize(self, serializer)
+    }
+}
+
+impl<'de> serde::Deserialize<'de> for DetectConfig {
+    /// Deserialize the fields, then derive the scale- and target-coupled
+    /// parameters for the (default) target: any value the document carries
+    /// for them is discarded.
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let mut config = Self::deserialize(deserializer)?;
+        config.rederive();
+        Ok(config)
+    }
 }
 
 impl DetectConfig {
@@ -283,20 +312,32 @@ impl DetectConfig {
         self.scale.base_prior()
     }
 
+    /// The target layout.
+    pub fn target(&self) -> &TargetLayout {
+        &self.target
+    }
+
     /// Attach a target layout and re-derive all scale- and geometry-coupled
     /// parameters.
     ///
-    /// `target` is `#[serde(skip)]`, so a `DetectConfig` deserialized from
-    /// JSON carries a default target layout and zeroed derived ellipse bounds.
-    /// This is the single entry point for consumers that load a config from
-    /// JSON: it sets the real target, then re-runs the geometry- and
-    /// scale-prior derivation (proposal radii, edge search windows, validation
-    /// bounds) so callers do not duplicate that logic.
+    /// The target is not serialized, so a `DetectConfig` deserialized from
+    /// JSON carries the default target layout. This is the single entry point
+    /// for consumers that load a config from JSON: it sets the real target,
+    /// then re-runs the geometry- and scale-prior derivation (proposal radii,
+    /// edge search windows, validation bounds) so callers do not duplicate
+    /// that logic.
     pub fn with_target(mut self, target: impl Into<TargetLayout>) -> Self {
         self.target = target.into();
-        apply_target_geometry_priors(&mut self);
-        apply_marker_scale_prior(&mut self);
+        self.rederive();
         self
+    }
+
+    /// Re-derive every scale- and target-coupled parameter. Idempotent; the
+    /// one derivation path, run by every constructor, setter,
+    /// deserialization and every entry into a [`Detector`](crate::Detector).
+    pub(crate) fn rederive(&mut self) {
+        apply_target_geometry_priors(self);
+        apply_marker_scale_prior(self);
     }
 
     /// Apply a partial JSON overlay and return the resulting config.
@@ -310,16 +351,9 @@ impl DetectConfig {
     /// via [`Self::with_target`], re-deriving all target- and scale-coupled
     /// fields.
     ///
-    /// Legacy pre-0.8 key names in the overlay are accepted and normalized
-    /// (serde aliases only cover whole-document deserialization; an overlay
-    /// merged onto a serialized base would otherwise put both the old and
-    /// new spelling in one object, which serde rejects as a duplicate
-    /// field).
-    pub fn with_json_overlay(
-        &self,
-        mut overlay: serde_json::Value,
-    ) -> Result<Self, serde_json::Error> {
-        normalize_legacy_overlay_keys(&mut overlay);
+    /// The derived parameters are output-only: a value the overlay gives
+    /// one is ignored, like any document value (see [`DetectConfig`]).
+    pub fn with_json_overlay(&self, overlay: serde_json::Value) -> Result<Self, serde_json::Error> {
         let mut merged = serde_json::to_value(self)?;
         merge_json_value(&mut merged, overlay);
         let config: Self = serde_json::from_value(merged)?;
@@ -373,26 +407,6 @@ fn merge_json_value(base: &mut serde_json::Value, overlay: serde_json::Value) {
 /// The tag key of [`ScaleMode`]'s JSON form.
 const SCALE_MODE_TAG: &str = "mode";
 
-/// Rename pre-0.8 config keys in an overlay to their current spellings.
-///
-/// Currently: `advanced.projective_center.max_center_shift_px` →
-/// `max_correction_shift_px` (renamed in 0.8.0). The current spelling wins
-/// when an overlay carries both.
-fn normalize_legacy_overlay_keys(overlay: &mut serde_json::Value) {
-    let Some(projective_center) = overlay
-        .get_mut("advanced")
-        .and_then(|advanced| advanced.get_mut("projective_center"))
-        .and_then(|value| value.as_object_mut())
-    else {
-        return;
-    };
-    if let Some(value) = projective_center.remove("max_center_shift_px")
-        && !projective_center.contains_key("max_correction_shift_px")
-    {
-        projective_center.insert("max_correction_shift_px".to_string(), value);
-    }
-}
-
 /// Default [`DetectConfig::min_confidence`].
 const DEFAULT_MIN_CONFIDENCE: f32 = 0.03;
 
@@ -406,8 +420,7 @@ impl Default for DetectConfig {
             self_undistort: None,
             advanced: AdvancedDetectConfig::default(),
         };
-        apply_target_geometry_priors(&mut cfg);
-        apply_marker_scale_prior(&mut cfg);
+        cfg.rederive();
         cfg
     }
 }
@@ -570,62 +583,97 @@ mod tests {
         assert_eq!(merged.target.n_cells(), base.target.n_cells());
     }
 
+    /// The pre-0.8 `projective_center.max_center_shift_px` spelling is no
+    /// longer accepted, and fails loudly rather than being ignored.
     #[test]
-    fn json_overlay_accepts_pre_0_8_shift_key() {
-        // The serialized base already carries `max_correction_shift_px`; a
-        // 0.7.x overlay uses the old name. Without normalization the merged
-        // object holds both spellings and serde rejects the whole config as
-        // a duplicate field (regression: codex review on PR #54).
+    fn json_overlay_rejects_pre_0_8_shift_key() {
         let overlay = serde_json::json!({
-            "advanced": { "projective_center": {
-                "max_center_shift_px": 7.5,
-                "use_expected_ratio": false,
-            } }
+            "advanced": { "projective_center": { "max_center_shift_px": 7.5 } }
         });
-        let merged = DetectConfig::default()
+        let err = DetectConfig::default()
             .with_json_overlay(overlay)
-            .expect("legacy overlay key must keep loading");
-        assert!(!merged.advanced.projective_center.use_expected_ratio);
-        // Explicit shift values survive target re-derivation since 0.8.0
-        // (`None` means "auto"; `with_target` no longer clobbers the field).
-        assert_eq!(
-            merged.advanced.projective_center.max_correction_shift_px,
-            Some(7.5)
-        );
-
-        // Mixed spellings in one overlay must also load (current name wins
-        // pre-merge; the merged document never carries both keys).
-        let overlay = serde_json::json!({
-            "advanced": { "projective_center": {
-                "max_center_shift_px": 7.5,
-                "max_correction_shift_px": 3.0,
-            } }
-        });
-        DetectConfig::default()
-            .with_json_overlay(overlay)
-            .expect("mixed-spelling overlay must load");
+            .expect_err("the pre-0.8 key must be rejected");
+        assert!(err.to_string().contains("unknown field"), "{err}");
     }
 
+    /// A derived parameter cannot be set through JSON: an overlay's or a
+    /// document's value for it is ignored and the parameter derived again.
     #[test]
-    fn removed_seed_proposal_keys_still_load() {
-        // `merge_radius_px` / `seed_score` were removed (never read); configs
-        // written before the removal must keep loading, both as an overlay
-        // and as a whole document.
-        let overlay = serde_json::json!({
-            "advanced": { "seed_proposals": {
-                "merge_radius_px": 3.0,
-                "seed_score": 1.0e12,
-                "max_seeds": 64,
-            } }
-        });
-        let merged = DetectConfig::default()
-            .with_json_overlay(overlay.clone())
-            .expect("pre-removal overlay must keep loading");
-        assert_eq!(merged.advanced.seed_proposals.max_seeds, Some(64));
-        let whole: DetectConfig =
-            serde_json::from_value(overlay).expect("pre-removal document must keep loading");
-        assert_eq!(whole.advanced.seed_proposals.max_seeds, Some(64));
+    fn derived_params_are_not_settable_from_json() {
+        let base = DetectConfig::from_target(TargetLayout::default_hex())
+            .with_scale(ScaleMode::fixed_diameter_px(32.0));
+        let derived = |cfg: &DetectConfig| {
+            let adv = &cfg.advanced;
+            [
+                adv.proposal.r_min,
+                adv.proposal.r_max,
+                adv.proposal.min_distance,
+                adv.edge_sample.r_min,
+                adv.edge_sample.r_max,
+                adv.outer_estimation.search_halfwidth_px,
+                adv.marker_spec.r_inner_expected,
+                adv.decode.code_band_ratio,
+            ]
+        };
+        let edits = serde_json::json!({ "advanced": {
+            "proposal": { "r_min": 123.0, "r_max": 123.0, "min_distance": 123.0 },
+            "edge_sample": { "r_min": 123.0, "r_max": 123.0 },
+            "outer_estimation": { "search_halfwidth_px": 0.5 },
+            "marker_spec": { "r_inner_expected": 0.9 },
+            "decode": { "code_band_ratio": 0.5 },
+        } });
+        let overlaid = base.with_json_overlay(edits.clone()).unwrap();
+        assert_eq!(derived(&overlaid), derived(&base));
+
+        let mut doc = serde_json::to_value(&base).unwrap();
+        merge_json_value(&mut doc, edits);
+        let loaded: DetectConfig = serde_json::from_value(doc).unwrap();
+        assert_eq!(derived(&loaded), derived(&base));
     }
+
+    /// Every config section rejects unknown keys: a removed or misspelled
+    /// key fails loudly instead of being ignored, as a whole document and as
+    /// an overlay.
+    #[test]
+    fn unknown_keys_are_rejected_in_every_section() {
+        let defaults = serde_json::to_value(DetectConfig::default()).unwrap();
+        let mut paths: Vec<Vec<String>> = vec![vec![]];
+        let mut i = 0;
+        while i < paths.len() {
+            let mut node = &defaults;
+            for key in &paths[i] {
+                node = &node[key];
+            }
+            if let Some(obj) = node.as_object() {
+                for (key, value) in obj {
+                    // `scale` is internally tagged; its forms are covered by
+                    // `scale_mode_rejects_foreign_keys`.
+                    if value.is_object() && key != "scale" {
+                        let mut path = paths[i].clone();
+                        path.push(key.clone());
+                        paths.push(path);
+                    }
+                }
+            }
+            i += 1;
+        }
+        assert!(paths.len() > 15, "walked {} sections", paths.len());
+        for path in paths {
+            let mut overlay = serde_json::json!({ "no_such_key": 1 });
+            for key in path.iter().rev() {
+                overlay = serde_json::json!({ key.as_str(): overlay });
+            }
+            let err = DetectConfig::default()
+                .with_json_overlay(overlay.clone())
+                .expect_err("an unknown key must be rejected");
+            assert!(err.to_string().contains("unknown field"), "{path:?}: {err}");
+            assert!(
+                serde_json::from_value::<DetectConfig>(overlay).is_err(),
+                "{path:?}"
+            );
+        }
+    }
+
     /// Each `ScaleMode` JSON form round-trips, both standalone and as the
     /// config's `scale` field.
     #[test]

@@ -38,6 +38,7 @@ pub struct RectGeometry {
 #[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
 #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
 #[serde(tag = "kind", rename_all = "snake_case")]
+#[non_exhaustive]
 pub enum LatticeGeometry {
     /// Hexagonal lattice (axial rows with alternating long/short rows).
     Hex(HexGeometry),

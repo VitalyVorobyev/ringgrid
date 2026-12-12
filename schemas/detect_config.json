@@ -1,6 +1,7 @@
 {
   "$defs": {
     "AdvancedDetectConfig": {
+      "additionalProperties": false,
       "description": "Per-stage tuning parameters of the detection pipeline (proposals, edge sampling, ellipse fitting, decoding, ID correction, completion). Most users never need to change them; several defaults are derived from the target layout and `scale`, see the top-level description.",
       "properties": {
         "completion": {
@@ -170,7 +171,7 @@
           "default": {
             "center_floor_rel": 0.0015,
             "estimate_print_radii": true,
-            "max_center_shift_px": null,
+            "max_correction_shift_px": null,
             "max_iterations": 30,
             "saturation_level": 250
           },
@@ -244,6 +245,7 @@
           "description": "Trimmed mean (drops `trim_fraction` on each side).",
           "properties": {
             "trimmed_mean": {
+              "additionalProperties": false,
               "properties": {
                 "trim_fraction": {
                   "description": "Fraction removed from each tail before averaging; values are clamped to `[0, 0.45]`.",
@@ -286,6 +288,7 @@
       ]
     },
     "CompletionConfig": {
+      "additionalProperties": false,
       "description": "Configuration for homography-guided completion: attempt local fits for\nmissing IDs at H-projected board locations.",
       "properties": {
         "enable": {
@@ -338,11 +341,12 @@
       "type": "object"
     },
     "DecodeConfig": {
+      "additionalProperties": false,
       "description": "Configuration for sector decoding.",
       "properties": {
         "code_band_ratio": {
           "default": 0.76,
-          "description": "Ratio of code band center radius to outer ellipse semi-major axis.\nThe code band is sampled at `code_band_ratio * (a, b)` in the\nellipse coordinate frame.\nDerived from the target's ring radii and stroke width; a value supplied in JSON is overwritten when the config is loaded.\nDefault: `0.76` (see the `Default` impl).",
+          "description": "Ratio of code band center radius to outer ellipse semi-major axis.\nThe code band is sampled at `code_band_ratio * (a, b)` in the\nellipse coordinate frame.\nDerived from the target's ring radii and stroke width (read-only): a value supplied in a config document or overlay is ignored and re-derived.\nDefault: `0.76` (see the `Default` impl).",
           "readOnly": true,
           "type": "number"
         },
@@ -379,6 +383,7 @@
       "type": "object"
     },
     "EdgeSampleConfig": {
+      "additionalProperties": false,
       "description": "Configuration for radial edge sampling.",
       "properties": {
         "min_rays_with_ring": {
@@ -400,14 +405,14 @@
         },
         "r_max": {
           "default": 14.0,
-          "description": "Maximum sampling radius (pixels).\nDerived from the `scale` prior and the target layout; a value supplied in JSON is overwritten when the config is loaded.",
+          "description": "Maximum sampling radius (pixels).\nDerived from the `scale` prior and the target layout (read-only): a value supplied in a config document or overlay is ignored and re-derived.",
           "readOnly": true,
           "type": "number",
           "x-unit": "px"
         },
         "r_min": {
           "default": 1.5,
-          "description": "Minimum sampling radius (pixels).\nDerived from the `scale` prior and the target layout; a value supplied in JSON is overwritten when the config is loaded.",
+          "description": "Minimum sampling radius (pixels).\nDerived from the `scale` prior and the target layout (read-only): a value supplied in a config document or overlay is ignored and re-derived.",
           "readOnly": true,
           "type": "number",
           "x-unit": "px"
@@ -442,6 +447,7 @@
       ]
     },
     "IdCorrectionConfig": {
+      "additionalProperties": false,
       "description": "Structural ID verification and correction using hex neighborhood consensus.\n\nRuns only in the decode-anchored fallback — when no grid can be labeled and\nanchored from the fitted rings — before the global RANSAC filter, and only\nfor hex coded targets. On the main grid-first path IDs come from the\nanchored grid cell, so this stage does not run. Uses the board's hex lattice\ngeometry to detect wrong IDs (misidentified by\nthe codebook decoder) and recover missing ones. Each marker's correct ID is\nimplied by its decoded neighbors' positions: neighbors vote on the expected\nboard position of the query marker using a local affine transform (or scale\nestimate when fewer than 3 neighbors are available).\n\nMarkers that cannot be verified or corrected have their IDs cleared\n(`id = None`) or are removed entirely depending on `remove_unverified`.\nThis keeps wrong IDs away from the fallback's global filter and completion.",
       "properties": {
         "auto_search_radius_outer_muls": {
@@ -550,6 +556,7 @@
       "type": "object"
     },
     "InnerAsOuterRecoveryConfig": {
+      "additionalProperties": false,
       "description": "Configuration for automatic recovery of markers where the inner edge was\nincorrectly fitted as the outer ellipse.\n\nAfter all markers are finalized, each marker's outer radius is compared to\nthe median outer radius of its k nearest neighbors. A ratio well below 1.0\n(see `ratio_threshold`) indicates the outer fit locked onto the inner ring\nedge. When enabled, the detector re-attempts the outer fit for flagged\nmarkers using the neighbor median radius as the corrected expected radius.\n\nThe recovery re-fit uses a tight 4 px search window (to exclude the inner\nring) combined with relaxed estimation gates (`min_theta_consistency`,\n`refine_halfwidth_px`) suited to the blurry/soft edges that typically\ncause inner-as-outer confusion; edge points pass the detector's own\ncontrast-relative depth gate (`edge_sample.min_ring_depth`). A post-fit size gate\n(`size_gate_tolerance`) prevents the relaxed estimator from re-locking onto\nthe inner ring even under the relaxed thresholds.",
       "properties": {
         "enable": {
@@ -593,6 +600,7 @@
       "type": "object"
     },
     "InnerFitConfig": {
+      "additionalProperties": false,
       "description": "Configuration for robust inner ellipse fitting from outer-fit hints.",
       "properties": {
         "local_peak_halfwidth_idx": {
@@ -680,6 +688,7 @@
       "type": "object"
     },
     "MarkerSpecConfig": {
+      "additionalProperties": false,
       "description": "Marker spec in outer-normalized radius units.\n\nNOTE: Defaults are derived from the synthetic renderer in `tools/gen_synth.py`\n*and* the current edge sampler semantics in `ring::edge_sample::sample_edges`.\n\nIn `gen_synth.py` the default synthetic marker uses:\n- outer_radius         = pitch_mm * 0.6\n- inner_radius         = pitch_mm * 0.4\n- ring_half_thickness  = outer_radius * 0.12\n\nThe edge sampler finds the boundary of the merged dark band under blur, so\nthe expected (inner_edge / outer_edge) ratio in *outer-normalized* units is:\n  r_inner_expected =\n      (inner_radius - ring_half_thickness) / (outer_radius + ring_half_thickness)",
       "properties": {
         "aggregator": {
@@ -709,7 +718,7 @@
         },
         "r_inner_expected": {
           "default": 0.48809525,
-          "description": "Expected inner edge radius as a fraction of the outer edge radius (dimensionless).\nDerived from the target's ring radii and stroke width; a value supplied in JSON is overwritten when the config is loaded.",
+          "description": "Expected inner edge radius as a fraction of the outer edge radius (dimensionless).\nDerived from the target's ring radii and stroke width (read-only): a value supplied in a config document or overlay is ignored and re-derived.",
           "readOnly": true,
           "type": "number"
         },
@@ -729,6 +738,7 @@
       "type": "object"
     },
     "OuterEstimationConfig": {
+      "additionalProperties": false,
       "description": "Configuration for outer-radius estimation around a center prior.\n\nThe number of theta samples (rays) is **not** stored here; it is passed\nexplicitly to `estimate_outer_from_prior_with_mapper` so the caller can\nsynchronise it with the edge-sampling resolution without a silent override.\nSet `EdgeSampleConfig::n_rays` to control angular density for both stages.",
       "properties": {
         "aggregator": {
@@ -770,7 +780,7 @@
         },
         "search_halfwidth_px": {
           "default": 4.0,
-          "description": "Search half-width around the expected outer radius, in pixels (at least 0.5).\nDerived from the `scale` prior and the target layout; a value supplied in JSON is overwritten when the config is loaded.",
+          "description": "Search half-width around the expected outer radius, in pixels (at least 0.5).\nDerived from the `scale` prior and the target layout (read-only): a value supplied in a config document or overlay is ignored and re-derived.",
           "minimum": 0.5,
           "readOnly": true,
           "type": "number",
@@ -787,6 +797,7 @@
       "type": "object"
     },
     "OuterFitConfig": {
+      "additionalProperties": false,
       "description": "Configuration for robust outer ellipse fitting from sampled edge points.",
       "properties": {
         "max_angular_gap_rad": {
@@ -828,6 +839,7 @@
       "type": "object"
     },
     "PhotometricConfig": {
+      "additionalProperties": false,
       "description": "Photometric centre refinement, used when\n`CircleRefinementMethod::Photometric`\nis selected.",
       "properties": {
         "center_floor_rel": {
@@ -841,7 +853,7 @@
           "description": "Estimate the printed radii of the marker edges from the image instead\nof taking them from the target's nominal geometry: the hole and both\ncode-band edges of coded markers, the inner edge of plain annuli (the\nouter edge sets the scale). On a sparse coded target the cells without\na code share the coded markers' hole and outer edge; with too few coded\nmarkers in view for a consensus, the hole edge is estimated from those\ncells and the code band keeps its nominal edges.\n\nPrinted boards often differ from the nominal stroke width; a model of\nthe code band at the wrong radius biases the centre. When enabled, a\nfirst pass fits the radii per marker and their consensus (the mean\nafter an outlier cut) is used for the final fits. Default: `true`.",
           "type": "boolean"
         },
-        "max_center_shift_px": {
+        "max_correction_shift_px": {
           "default": null,
           "description": "Maximum distance (pixels) between the photometric centre and the\ncentre it starts from; larger moves are rejected and the marker keeps\nits previous centre. The fit is anchored by the board homography and\nthe printed pattern, so it can also repair a grossly wrong ellipse\ncentre. `None` (JSON `null`) means \"auto\": half the marker's outer\nradius.",
           "type": [
@@ -867,11 +879,12 @@
       "type": "object"
     },
     "ProjectiveCenterConfig": {
+      "additionalProperties": false,
       "description": "Projective-only unbiased center recovery from inner/outer conics.",
       "properties": {
         "max_correction_shift_px": {
           "default": null,
-          "description": "Maximum allowed shift (pixels) from the pre-correction center.\n\nCorrections jumping further than this are rejected and the original\ncenter is kept. `None` (JSON `null`) means \"auto\": the gate uses the nominal marker\ndiameter derived from the active `MarkerScalePrior`.\nExplicit values are honored as-is and survive target re-derivation.\n(Renamed from `max_center_shift_px` in 0.8.0 to disambiguate from the\nunrelated inner-fit field of the same name; the old JSON key is still\naccepted as an alias.)",
+          "description": "Maximum allowed shift (pixels) from the pre-correction center.\n\nCorrections jumping further than this are rejected and the original\ncenter is kept. `None` (JSON `null`) means \"auto\": the gate uses the nominal marker\ndiameter derived from the active `MarkerScalePrior`.\nExplicit values are honored as-is and survive target re-derivation.",
           "type": [
             "number",
             "null"
@@ -909,7 +922,8 @@
       "type": "object"
     },
     "ProposalConfig": {
-      "description": "Configuration for ellipse center detection via gradient-based radial\nsymmetry voting.\n\n# Primary parameters\n\nThe three parameters that most strongly affect recall and performance:\n\n- `r_min` / `r_max` — voting radius range\n  in pixels. Edges cast votes along the gradient direction at distances\n  `[r_min, r_max]` from the edge pixel. The range should bracket the\n  expected radii of the ellipses you are looking for.\n- `min_distance` — minimum distance in pixels\n  between output proposals. Controls spatial suppression of nearby peaks.\n\n# Secondary parameters\n\nThese have sensible defaults and rarely need tuning:\n\n- `grad_threshold` — fraction of max gradient\n  magnitude; pixels below this are not used for voting.\n- `min_vote_frac` — fraction of the accumulator\n  peak; candidate centers below this are discarded.\n- `max_candidates` — optional hard cap on the\n  number of returned proposals.\n- `radius_step` — stride between voting radii; raise\n  it to trade accumulator sensitivity for proposal-stage speed.",
+      "additionalProperties": false,
+      "description": "Configuration for ellipse center detection via gradient-based radial\nsymmetry voting.\n\n# Primary parameters\n\nThe three parameters that most strongly affect recall and performance,\nset together with `ProposalConfig::new`:\n\n- `r_min` / `r_max` — voting radius range in pixels. Edges cast votes\n  along the gradient direction at distances `[r_min, r_max]` from the edge\n  pixel. The range should bracket the expected radii of the ellipses you\n  are looking for.\n- `min_distance` — minimum distance in pixels between output proposals.\n  Controls spatial suppression of nearby peaks.\n\nIn a detector configuration\n(`AdvancedDetectConfig::proposal`)\nthese three are derived from the target layout and the scale, and are\nread-only.\n\n# Secondary parameters\n\nThese have sensible defaults and rarely need tuning:\n\n- `grad_threshold` — fraction of max gradient\n  magnitude; pixels below this are not used for voting.\n- `min_vote_frac` — fraction of the accumulator\n  peak; candidate centers below this are discarded.\n- `max_candidates` — optional hard cap on the\n  number of returned proposals.\n- `radius_step` — stride between voting radii; raise\n  it to trade accumulator sensitivity for proposal-stage speed.",
       "properties": {
         "grad_threshold": {
           "default": 0.05,
@@ -927,7 +941,7 @@
         },
         "min_distance": {
           "default": 7.0,
-          "description": "Minimum distance between output proposals (pixels).\nDerived from the `scale` prior and the target layout; a value supplied in JSON is overwritten when the config is loaded.\n\nInternally the module uses a two-step strategy:\n1. NMS peak extraction with a capped radius for efficiency.\n2. Greedy distance suppression at the full `min_distance`.",
+          "description": "Minimum distance between output proposals (pixels).\nDerived from the `scale` prior and the target layout (read-only): a value supplied in a config document or overlay is ignored and re-derived.\n\nInternally the module uses a two-step strategy:\n1. NMS peak extraction with a capped radius for efficiency.\n2. Greedy distance suppression at the full `min_distance`.",
           "readOnly": true,
           "type": "number",
           "x-unit": "px"
@@ -939,14 +953,14 @@
         },
         "r_max": {
           "default": 12.0,
-          "description": "Maximum voting radius (pixels).\nDerived from the `scale` prior and the target layout; a value supplied in JSON is overwritten when the config is loaded.",
+          "description": "Maximum voting radius (pixels).\nDerived from the `scale` prior and the target layout (read-only): a value supplied in a config document or overlay is ignored and re-derived.",
           "readOnly": true,
           "type": "number",
           "x-unit": "px"
         },
         "r_min": {
           "default": 3.0,
-          "description": "Minimum voting radius (pixels).\nDerived from the `scale` prior and the target layout; a value supplied in JSON is overwritten when the config is loaded.",
+          "description": "Minimum voting radius (pixels).\nDerived from the `scale` prior and the target layout (read-only): a value supplied in a config document or overlay is ignored and re-derived.",
           "readOnly": true,
           "type": "number",
           "x-unit": "px"
@@ -992,6 +1006,7 @@
       ]
     },
     "RansacConfig": {
+      "additionalProperties": false,
       "description": "Configuration for RANSAC fitting (ellipse and homography).",
       "properties": {
         "inlier_threshold": {
@@ -1118,6 +1133,7 @@
       "type": "array"
     },
     "SeedProposalConfig": {
+      "additionalProperties": false,
       "description": "Seed-injection controls for proposal generation.",
       "properties": {
         "max_seeds": {
@@ -1341,7 +1357,7 @@
         "photometric": {
           "center_floor_rel": 0.0015,
           "estimate_print_radii": true,
-          "max_center_shift_px": null,
+          "max_correction_shift_px": null,
           "max_iterations": 30,
           "saturation_level": 250
         },

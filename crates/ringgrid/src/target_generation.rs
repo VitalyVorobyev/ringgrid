@@ -3,13 +3,13 @@
 use crate::marker::codec::Codebook;
 use crate::target::{MarkerCoding, PageSize, PageSpec, TargetLayout};
 use image::{GrayImage, Luma};
-use png::{BitDepth, ColorType, Encoder as PngEncoder, EncodingError, PixelDimensions, Unit};
+use png::{BitDepth, ColorType, Encoder as PngEncoder, PixelDimensions, Unit};
 use std::f64::consts::PI;
-#[cfg(feature = "std")]
+#[cfg(feature = "fs")]
 use std::fs::File;
-#[cfg(feature = "std")]
+#[cfg(feature = "fs")]
 use std::io::BufWriter;
-#[cfg(feature = "std")]
+#[cfg(feature = "fs")]
 use std::path::Path;
 
 const CODE_SECTORS: usize = 16;
@@ -30,6 +30,7 @@ const DEFAULT_PNG_DPI: f32 = 300.0;
 #[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
 #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
 #[serde(default, deny_unknown_fields)]
+#[non_exhaustive]
 pub struct TargetRenderOptions {
     /// Sheet the target is printed on.
     ///
@@ -83,7 +84,11 @@ impl TargetRenderOptions {
 }
 
 /// Target-generation failures.
+///
+/// The variants are the same with and without the `fs` feature; only the
+/// file-writing helpers it gates produce [`Io`](Self::Io).
 #[derive(Debug)]
+#[non_exhaustive]
 pub enum TargetGenerationError {
     /// Margin value is negative or non-finite.
     InvalidMargin {
@@ -116,13 +121,12 @@ pub enum TargetGenerationError {
         /// Printable area in millimeters, `[width, height]`.
         printable_mm: [f64; 2],
     },
-    /// File I/O error during target writing.
-    #[cfg(feature = "std")]
+    /// File I/O error while writing a target file (the `write_target_*`
+    /// helpers of the `fs` feature).
     Io(std::io::Error),
-    /// Image encoding error.
-    Image(image::ImageError),
-    /// PNG-specific encoding error.
-    PngEncoding(EncodingError),
+    /// Encoding the PNG raster failed;
+    /// [`source`](std::error::Error::source) is the encoder's error.
+    Encoding(Box<dyn std::error::Error + Send + Sync>),
 }
 
 impl std::fmt::Display for TargetGenerationError {
@@ -154,10 +158,8 @@ impl std::fmt::Display for TargetGenerationError {
                 "target needs {} x {} mm but the printable area is only {} x {} mm",
                 content_mm[0], content_mm[1], printable_mm[0], printable_mm[1]
             ),
-            #[cfg(feature = "std")]
             Self::Io(err) => write!(f, "failed to write target output: {err}"),
-            Self::Image(err) => write!(f, "failed to encode target image: {err}"),
-            Self::PngEncoding(err) => write!(f, "failed to encode PNG target: {err}"),
+            Self::Encoding(err) => write!(f, "failed to encode PNG target: {err}"),
         }
     }
 }
@@ -165,10 +167,8 @@ impl std::fmt::Display for TargetGenerationError {
 impl std::error::Error for TargetGenerationError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
-            #[cfg(feature = "std")]
             Self::Io(err) => Some(err),
-            Self::Image(err) => Some(err),
-            Self::PngEncoding(err) => Some(err),
+            Self::Encoding(err) => Some(err.as_ref()),
             Self::InvalidMargin { .. }
             | Self::InvalidDpi { .. }
             | Self::InvalidPageSize { .. }
@@ -178,22 +178,9 @@ impl std::error::Error for TargetGenerationError {
     }
 }
 
-#[cfg(feature = "std")]
 impl From<std::io::Error> for TargetGenerationError {
     fn from(value: std::io::Error) -> Self {
         Self::Io(value)
-    }
-}
-
-impl From<image::ImageError> for TargetGenerationError {
-    fn from(value: image::ImageError) -> Self {
-        Self::Image(value)
-    }
-}
-
-impl From<EncodingError> for TargetGenerationError {
-    fn from(value: EncodingError) -> Self {
-        Self::PngEncoding(value)
     }
 }
 
@@ -348,7 +335,7 @@ impl TargetLayout {
     }
 
     /// Write a printable SVG target to disk.
-    #[cfg(feature = "std")]
+    #[cfg(feature = "fs")]
     pub fn write_target_svg(
         &self,
         path: &Path,
@@ -478,7 +465,7 @@ impl TargetLayout {
     ///
     /// This always writes PNG bytes and embeds the requested `dpi` as PNG
     /// physical pixel dimensions (`pHYs`) so the output preserves print scale.
-    #[cfg(feature = "std")]
+    #[cfg(feature = "fs")]
     pub fn write_target_png(
         &self,
         path: &Path,
@@ -552,7 +539,7 @@ impl TargetLayout {
     }
 
     /// Write a DXF target to disk. See [`TargetLayout::render_target_dxf`].
-    #[cfg(feature = "std")]
+    #[cfg(feature = "fs")]
     pub fn write_target_dxf(&self, path: &Path) -> Result<(), TargetGenerationError> {
         let dxf = self.render_target_dxf();
         if let Some(parent) = path.parent()
@@ -865,8 +852,9 @@ fn encode_png<W: std::io::Write>(
         unit: Unit::Meter,
     }));
 
-    let mut writer = encoder.write_header()?;
-    writer.write_image_data(image.as_raw())?;
+    let encoding = |error: png::EncodingError| TargetGenerationError::Encoding(Box::new(error));
+    let mut writer = encoder.write_header().map_err(encoding)?;
+    writer.write_image_data(image.as_raw()).map_err(encoding)?;
     Ok(())
 }
 

@@ -13,6 +13,7 @@ use crate::ring::radial_profile;
 /// Outcome category for robust inner ellipse fitting.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[non_exhaustive]
 pub enum InnerFitStatus {
     /// Inner ellipse fit is valid and accepted by quality gates.
     Ok,
@@ -25,6 +26,7 @@ pub enum InnerFitStatus {
 /// Stable reject/failure code for inner fit.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[non_exhaustive]
 pub enum InnerFitReason {
     /// Inner radius estimate returned a non-OK status.
     EstimateNotOk,

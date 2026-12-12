@@ -270,9 +270,9 @@ decode = cfg.decode
 decode.min_decode_contrast = 0.02
 cfg.decode = decode
 
-# Or use convenience aliases for common one-field tweaks.
-cfg.completion_enable = False
-cfg.homography_inlier_threshold_px = 4.0
+completion = cfg.completion
+completion.enable = False
+cfg.completion = completion
 
 snapshot = cfg.to_dict()
 # Stage tuning nests under "advanced" in the wire view.
@@ -290,8 +290,7 @@ How Python `DetectConfig` behaves:
   `proposal`, `id_correction`, …) lives under the `advanced` object.
 - Section getters such as `cfg.decode`, `cfg.inner_fit`, and `cfg.self_undistort`
   stay flat on the Python `DetectConfig` object — they return copies. Reassign
-  the section after editing it, or use a convenience alias such as
-  `cfg.completion_enable = False`. (The flat Python accessors map onto the nested
+  the section after editing it. (The flat Python accessors map onto the nested
   `advanced` wire fields automatically.)
 - `cfg.scale` selects the scale strategy every `Detector` method runs:
   `FixedScale(MarkerScalePrior)` (the default, `14-66` px outer diameter),
@@ -351,15 +350,6 @@ Deeper theory and Rust-side derivation details:
 | `cfg.dedup_radius` | `6.0` | Final marker merge radius in pixels. Raise only if duplicate fits survive; lower if nearby valid markers merge incorrectly. |
 | `cfg.max_aspect_ratio` | `3.0` | Rejects very elongated ellipses. Tighten when false positives are obviously non-circular; loosen only for extreme perspective. |
 | `cfg.use_global_filter` | `True` | Enables homography-based outlier rejection. Turn it off when debugging local fits or when you want to inspect raw pre-homography detections. |
-
-### Convenience Aliases
-
-| Alias | Expands to | When to use it |
-|---|---|---|
-| `cfg.completion_enable` | `cfg.completion.enable` | Quick toggle for homography-guided completion |
-| `cfg.self_undistort_enable` | `cfg.self_undistort is not None` | Quick toggle: `True` sets a default `SelfUndistortConfig`, `False` sets `None` |
-| `cfg.inner_fit_required` | `cfg.inner_fit.require_inner_fit` | Promote missing inner fits from soft penalty to hard reject |
-| `cfg.homography_inlier_threshold_px` | `cfg.ransac_homography.inlier_threshold` | Tighten or loosen global homography inlier gating |
 
 ### `scale`
 
@@ -563,7 +553,7 @@ Controls global homography fitting from decoded markers.
 ### `self_undistort`
 
 Controls the optional one-parameter division-model self-undistort flow.
-Setting `cfg.self_undistort` (or `cfg.self_undistort_enable = True`) makes
+Setting `cfg.self_undistort` (for example to `ringgrid.SelfUndistortConfig()`) makes
 `Detector.detect(...)` estimate distortion first. It needs `FixedScale`, and
 `Detector.detect_with_mapper(...)` raises `ValueError` while it is set: a mapper
 and self-undistort are competing distortion models.
@@ -626,9 +616,9 @@ inner ring.
 Typical tuning sequence:
 
 - Known scale: tighten the `FixedScale` prior (`cfg.scale = ringgrid.FixedScale(prior)`) before touching low-level proposal thresholds.
-- Good local fits but unstable global cleanup: tighten `cfg.homography_inlier_threshold_px`.
-- Distorted scenes without calibration: try `cfg.self_undistort_enable = True`.
-- Want direct detections only: set `cfg.completion_enable = False`.
+- Good local fits but unstable global cleanup: tighten `cfg.ransac_homography.inlier_threshold`.
+- Distorted scenes without calibration: try `cfg.self_undistort = ringgrid.SelfUndistortConfig()`.
+- Want direct detections only: set `cfg.completion.enable` to `False`.
 
 ## Choosing the Scale Strategy
 
@@ -650,6 +640,9 @@ Tier objects:
 - `ScaleTiers([...])`
 - Presets: `ScaleTiers.four_tier_wide()`, `ScaleTiers.two_tier_standard()`
 - Single-pass equivalent: `ScaleTiers.single(MarkerScalePrior(...))`
+- Serialization is the native form shared with Rust, WebAssembly and C:
+  `tiers.to_list()` gives `[{"prior": {"diameter_min_px": ..., "diameter_max_px": ...}}, ...]`
+  and `ScaleTiers.from_list(...)` reads it back.
 
 ### Practical Recipes
 

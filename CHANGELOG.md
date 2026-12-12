@@ -224,7 +224,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     `AdaptiveScale(hint)` / `TiersScale(tiers)` and call `detect`, and use
     `detect_with_diagnostics(image, mapper=None)`. `DetectConfig.marker_scale`
     is removed (`cfg.scale = FixedScale(prior)`). `AdaptiveScale` validates its
-    hint and `FixedScale` / `TiersScale` their argument types.
+    hint and `FixedScale` / `TiersScale` their argument types. `FixedScale()`
+    takes its default prior from the native `MarkerScalePrior::default()`
+    instead of repeating 14-66 px.
+  - Python: one way per setting. The flat shortcuts `cfg.completion_enable`,
+    `cfg.inner_fit_required`, `cfg.homography_inlier_threshold_px` and
+    `cfg.self_undistort_enable` are removed: set the section field
+    (`cfg.completion`, `cfg.inner_fit`, `cfg.ransac_homography`) or
+    `cfg.self_undistort`. The deprecated `ProposalDiagnostics` alias of
+    `ProposalResult` is removed.
+  - Python: `ScaleTier` / `ScaleTiers` serialize in the native form shared with
+    Rust and the other bindings: `ScaleTier.to_dict()` is `{"prior": {...}}`,
+    and `ScaleTiers.to_dict` / `from_dict` (`{"tiers": [{"diameter_min_px":
+    ...}]}`) become `ScaleTiers.to_list` / `from_list`
+    (`[{"prior": {...}}, ...]`).
     `TargetLayout.coded_hex` / `coded_rect` take `code_period=` and
     `TargetLayout.with_code_period(k)` re-codes a target. Detection, proposals
     and target rendering release the GIL, so detections on several Python

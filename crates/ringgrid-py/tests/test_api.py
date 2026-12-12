@@ -42,7 +42,8 @@ README_SCALAR_NAMES = (
     "use_global_filter",
 )
 
-README_ALIAS_NAMES = (
+#: Removed flat shortcuts: each duplicated a section field (one way per thing).
+REMOVED_ALIAS_NAMES = (
     "completion_enable",
     "self_undistort_enable",
     "inner_fit_required",
@@ -286,11 +287,17 @@ def test_detect_config_curated_properties_and_dict_roundtrip() -> None:
     assert "decode" in baseline["advanced"]
     assert "completion" in baseline["advanced"]
 
-    cfg.completion_enable = False
+    completion = cfg.completion
+    completion.enable = False
+    cfg.completion = completion
     cfg.use_global_filter = False
     cfg.circle_refinement = ringgrid.CircleRefinementMethod.PROJECTIVE_CENTER
-    cfg.inner_fit_required = True
-    cfg.homography_inlier_threshold_px = 4.0
+    inner_fit = cfg.inner_fit
+    inner_fit.require_inner_fit = True
+    cfg.inner_fit = inner_fit
+    ransac = cfg.ransac_homography
+    ransac.inlier_threshold = 4.0
+    cfg.ransac_homography = ransac
 
     d = cfg.to_dict()
     adv = d["advanced"]
@@ -453,7 +460,9 @@ def test_detect_config_to_dict_matches_native_dump_after_mixed_overlays() -> Non
         json.dumps({"advanced": {"decode": native_decode.to_dict()}})
     )
 
-    cfg.completion_enable = False
+    completion = cfg.completion
+    completion.enable = False
+    cfg.completion = completion
     native_completion = ringgrid.CompletionConfig.from_dict(
         json.loads(native.dump_json())["advanced"]["completion"]
     )
@@ -544,8 +553,10 @@ def test_readme_detect_config_field_guide_covers_python_surface() -> None:
         assert scalar in flattened, f"missing config scalar: {scalar}"
         assert f"`cfg.{scalar}`" in readme
 
-    for alias in README_ALIAS_NAMES:
-        assert f"`cfg.{alias}`" in readme
+    for alias in REMOVED_ALIAS_NAMES:
+        assert f"cfg.{alias}" not in readme
+        assert not hasattr(cfg, alias)
+    assert not hasattr(ringgrid, "ProposalDiagnostics")
 
 
 def test_detector_constructor_and_classmethods() -> None:
@@ -576,7 +587,9 @@ def test_detector_refreshes_native_core_after_config_update() -> None:
     detector = ringgrid.Detector(cfg)
 
     before_version = detector._core_config_version
-    cfg.completion_enable = not cfg.completion_enable
+    completion = cfg.completion
+    completion.enable = not completion.enable
+    cfg.completion = completion
     assert cfg._version > before_version
     assert detector._core_config_version == before_version
 
@@ -589,7 +602,9 @@ def test_detector_refreshes_native_core_after_config_update() -> None:
 def _make_detector() -> ringgrid.Detector:
     board = ringgrid.TargetLayout.default_hex()
     cfg = ringgrid.DetectConfig(board)
-    cfg.completion_enable = False
+    completion = cfg.completion
+    completion.enable = False
+    cfg.completion = completion
     cfg.use_global_filter = False
     return ringgrid.Detector(cfg)
 
@@ -934,8 +949,8 @@ def test_detect_with_mapper_camera_and_division() -> None:
 
 def test_scale_tier_and_scale_tiers_roundtrip() -> None:
     tier = ringgrid.ScaleTier(diameter_min_px=12.0, diameter_max_px=48.0)
-    tier_roundtrip = ringgrid.ScaleTier.from_dict(tier.to_dict())
-    assert tier_roundtrip.to_dict() == tier.to_dict()
+    assert tier.to_dict() == {"prior": {"diameter_min_px": 12.0, "diameter_max_px": 48.0}}
+    assert ringgrid.ScaleTier.from_dict(tier.to_dict()) == tier
 
     tiers = ringgrid.ScaleTiers(
         tiers=[
@@ -943,8 +958,30 @@ def test_scale_tier_and_scale_tiers_roundtrip() -> None:
             ringgrid.ScaleTier(diameter_min_px=26.0, diameter_max_px=72.0),
         ]
     )
-    tiers_roundtrip = ringgrid.ScaleTiers.from_dict(tiers.to_dict())
-    assert tiers_roundtrip.to_dict() == tiers.to_dict()
+    assert ringgrid.ScaleTiers.from_list(tiers.to_list()) == tiers
+    assert not hasattr(ringgrid.ScaleTiers, "to_dict")
+    with pytest.raises(TypeError):
+        ringgrid.ScaleTiers.from_list({"tiers": []})  # type: ignore[arg-type]
+
+    # The canonical form is the native one: what the presets and a tiers-mode
+    # config carry, and what the WebAssembly and C bindings exchange.
+    from ringgrid._ringgrid import scale_tiers_two_tier_standard_json
+
+    native = json.loads(scale_tiers_two_tier_standard_json())
+    assert ringgrid.ScaleTiers.two_tier_standard().to_list() == native
+    cfg = ringgrid.DetectConfig(ringgrid.TargetLayout.default_hex())
+    cfg.scale = ringgrid.TiersScale(tiers)
+    assert cfg.to_dict()["scale"]["tiers"] == tiers.to_list()
+
+
+def test_fixed_scale_default_comes_from_the_native_prior() -> None:
+    from ringgrid._ringgrid import default_marker_scale_prior_json
+
+    native = json.loads(default_marker_scale_prior_json())
+    assert ringgrid.FixedScale().prior.to_dict() == native
+    # A fresh config's default scale is the same prior.
+    cfg = ringgrid.DetectConfig(ringgrid.TargetLayout.default_hex())
+    assert cfg.scale == ringgrid.FixedScale()
 
 
 def test_scale_modes_round_trip_through_the_native_config() -> None:
@@ -975,13 +1012,13 @@ def test_scale_modes_round_trip_through_the_native_config() -> None:
 def test_self_undistort_is_off_until_set() -> None:
     cfg = ringgrid.DetectConfig(ringgrid.TargetLayout.default_hex())
     assert cfg.self_undistort is None
-    assert cfg.self_undistort_enable is False
     assert cfg.to_dict()["self_undistort"] is None
 
-    cfg.self_undistort_enable = True
+    cfg.self_undistort = ringgrid.SelfUndistortConfig()
     assert cfg.self_undistort == ringgrid.SelfUndistortConfig()
+    assert cfg.to_dict()["self_undistort"] is not None
     cfg.self_undistort = None
-    assert cfg.self_undistort_enable is False
+    assert cfg.self_undistort is None
 
 
 def _detect_with_scale(scale: ringgrid.ScaleMode) -> ringgrid.DetectionResult:

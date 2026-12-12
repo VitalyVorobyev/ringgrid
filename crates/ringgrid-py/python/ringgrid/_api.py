@@ -31,6 +31,7 @@ from ._ringgrid import (
     canonical_target_spec_json as _canonical_target_spec_json,
     coded_hex_target_json as _coded_hex_target_json,
     coded_rect_target_json as _coded_rect_target_json,
+    default_marker_scale_prior_json as _default_marker_scale_prior_json,
     plain_hex_target_json as _plain_hex_target_json,
     plain_rect_target_json as _plain_rect_target_json,
     target_fiducial_dots_mm as _target_fiducial_dots_mm,
@@ -706,7 +707,11 @@ class MarkerScalePrior:
 
 @dataclass(slots=True)
 class ScaleTier:
-    """One adaptive detection tier, parameterized by marker diameter range."""
+    """One detection tier, parameterized by marker diameter range.
+
+    Serializes as the native ``ScaleTier``: ``{"prior": {"diameter_min_px": ...,
+    "diameter_max_px": ...}}``.
+    """
 
     diameter_min_px: float
     diameter_max_px: float
@@ -721,22 +726,28 @@ class ScaleTier:
 
     @classmethod
     def from_dict(cls, data: Mapping[str, Any]) -> "ScaleTier":
-        data = _require_mapping(data, name="data")
-        return cls(
-            diameter_min_px=float(data["diameter_min_px"]),
-            diameter_max_px=float(data["diameter_max_px"]),
-        )
+        """Parse the native form ``{"prior": {...}}``."""
+        prior = MarkerScalePrior.from_dict(_require_mapping(data, name="data")["prior"])
+        return cls(diameter_min_px=prior.diameter_min_px, diameter_max_px=prior.diameter_max_px)
 
     def to_dict(self) -> dict[str, Any]:
-        return {
-            "diameter_min_px": float(self.diameter_min_px),
-            "diameter_max_px": float(self.diameter_max_px),
-        }
+        """The native form ``{"prior": {...}}``."""
+        prior = MarkerScalePrior(
+            diameter_min_px=float(self.diameter_min_px),
+            diameter_max_px=float(self.diameter_max_px),
+        )
+        return {"prior": prior.to_dict()}
 
 
 @dataclass(slots=True)
 class ScaleTiers:
-    """Ordered scale tiers for explicit multi-scale adaptive detection."""
+    """Ordered scale tiers for explicit multi-scale detection.
+
+    Serializes as the native ``ScaleTiers``: a list of tiers,
+    ``[{"prior": {...}}, ...]`` (:meth:`to_list` / :meth:`from_list`), the
+    ``tiers`` value of a ``{"mode": "tiers"}`` scale and the form the
+    WebAssembly and C presets return.
+    """
 
     tiers: list[ScaleTier]
 
@@ -751,17 +762,15 @@ class ScaleTiers:
         self.tiers = normalized
 
     @classmethod
-    def from_dict(cls, data: Mapping[str, Any]) -> "ScaleTiers":
-        data = _require_mapping(data, name="data")
-        raw_tiers = data.get("tiers")
-        if not isinstance(raw_tiers, list):
-            raise TypeError("data['tiers'] must be a list")
-        return cls(
-            tiers=[ScaleTier.from_dict(_require_mapping(tier, name="tier")) for tier in raw_tiers]
-        )
+    def from_list(cls, data: list[Mapping[str, Any]]) -> "ScaleTiers":
+        """Parse the native form ``[{"prior": {...}}, ...]``."""
+        if not isinstance(data, list):
+            raise TypeError("data must be a list of tiers")
+        return cls(tiers=[ScaleTier.from_dict(tier) for tier in data])
 
-    def to_dict(self) -> dict[str, Any]:
-        return {"tiers": [tier.to_dict() for tier in self.tiers]}
+    def to_list(self) -> list[dict[str, Any]]:
+        """The native form ``[{"prior": {...}}, ...]``."""
+        return [tier.to_dict() for tier in self.tiers]
 
     @classmethod
     def four_tier_wide(cls) -> "ScaleTiers":
@@ -788,30 +797,19 @@ class ScaleTiers:
 
     @classmethod
     def _from_native(cls, tiers_json: str) -> "ScaleTiers":
-        """Parse the native ``ScaleTiers`` JSON (``[{"prior": {...}}, ...]``)."""
-        return cls._from_native_list(json.loads(tiers_json))
-
-    @classmethod
-    def _from_native_list(cls, data: Any) -> "ScaleTiers":
-        return cls(
-            tiers=[
-                ScaleTier.from_dict(_require_mapping(tier, name="tier")["prior"])
-                for tier in data
-            ]
-        )
+        return cls.from_list(json.loads(tiers_json))
 
 
 @dataclass(slots=True)
 class FixedScale:
     """``ScaleMode`` ``fixed``: one detection pass for a marker-diameter range.
 
-    The default scale strategy (``MarkerScalePrior()`` defaults, 14-66 px);
-    every scale-dependent stage parameter is derived from ``prior``.
+    The default scale strategy; ``prior`` defaults to the native
+    ``MarkerScalePrior::default()`` (14-66 px). Every scale-dependent stage
+    parameter is derived from ``prior``.
     """
 
-    prior: MarkerScalePrior = field(
-        default_factory=lambda: MarkerScalePrior(diameter_min_px=14.0, diameter_max_px=66.0)
-    )
+    prior: MarkerScalePrior = field(default_factory=lambda: _default_marker_scale_prior())
 
     def __post_init__(self) -> None:
         if not isinstance(self.prior, MarkerScalePrior):
@@ -855,8 +853,12 @@ class TiersScale:
     def to_dict(self) -> dict[str, Any]:
         return {
             "mode": "tiers",
-            "tiers": [{"prior": tier.to_dict()} for tier in self.tiers.tiers],
+            "tiers": self.tiers.to_list(),
         }
+
+
+def _default_marker_scale_prior() -> MarkerScalePrior:
+    return MarkerScalePrior.from_dict(json.loads(_default_marker_scale_prior_json()))
 
 
 #: Scale strategy of :attr:`DetectConfig.scale` (the native ``ScaleMode``).
@@ -872,7 +874,7 @@ def _scale_mode_from_dict(data: Mapping[str, Any]) -> ScaleMode:
         hint = data.get("hint_diameter_px")
         return AdaptiveScale(hint_diameter_px=None if hint is None else float(hint))
     if mode == "tiers":
-        return TiersScale(tiers=ScaleTiers._from_native_list(data["tiers"]))
+        return TiersScale(tiers=ScaleTiers.from_list(data["tiers"]))
     raise ValueError(f"unknown scale mode: {mode!r}")
 
 
@@ -1525,10 +1527,6 @@ class ProposalResult:
             title=title,
             alpha=alpha,
         )
-
-
-# Backward-compatible alias for code using the old name.
-ProposalDiagnostics = ProposalResult
 
 
 @dataclass(slots=True)
@@ -2458,22 +2456,6 @@ class DetectConfig:
             else:
                 self._resolved_cache[key] = copy.deepcopy(value)
 
-    def _patch_cached_section_field(self, section_name: str, field_name: str, value: Any) -> None:
-        if self._resolved_cache is None:
-            return
-        container = self._resolved_cache
-        if section_name in _ADVANCED_KEYS:
-            advanced = self._resolved_cache.get("advanced")
-            if not isinstance(advanced, dict):
-                self._refresh_snapshot()
-                return
-            container = advanced
-        section = container.get(section_name)
-        if not isinstance(section, dict):
-            self._refresh_snapshot()
-            return
-        section[field_name] = copy.deepcopy(value)
-
     def _apply_overlay(self, overlay: dict[str, Any], *, refresh: bool = False) -> None:
         payload = dict(overlay)
         self._core.apply_overlay_json(json.dumps(self._nest_overlay(payload)))
@@ -2481,19 +2463,6 @@ class DetectConfig:
             self._refresh_snapshot()
         else:
             self._patch_cached_overlay(payload)
-        self._version += 1
-
-    def _apply_section_field_overlay(
-        self,
-        section_name: str,
-        section: Any,
-        field_name: str,
-        value: Any,
-    ) -> None:
-        self._core.apply_overlay_json(
-            json.dumps(self._nest_overlay({section_name: section.to_dict()}))
-        )
-        self._patch_cached_section_field(section_name, field_name, value)
         self._version += 1
 
     @property
@@ -2709,44 +2678,6 @@ class DetectConfig:
         self._apply_overlay({"max_aspect_ratio": float(value)})
 
     @property
-    def inner_fit_required(self) -> bool:
-        return bool(self.inner_fit.require_inner_fit)
-
-    @inner_fit_required.setter
-    def inner_fit_required(self, value: bool) -> None:
-        section = self.inner_fit
-        parsed = bool(value)
-        section.require_inner_fit = parsed
-        self._apply_section_field_overlay("inner_fit", section, "require_inner_fit", parsed)
-
-    @property
-    def homography_inlier_threshold_px(self) -> float:
-        return float(self.ransac_homography.inlier_threshold)
-
-    @homography_inlier_threshold_px.setter
-    def homography_inlier_threshold_px(self, value: float) -> None:
-        section = self.ransac_homography
-        parsed = float(value)
-        section.inlier_threshold = parsed
-        self._apply_section_field_overlay(
-            "ransac_homography",
-            section,
-            "inlier_threshold",
-            parsed,
-        )
-
-    @property
-    def completion_enable(self) -> bool:
-        return bool(self.completion.enable)
-
-    @completion_enable.setter
-    def completion_enable(self, value: bool) -> None:
-        section = self.completion
-        parsed = bool(value)
-        section.enable = parsed
-        self._apply_section_field_overlay("completion", section, "enable", parsed)
-
-    @property
     def use_global_filter(self) -> bool:
         return bool(self._resolved_value("use_global_filter"))
 
@@ -2761,18 +2692,6 @@ class DetectConfig:
     @geometric_verify.setter
     def geometric_verify(self, value: bool) -> None:
         self._apply_overlay({"geometric_verify": bool(value)})
-
-    @property
-    def self_undistort_enable(self) -> bool:
-        """Whether :attr:`self_undistort` is set."""
-        return self.self_undistort is not None
-
-    @self_undistort_enable.setter
-    def self_undistort_enable(self, value: bool) -> None:
-        if not bool(value):
-            self.self_undistort = None
-        elif self.self_undistort is None:
-            self.self_undistort = SelfUndistortConfig()
 
 
 class Detector:
@@ -3279,7 +3198,6 @@ __all__ = [
     "DivisionModel",
     "Proposal",
     "ProposalResult",
-    "ProposalDiagnostics",
     "propose",
     "propose_with_heatmap",
     "DetectionResult",

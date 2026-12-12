@@ -925,6 +925,13 @@ fn update_config_json(
     serde_json::to_string(&config).map_err(py_value_error)
 }
 
+/// `MarkerScalePrior::default()` as JSON: the one definition of the default
+/// fixed scale (`FixedScale()` on the Python side).
+#[pyfunction]
+fn default_marker_scale_prior_json() -> PyResult<String> {
+    serde_json::to_string(&ringgrid::MarkerScalePrior::default()).map_err(py_value_error)
+}
+
 #[pyfunction]
 fn scale_tiers_four_tier_wide_json() -> PyResult<String> {
     scale_tiers_json(&ringgrid::ScaleTiers::four_tier_wide())
@@ -971,6 +978,7 @@ fn _ringgrid(m: &Bound<'_, PyModule>) -> PyResult<()> {
     )?)?;
     m.add_function(wrap_pyfunction!(resolve_config_json, m)?)?;
     m.add_function(wrap_pyfunction!(update_config_json, m)?)?;
+    m.add_function(wrap_pyfunction!(default_marker_scale_prior_json, m)?)?;
     m.add_function(wrap_pyfunction!(scale_tiers_four_tier_wide_json, m)?)?;
     m.add_function(wrap_pyfunction!(scale_tiers_two_tier_standard_json, m)?)?;
     Ok(())

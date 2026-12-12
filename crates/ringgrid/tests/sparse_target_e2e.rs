@@ -23,9 +23,9 @@ use std::num::NonZeroU32;
 
 use ringgrid::diagnostics::PhotometricStatus;
 use ringgrid::{
-    BoardFrame, CenterSource, CircleRefinementMethod, CodebookProfile, CodedRingSpec,
+    BoardFrame, CenterSource, CircleRefinementMethod, CodebookProfile, CodedRingSpec, DetectConfig,
     DetectionResult, Detector, HexGeometry, LatticeGeometry, MarkerCoding, MarkerScalePrior,
-    RectGeometry, RingGeometry, TargetLayout,
+    RectGeometry, RingGeometry, ScaleMode, TargetLayout,
 };
 use support::blur_scene::{BoardRaster, Psf, Scene, SceneSpec, expose, radiance_from_reflectance};
 
@@ -156,7 +156,10 @@ fn render(board: &BoardRaster, view: View) -> Scene {
 
 fn detector(target: &TargetLayout, view: View) -> Detector {
     let d = 2.0 * view.outer_radius_px as f32;
-    Detector::with_marker_scale(target.clone(), MarkerScalePrior::new(0.5 * d, 1.6 * d))
+    Detector::with_config(
+        DetectConfig::from_target(target.clone())
+            .with_scale(ScaleMode::Fixed(MarkerScalePrior::new(0.5 * d, 1.6 * d))),
+    )
 }
 
 /// A board cell as imaged.
@@ -549,9 +552,9 @@ fn views_with_too_few_codes_are_not_labeled() {
             let view = crop_view(&target, look, cells_across, 33.0);
             let scene = render(&board, view);
             let d = 2.0 * view.outer_radius_px as f32;
-            let result = Detector::with_marker_scale(
-                target.clone(),
-                MarkerScalePrior::new(0.8 * d, 1.25 * d),
+            let result = Detector::with_config(
+                DetectConfig::from_target(target.clone())
+                    .with_scale(ScaleMode::Fixed(MarkerScalePrior::new(0.8 * d, 1.25 * d))),
             )
             .detect(&scene.image)
             .expect("detect");
@@ -745,7 +748,7 @@ fn centre_run(target: &TargetLayout, printed: &TargetLayout, view: View) -> Cent
     let truth = Truth::of(&scene, target, None);
     let projective = detect_scene(target, &scene, view);
     let (photometric, diag) = photometric_detector(target, view)
-        .detect_with_diagnostics(&scene.image)
+        .detect_with_diagnostics(&scene.image, None)
         .expect("detect");
     CentreRun {
         tally: tally(&truth, target, &photometric),
@@ -878,7 +881,7 @@ fn an_unanchored_view_is_not_refined() {
         let view = crop_view(&target, board_point(&target, true), 4.0, 21.0);
         let scene = render(&BoardRaster::new(target.clone()), view);
         let (result, diag) = photometric_detector(&target, view)
-            .detect_with_diagnostics(&scene.image)
+            .detect_with_diagnostics(&scene.image, None)
             .expect("detect");
         let t = tally(&Truth::of(&scene, &target, None), &target, &result);
         print_row(&format!("{name} crop 4 cells, photometric"), &t);
@@ -968,7 +971,7 @@ fn projective_centres_by_origin_study() {
                     let scene = render(&BoardRaster::new(target.clone()), view);
                     let truth = Truth::of(&scene, &target, None);
                     let (result, diag) = detector(&target, view)
-                        .detect_with_diagnostics(&scene.image)
+                        .detect_with_diagnostics(&scene.image, None)
                         .expect("detect");
                     for (m, d) in result.detected_markers.iter().zip(&diag.markers) {
                         let Some(c) = truth.truth_cell(m.center) else {

@@ -50,7 +50,8 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use ringgrid::{
-    CenterSource, CircleRefinementMethod, DetectConfig, Detector, OriginDots, TargetLayout,
+    CenterSource, CircleRefinementMethod, DetectConfig, Detector, OriginDots, ScaleMode,
+    TargetLayout,
 };
 use support::blur_scene::{
     BlurForm, BoardRaster, Psf, Radiance, SceneSpec, apply_h, apply_psf, expose, radiance,
@@ -362,10 +363,8 @@ fn detector(
     outer_radius_px: f64,
     method: CircleRefinementMethod,
 ) -> Detector {
-    let mut config = DetectConfig::from_target_and_marker_diameter(
-        target.clone(),
-        (2.0 * outer_radius_px) as f32,
-    );
+    let mut config = DetectConfig::from_target(target.clone())
+        .with_scale(ScaleMode::fixed_diameter_px((2.0 * outer_radius_px) as f32));
     config.circle_refinement = method;
     Detector::with_config(config)
 }
@@ -1550,14 +1549,12 @@ fn blur_gradient_confidence() {
                     let rad = radiance(board, &spec);
                     let truth = Truth::new(target, &rad.h, spec.px_per_mm);
                     let scene = expose(&rad, &spec, 900 + i as u64);
-                    let mut config = DetectConfig::from_target_and_marker_diameter(
-                        target.clone(),
-                        (2.0 * radius) as f32,
-                    );
+                    let mut config = DetectConfig::from_target(target.clone())
+                        .with_scale(ScaleMode::fixed_diameter_px((2.0 * radius) as f32));
                     config.circle_refinement = CircleRefinementMethod::Photometric;
                     config.min_confidence = 0.0;
                     let (res, diag) = Detector::with_config(config)
-                        .detect_with_diagnostics(&scene.image)
+                        .detect_with_diagnostics(&scene.image, None)
                         .expect("detect");
                     let mut out = String::new();
                     let mut stats = Vec::new();

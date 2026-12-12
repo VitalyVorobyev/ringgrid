@@ -11,7 +11,7 @@ mod support;
 use image::Luma;
 use ringgrid::diagnostics::{DetectionDiagnostics, DetectionSource};
 use ringgrid::{
-    DetectConfig, DetectionResult, Detector, MarkerScalePrior, ScaleTiers, TargetLayout,
+    DetectConfig, DetectionResult, Detector, MarkerScalePrior, ScaleMode, ScaleTiers, TargetLayout,
 };
 use support::blur_scene::{BoardRaster, CenterStats, Scene, SceneSpec, apply_h, render, score};
 use support::golden_scenes::synthetic_coded_scene;
@@ -37,10 +37,12 @@ fn detect(
     outer_radius_px: f64,
 ) -> (DetectionResult, DetectionDiagnostics) {
     let d = 2.0 * outer_radius_px as f32;
-    let detector =
-        Detector::with_marker_scale(target.clone(), MarkerScalePrior::new(0.5 * d, 1.6 * d));
+    let detector = Detector::with_config(
+        DetectConfig::from_target(target.clone())
+            .with_scale(ScaleMode::Fixed(MarkerScalePrior::new(0.5 * d, 1.6 * d))),
+    );
     detector
-        .detect_with_diagnostics(&scene.image)
+        .detect_with_diagnostics(&scene.image, None)
         .expect("detect")
 }
 
@@ -303,9 +305,12 @@ fn distorted_edge_rings_without_a_decode_are_on_centre_or_dropped() {
     let scene = synthetic_coded_scene();
     let camera = scene.camera.expect("distorted scene");
     let h = scene.h.expect("synthetic ground truth");
-    let result = Detector::with_config(DetectConfig::from_target(scene.target.clone()))
-        .detect_multiscale(&scene.image, &ScaleTiers::four_tier_wide())
-        .expect("detect_multiscale");
+    let config = DetectConfig::from_target(scene.target.clone()).with_scale(ScaleMode::Tiers {
+        tiers: ScaleTiers::four_tier_wide(),
+    });
+    let result = Detector::with_config(config)
+        .detect(&scene.image)
+        .expect("four-tier detect");
     let mut n_identified = 0usize;
     let mut bad = Vec::new();
     for m in &result.detected_markers {

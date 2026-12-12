@@ -28,7 +28,7 @@ pub enum DetectionSource {
     FitDecoded,
     /// Marker was produced by the H-guided completion stage at a missing board ID.
     Completion,
-    /// Marker was produced by the seeded two-pass path (`detect_with_mapper`).
+    /// Marker was produced by the seeded two-pass path (a pixel mapper or self-undistort).
     /// The proposal seed came from pass-1 results; the fit ran with an active
     /// distortion mapper.
     SeededPass,

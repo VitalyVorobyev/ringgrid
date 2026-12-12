@@ -70,9 +70,10 @@ for m in &result.detected_markers {
 }
 ```
 
-When the marker diameter is roughly known, `Detector::with_marker_diameter_hint(target, px)`
-skips scale probing. For scenes with a wide marker-size range, use
-`detector.detect_adaptive(&image)`.
+`DetectConfig::scale` picks the scale strategy every call runs:
+`ScaleMode::fixed_diameter_px(px)` when the marker diameter is roughly known,
+`ScaleMode::Adaptive { hint_diameter_px: None }` for scenes with a wide
+marker-size range.
 
 ### Detection config
 
@@ -80,16 +81,15 @@ skips scale probing. For scenes with a wide marker-size range, use
 fields as needed:
 
 ```rust,no_run
-# use ringgrid::{DetectConfig, Detector, MarkerScalePrior, TargetLayout};
-let mut config = DetectConfig::from_target(TargetLayout::rect_24x24());
-config.marker_scale = MarkerScalePrior::from_nominal_diameter_px(32.0); // scale prior
-config.require_complete_board = true;   // plain targets: fail unless every cell is found
-config.self_undistort.enable = true;    // estimate & correct lens distortion
+# use ringgrid::{DetectConfig, Detector, ScaleMode, SelfUndistortConfig, TargetLayout};
+let mut config = DetectConfig::from_target(TargetLayout::rect_24x24())
+    .with_scale(ScaleMode::fixed_diameter_px(32.0)); // scale strategy
+config.self_undistort = Some(SelfUndistortConfig::default()); // estimate & correct lens distortion
 let detector = Detector::with_config(config);
 ```
 
-The most-used knobs are `marker_scale`, `circle_refinement`, `self_undistort`,
-and `require_complete_board`; per-stage tuning lives under `config.advanced`.
+The most-used knobs are `scale`, `circle_refinement` and `self_undistort`;
+per-stage tuning lives under `config.advanced`.
 See the [Configuration guide](https://vitalyvorobyev.github.io/ringgrid/book/configuration/detect-config.html).
 
 ### Detection result
@@ -105,7 +105,7 @@ See the [Configuration guide](https://vitalyvorobyev.github.io/ringgrid/book/con
 | `image_size`, `center_frame`, `homography_frame`, `self_undistort` | frame metadata + optional distortion model |
 
 Per-marker fit/decode metrics and RANSAC stats are an opt-in channel — call
-`detector.detect_with_diagnostics(&image)`. The result serializes to JSON via
+`detector.detect_with_diagnostics(&image, None)`. The result serializes to JSON via
 `serde`; the exact shape is in the [Detection Output Format](https://vitalyvorobyev.github.io/ringgrid/book/output-format.html).
 
 ## Photometric center refinement
@@ -249,7 +249,7 @@ all four constructors (`TargetLayout.plain_rect(14.0, 24, 24, 5.6, 2.8, dots=Tru
 
 For plain, no-dots targets there is no way to fix the origin, so a run is
 "successful" only when the **whole board** is detected — gate on
-`result.board_complete` (or set `require_complete_board`). Origin dots are placed
+`result.board_complete`. Origin dots are placed
 automatically (`fiducials = "auto"`) so the pattern always resolves orientation.
 
 ## Interfaces

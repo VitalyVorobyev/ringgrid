@@ -24,7 +24,9 @@ use std::collections::BTreeMap;
 use std::sync::{Mutex, OnceLock};
 
 use rand::{RngExt, SeedableRng};
-use ringgrid::{BoardFrame, DetectionResult, Detector, OriginDots, TargetLayout};
+use ringgrid::{
+    BoardFrame, DetectConfig, DetectionResult, Detector, OriginDots, ScaleMode, TargetLayout,
+};
 use support::blur_scene::{
     BlurForm, BoardRaster, DisplayRaster, DisplaySpec, Psf, Scene, SceneSpec, render,
 };
@@ -262,9 +264,12 @@ fn dots_in_view(target: &TargetLayout, s: &Scene, margin_px: f64) -> usize {
 }
 
 fn detect(target: &TargetLayout, s: &Scene, ring_diameter_px: f64) -> DetectionResult {
-    Detector::with_marker_diameter_hint(target.clone(), ring_diameter_px as f32)
-        .detect(&s.image)
-        .expect("detect")
+    Detector::with_config(
+        DetectConfig::from_target(target.clone())
+            .with_scale(ScaleMode::fixed_diameter_px(ring_diameter_px as f32)),
+    )
+    .detect(&s.image)
+    .expect("detect")
 }
 
 /// A reported board position more than a quarter spacing from the projection

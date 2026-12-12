@@ -14,7 +14,7 @@ sequentially so the timings are comparable).
 Strategies
 ----------
 adaptive              Primary. Published CLI ``ringgrid detect`` without
-                      ``--marker-diameter`` = ``Detector::detect_adaptive``
+                      ``--marker-diameter`` = ``ScaleMode::Adaptive``
                       (scale probe -> tiers -> candidate selection).
 adaptive_photometric  The same with ``--refine photometric``.
 A  old default        ``ringgrid-dev``, single pass, diameter [20, 56] px.

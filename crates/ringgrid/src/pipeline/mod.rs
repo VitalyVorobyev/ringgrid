@@ -6,12 +6,14 @@
 //! Algorithmic primitives live in `crate::detector`, `crate::ring`, and `crate::pixelmap`.
 //! The pipeline layer focuses on stage boundaries, call order, and data flow.
 //!
-//! Entry points (each returns a finished result, photometric centre
-//! refinement included when configured — once per call):
-//! - `detect_single_pass`: baseline detection
-//! - `detect_with_mapper`: baseline pass + seeded mapper pass
-//! - `detect_with_self_undistort`: baseline pass + estimate division-model mapper + optional rerun
-//! - `detect_multiscale`, `detect_adaptive*`: per-tier fit/decode, merge, one finalize
+//! Entry point: `detect(image, config, flow)` returns a finished result,
+//! photometric centre refinement included when configured — once per call.
+//! The `Flow` (resolved by the public API from `DetectConfig::scale`,
+//! `DetectConfig::self_undistort` and the caller's mapper) selects:
+//! - `SinglePass`: baseline detection
+//! - `Mapper`: baseline pass + seeded mapper pass
+//! - `SelfUndistort`: baseline pass + estimate division-model mapper + optional rerun
+//! - `Tiers`, `Adaptive`: per-tier fit/decode, merge, one finalize
 //!
 //! See `docs/pipeline_analysis.md` for a detailed architecture write-up.
 
@@ -45,9 +47,6 @@ pub(crate) use prelude::*;
 pub(crate) use result::{PipelineResult, seed_proposals};
 
 pub(crate) use proposals::{proposal_result_for_config, proposal_seeds_for_config};
-pub(crate) use run::{
-    detect_adaptive, detect_adaptive_with_hint, detect_multiscale, detect_single_pass,
-    detect_with_mapper, detect_with_self_undistort, select_adaptive_tiers,
-};
 #[cfg(feature = "study")]
-pub(crate) use run::{detect_adaptive_collecting_residuals, detect_collecting_residuals};
+pub(crate) use run::detect_collecting_residuals;
+pub(crate) use run::{Flow, detect, select_adaptive_tiers};

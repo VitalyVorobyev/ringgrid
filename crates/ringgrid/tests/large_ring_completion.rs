@@ -1,5 +1,5 @@
 //! Completion of large rings: a coded view whose rings are larger than the
-//! default scale prior's nominal size, detected through `detect_adaptive`
+//! default scale prior's nominal size, detected with `ScaleMode::Adaptive`
 //! with the default config (the published CLI without `--marker-diameter`).
 //!
 //! Adaptive detection fits each scale tier with its own prior but finalizes
@@ -16,7 +16,7 @@
 mod support;
 
 use ringgrid::diagnostics::DetectionSource;
-use ringgrid::{Detector, TargetLayout};
+use ringgrid::{DetectConfig, Detector, ScaleMode, TargetLayout};
 use support::blur_scene::{BoardRaster, SceneSpec, render, score};
 
 /// Outer ring radius (px) at the image centre: rings ~74 px across.
@@ -33,10 +33,12 @@ fn completion_refits_rings_larger_than_the_default_prior() {
     };
     let scene = render(&BoardRaster::new(target.clone()), &spec);
 
-    let mut detector = Detector::new(target.clone());
-    detector.config_mut().advanced.proposal.max_candidates = Some(MAX_PROPOSALS);
-    let (result, diag) = detector
-        .detect_adaptive_with_diagnostics(&scene.image)
+    let mut config = DetectConfig::from_target(target.clone()).with_scale(ScaleMode::Adaptive {
+        hint_diameter_px: None,
+    });
+    config.advanced.proposal.max_candidates = Some(MAX_PROPOSALS);
+    let (result, diag) = Detector::with_config(config)
+        .detect_with_diagnostics(&scene.image, None)
         .expect("detect");
     let n_completed = diag
         .markers

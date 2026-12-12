@@ -1,5 +1,5 @@
-//! Marker scale priors, multi-scale tiers, center-refinement selection, and
-//! proposal downscaling.
+//! Scale strategy ([`ScaleMode`]), marker scale priors, multi-scale tiers,
+//! center-refinement selection, and proposal downscaling.
 
 /// Center-correction strategy used after local fits are accepted.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
@@ -53,18 +53,17 @@ impl CircleRefinementMethod {
 /// Scale prior for marker diameter in detector working pixels.
 ///
 /// The detector uses this range to derive proposal radii, outer-edge search
-/// windows, ellipse validation bounds, and completion ROI. When the marker
-/// scale prior is set via [`DetectConfig::set_marker_scale_prior`] or a
-/// constructor, all scale-dependent parameters are auto-derived.
+/// windows, ellipse validation bounds, and completion ROI. Select it with
+/// [`ScaleMode::Fixed`] through
+/// [`DetectConfig::set_scale`](super::DetectConfig::set_scale), which
+/// re-derives every scale-dependent parameter.
 ///
 /// A single known size can be expressed with
 /// [`MarkerScalePrior::from_nominal_diameter_px`]. For scenes where markers
 /// vary in apparent size, use [`MarkerScalePrior::new`] with a range.
-///
-/// [`DetectConfig::set_marker_scale_prior`]: super::DetectConfig::set_marker_scale_prior
-#[derive(Debug, Clone, Copy, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
 #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
-#[serde(default)]
+#[serde(default, deny_unknown_fields)]
 pub struct MarkerScalePrior {
     /// Minimum expected marker outer diameter in pixels. Values below 4 px are raised to 4.
     #[cfg_attr(feature = "schemars", schemars(range(min = 4.0), extend("x-unit" = "px")))]
@@ -152,7 +151,9 @@ impl Default for MarkerScalePrior {
 /// Each tier covers a diameter range with a ratio of at most 3:1. Combine
 /// multiple tiers with [`ScaleTiers`] to cover scenes where markers span a
 /// wide range of apparent sizes.
-#[derive(Debug, Clone, Copy, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
+#[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
 pub struct ScaleTier {
     /// Marker outer diameter range for this tier (pixels).
     pub prior: MarkerScalePrior,
@@ -182,9 +183,11 @@ impl ScaleTier {
 /// - [`ScaleTiers::single`] — single-pass equivalent, no merge overhead
 /// - [`ScaleTiers::from_detected_radii`] — built from a scale-probe result
 ///
-/// See [`crate::Detector::detect_adaptive`] and
-/// [`crate::Detector::detect_multiscale`].
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+/// Run a tier set with [`ScaleMode::Tiers`];
+/// [`Detector::adaptive_tiers`](crate::Detector::adaptive_tiers) returns the
+/// tiers adaptive detection would pick for an image.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
 pub struct ScaleTiers(Vec<ScaleTier>);
 
 impl ScaleTiers {
@@ -295,6 +298,92 @@ impl ScaleTiers {
     }
 }
 
+/// How the detector searches for the markers' apparent size: the scale
+/// strategy of every detection call, selected by
+/// [`DetectConfig::set_scale`](super::DetectConfig::set_scale) and serialized
+/// as the config's `scale` field.
+///
+/// Every [`Detector`](crate::Detector) entry point honours it. Lens handling
+/// composes with [`Fixed`](Self::Fixed) only: a pixel mapper
+/// ([`Detector::detect_with_mapper`](crate::Detector::detect_with_mapper)) or
+/// [`DetectConfig::self_undistort`](super::DetectConfig::self_undistort)
+/// combined with
+/// [`Adaptive`](Self::Adaptive) or [`Tiers`](Self::Tiers) is rejected with
+/// [`DetectError::UnsupportedMode`](crate::DetectError::UnsupportedMode)
+/// rather than ignored.
+///
+/// JSON form (internally tagged by `mode`):
+///
+/// ```json
+/// {"mode": "fixed", "diameter_min_px": 14, "diameter_max_px": 66}
+/// {"mode": "adaptive", "hint_diameter_px": 32}
+/// {"mode": "tiers", "tiers": [{"prior": {"diameter_min_px": 14, "diameter_max_px": 42}}]}
+/// ```
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
+#[serde(tag = "mode", rename_all = "snake_case", deny_unknown_fields)]
+#[non_exhaustive]
+pub enum ScaleMode {
+    /// One detection pass for markers whose outer diameter lies in the given
+    /// range. Every scale-dependent stage parameter (proposal radii, edge
+    /// search window, ellipse bounds) is derived from it. The default, with
+    /// [`MarkerScalePrior::default`].
+    Fixed(MarkerScalePrior),
+    /// Robust scale search for an unknown marker size: several tier sets
+    /// (probe-selected, fixed presets, curated single-pass priors) are run,
+    /// the best-scoring result is kept, and the markers other candidates
+    /// labeled at cells it lacks in the same board placement are joined in.
+    ///
+    /// Ranking is deterministic: mapped markers, then homography support,
+    /// then decoded markers, then geometric quality.
+    Adaptive {
+        /// Approximate marker outer diameter in pixels. When set, a two-tier
+        /// bracket around `[0.5×, 1.5×]` the hint replaces the image scale
+        /// probe as the primary candidate; the fallback candidates still run.
+        #[cfg_attr(feature = "schemars", schemars(range(min = 0.0), extend("x-unit" = "px")))]
+        hint_diameter_px: Option<f32>,
+    },
+    /// An explicit set of scale tiers: one fit/decode pass per tier, a
+    /// size-consistency-aware merge, then labeling, completion and the final
+    /// homography once on the merged pool.
+    Tiers {
+        /// The ordered tier list.
+        tiers: ScaleTiers,
+    },
+}
+
+impl Default for ScaleMode {
+    fn default() -> Self {
+        Self::Fixed(MarkerScalePrior::default())
+    }
+}
+
+impl ScaleMode {
+    /// [`Fixed`](Self::Fixed) at one known marker outer diameter in pixels.
+    pub fn fixed_diameter_px(diameter_px: f32) -> Self {
+        Self::Fixed(MarkerScalePrior::from_nominal_diameter_px(diameter_px))
+    }
+
+    /// The mode's name, as its serialized `mode` tag.
+    pub(crate) fn name(&self) -> &'static str {
+        match self {
+            Self::Fixed(_) => "fixed",
+            Self::Adaptive { .. } => "adaptive",
+            Self::Tiers { .. } => "tiers",
+        }
+    }
+
+    /// The prior a config's own scale-dependent parameters are derived from:
+    /// the fixed prior, or the default prior for the multi-pass modes, whose
+    /// tiers derive their own.
+    pub(crate) fn base_prior(&self) -> MarkerScalePrior {
+        match self {
+            Self::Fixed(prior) => prior.normalized(),
+            Self::Adaptive { .. } | Self::Tiers { .. } => MarkerScalePrior::default(),
+        }
+    }
+}
+
 /// Controls optional image downscaling before proposal generation.
 ///
 /// When markers are large in the image, the proposal stage can be run on a
@@ -306,7 +395,7 @@ impl ScaleTiers {
 #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum ProposalDownscale {
-    /// Auto-select downscale factor from `marker_scale.diameter_min_px`.
+    /// Auto-select downscale factor from the scale prior's `diameter_min_px`.
     ///
     /// `factor = clamp(floor(d_min / 14.0), 1, 4)`. Ensures markers remain
     /// at least ~7 px diameter after downscaling, which is sufficient for

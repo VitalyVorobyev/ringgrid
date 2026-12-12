@@ -10,7 +10,9 @@ mod support;
 use std::sync::OnceLock;
 
 use image::GrayImage;
-use ringgrid::{BoardFrame, DetectionResult, Detector, OriginDots, TargetLayout};
+use ringgrid::{
+    BoardFrame, DetectConfig, DetectionResult, Detector, OriginDots, ScaleMode, TargetLayout,
+};
 use support::blur_scene::{BlurForm, BoardRaster, Psf, Scene, SceneSpec, render};
 
 /// Raster density of the boards the camera images are resampled from: two or
@@ -148,7 +150,10 @@ fn scene(board: &BoardRaster, view: &View, seed: u64) -> Scene {
 
 fn detect(target: &TargetLayout, image: &GrayImage, view: &View) -> DetectionResult {
     let d_px = 2.0 * f64::from(target.outer_draw_radius_mm()) * view.px_per_mm;
-    let detector = Detector::with_marker_diameter_hint(target.clone(), d_px as f32);
+    let detector = Detector::with_config(
+        DetectConfig::from_target(target.clone())
+            .with_scale(ScaleMode::fixed_diameter_px(d_px as f32)),
+    );
     detector.detect(image).expect("detect")
 }
 

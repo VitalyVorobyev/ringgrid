@@ -18,6 +18,9 @@ pub use self_undistort::{SelfUndistortConfig, SelfUndistortResult};
 /// must be approximate inverses of each other. Return `None` if a point
 /// cannot be mapped (e.g. it falls outside the valid distortion domain).
 ///
+/// Mappers are `Send + Sync`: detection may call one from several threads at
+/// once (the `parallel` feature runs per-marker work on a thread pool).
+///
 /// Built-in implementations: [`CameraModel`] (Brown-Conrady radial-tangential)
 /// and [`DivisionModel`] (single-parameter division model).
 ///
@@ -37,7 +40,7 @@ pub use self_undistort::{SelfUndistortConfig, SelfUndistortResult};
 ///     }
 /// }
 /// ```
-pub trait PixelMapper {
+pub trait PixelMapper: Send + Sync {
     /// Map from image (distorted) pixel coordinates to working coordinates.
     fn image_to_working_pixel(&self, image_xy: [f64; 2]) -> Option<[f64; 2]>;
     /// Map from working coordinates back to image (distorted) pixel coordinates.

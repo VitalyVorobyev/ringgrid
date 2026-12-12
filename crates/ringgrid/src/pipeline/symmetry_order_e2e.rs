@@ -48,14 +48,19 @@ fn detection_is_independent_of_symmetry_order() {
     ];
     for (name, scene) in &scenes {
         let detector = Detector::new(scene.target.clone());
+        let adaptive = Detector::with_config(
+            crate::DetectConfig::from_target(scene.target.clone()).with_scale(
+                crate::ScaleMode::Adaptive {
+                    hint_diameter_px: None,
+                },
+            ),
+        );
         check(&format!("{name} single"), || {
             detector.detect(&scene.image).expect("detect")
         });
         if scene.target.is_coded() && !cfg!(debug_assertions) {
             check(&format!("{name} adaptive"), || {
-                detector
-                    .detect_adaptive(&scene.image)
-                    .expect("detect_adaptive")
+                adaptive.detect(&scene.image).expect("adaptive detect")
             });
         }
         if let Some(camera) = scene.camera {

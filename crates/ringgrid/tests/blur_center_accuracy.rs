@@ -9,7 +9,7 @@
 
 mod support;
 
-use ringgrid::{CircleRefinementMethod, DetectConfig, Detector, TargetLayout};
+use ringgrid::{CircleRefinementMethod, DetectConfig, Detector, ScaleMode, TargetLayout};
 use support::blur_scene::{BoardRaster, CenterStats, SceneSpec, render, score};
 
 const BLURS: [f64; 5] = [0.8, 1.5, 2.5, 3.0, 4.0];
@@ -23,10 +23,17 @@ fn wide_code_print() -> TargetLayout {
 }
 const TILTS: [f64; 3] = [0.0, 20.0, 30.0];
 
+/// An adaptive-scale detector for the nominal default board.
 fn detector(method: CircleRefinementMethod) -> Detector {
-    let mut config = DetectConfig::from_target(TargetLayout::default_hex());
+    let mut config = adaptive_config();
     config.circle_refinement = method;
     Detector::with_config(config)
+}
+
+fn adaptive_config() -> DetectConfig {
+    DetectConfig::from_target(TargetLayout::default_hex()).with_scale(ScaleMode::Adaptive {
+        hint_diameter_px: None,
+    })
 }
 
 fn method_name(method: CircleRefinementMethod) -> &'static str {
@@ -57,7 +64,7 @@ fn run_cell(
             let mut spec = SceneSpec::with_contrast(blur, tilt, seed * 31 + k as u64, contrast());
             spec.tilt_axis_deg += 50.0 * seed as f64;
             let scene = render(board, &spec);
-            let result = det.detect_adaptive(&scene.image).expect("detect");
+            let result = det.detect(&scene.image).expect("detect");
             stats.merge(&score(
                 &scene,
                 &board.target,
@@ -127,8 +134,8 @@ fn acceptance_case(
 ) -> (CenterStats, Vec<usize>, Vec<usize>) {
     let spec = SceneSpec::with_contrast(blur, tilt, 7, contrast);
     let scene = render(board, &spec);
-    let mut config =
-        DetectConfig::from_target_and_marker_diameter(TargetLayout::default_hex(), 37.0);
+    let mut config = DetectConfig::from_target(TargetLayout::default_hex())
+        .with_scale(ScaleMode::fixed_diameter_px(37.0));
     config.circle_refinement = CircleRefinementMethod::ProjectiveCenter;
     let baseline = Detector::with_config(config.clone())
         .detect(&scene.image)
@@ -215,7 +222,7 @@ fn blur_center_benchmark() {
 fn blur_center_without_code_band() {
     let with_code = BoardRaster::new(TargetLayout::default_hex());
     let without_code = BoardRaster::with_code_band(TargetLayout::default_hex(), false);
-    let mut config = DetectConfig::from_target(TargetLayout::default_hex());
+    let mut config = adaptive_config();
     config.advanced.use_global_filter = false;
     config.advanced.completion.enable = false;
     for method in [
@@ -262,7 +269,7 @@ fn worst_photometric_markers() {
     for (k, &tilt) in TILTS.iter().enumerate() {
         let spec = SceneSpec::with_contrast(blur, tilt, k as u64, contrast());
         let scene = render(&board, &spec);
-        let (res, diag) = det.detect_adaptive_with_diagnostics(&scene.image).unwrap();
+        let (res, diag) = det.detect_with_diagnostics(&scene.image, None).unwrap();
         let mut rows: Vec<_> = res
             .detected_markers
             .iter()
@@ -358,8 +365,8 @@ type PerMarker = (Vec<[f64; 2]>, [[f64; 2]; 2]);
 fn scene_covariance_monte_carlo() {
     use std::collections::BTreeMap;
     let board = BoardRaster::new(wide_code_print());
-    let mut config =
-        DetectConfig::from_target_and_marker_diameter(TargetLayout::default_hex(), 37.0);
+    let mut config = DetectConfig::from_target(TargetLayout::default_hex())
+        .with_scale(ScaleMode::fixed_diameter_px(37.0));
     config.circle_refinement = CircleRefinementMethod::Photometric;
     let det = Detector::with_config(config);
     for (blur, contrast) in [(0.8, 40.0), (1.5, 40.0), (3.0, 80.0)] {

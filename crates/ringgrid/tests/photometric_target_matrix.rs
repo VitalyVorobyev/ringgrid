@@ -59,7 +59,7 @@ use std::num::NonZeroU32;
 use ringgrid::{
     BoardFrame, CenterSource, CircleRefinementMethod, CodebookProfile, CodedRingSpec, DetectConfig,
     DetectedMarker, DetectionResult, Detector, HexGeometry, LatticeGeometry, MarkerCoding,
-    OriginDots, RingGeometry, TargetLayout,
+    OriginDots, RingGeometry, ScaleMode, TargetLayout,
 };
 use support::blur_scene::{BoardRaster, Psf, Radiance, SceneSpec, apply_h, expose, radiance};
 
@@ -462,10 +462,8 @@ fn detector(
     outer_radius_px: f64,
     method: CircleRefinementMethod,
 ) -> Detector {
-    let mut config = DetectConfig::from_target_and_marker_diameter(
-        target.clone(),
-        (2.0 * outer_radius_px) as f32,
-    );
+    let mut config = DetectConfig::from_target(target.clone())
+        .with_scale(ScaleMode::fixed_diameter_px((2.0 * outer_radius_px) as f32));
     config.circle_refinement = method;
     if std::env::var("MATRIX_FIXED_RADII").is_ok() {
         config.advanced.photometric.estimate_print_radii = false;
@@ -525,7 +523,7 @@ fn detect_photometric(
     det: &Detector,
     image: &image::GrayImage,
 ) -> (DetectionResult, DetectionDiagnostics, Inflations) {
-    let (res, diag) = det.detect_with_diagnostics(image).expect("detect");
+    let (res, diag) = det.detect_with_diagnostics(image, None).expect("detect");
     (res, diag, Inflations::new())
 }
 
@@ -597,9 +595,8 @@ fn run_cell(board: &BoardRaster, cell: &Cell, n_seeds: u64, size: [u32; 2]) -> C
         Some((r0, n)) => {
             pooled_r0 = Some((r0, n));
             let pooled = cell.kind.target_with_inner(Some(r0 as f32));
-            let mut config = DetectConfig::from_target_and_marker_diameter(
-                pooled,
-                (2.0 * cell.outer_radius_px) as f32,
+            let mut config = DetectConfig::from_target(pooled).with_scale(
+                ScaleMode::fixed_diameter_px((2.0 * cell.outer_radius_px) as f32),
             );
             config.circle_refinement = CircleRefinementMethod::Photometric;
             config.advanced.photometric.estimate_print_radii = false;
@@ -738,7 +735,9 @@ fn pooled_inner_radius(
     let mut r0: Vec<f64> = (0..n_seeds)
         .filter_map(|seed| {
             let scene = expose(rad, spec, 1000 + seed);
-            let (_, diag) = det.detect_with_diagnostics(&scene.image).expect("detect");
+            let (_, diag) = det
+                .detect_with_diagnostics(&scene.image, None)
+                .expect("detect");
             diag.photometric_print_radii_mm.map(|r| r[0])
         })
         .collect();
@@ -1368,14 +1367,13 @@ fn unconverged_fits_keep_their_previous_centre() {
     let spec = spec_for(&cell, &target, size);
     let scene = expose(&radiance(&board, &spec), &spec, 1000);
 
-    let mut config = DetectConfig::from_target_and_marker_diameter(
-        target.clone(),
-        (2.0 * cell.outer_radius_px) as f32,
+    let mut config = DetectConfig::from_target(target.clone()).with_scale(
+        ScaleMode::fixed_diameter_px((2.0 * cell.outer_radius_px) as f32),
     );
     config.circle_refinement = CircleRefinementMethod::Photometric;
     config.advanced.photometric.max_iterations = 1;
     let (res, diag) = Detector::with_config(config)
-        .detect_with_diagnostics(&scene.image)
+        .detect_with_diagnostics(&scene.image, None)
         .expect("detect");
     let reference = detector(
         &target,
@@ -1586,7 +1584,9 @@ fn photometric_blur_exposure() {
             let (mut sigmas, mut masked, mut contrast, mut n_fit) = (Vec::new(), 0.0, 0.0, 0usize);
             for seed in 0..n_seeds {
                 let scene = expose(rad, spec, 1000 + seed);
-                let (res, diag) = det.detect_with_diagnostics(&scene.image).expect("detect");
+                let (res, diag) = det
+                    .detect_with_diagnostics(&scene.image, None)
+                    .expect("detect");
                 for (m, p) in res
                     .detected_markers
                     .iter()
@@ -1888,7 +1888,7 @@ fn run_exposure(
         ..scene.spec.clone()
     };
     let image = expose(&scaled, &spec, seed).image;
-    let (res, diag) = det.detect_with_diagnostics(&image).expect("detect");
+    let (res, diag) = det.detect_with_diagnostics(&image, None).expect("detect");
     let mut run = ExposureRun {
         radii: diag.photometric_print_radii_mm,
         ..ExposureRun::default()

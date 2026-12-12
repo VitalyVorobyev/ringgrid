@@ -122,7 +122,7 @@ pub struct OuterEstimate {
 #[non_exhaustive]
 pub struct OuterEstimationConfig {
     /// Search half-width around the expected outer radius, in pixels (at least 0.5).
-    /// Derived from `marker_scale` and the target layout; a value supplied in JSON is overwritten when the config is loaded.
+    /// Derived from the `scale` prior and the target layout; a value supplied in JSON is overwritten when the config is loaded.
     #[cfg_attr(feature = "schemars", schemars(range(min = 0.5), extend("readOnly" = true, "x-unit" = "px")))]
     pub search_halfwidth_px: f32,
     /// Number of radial samples used to build the aggregated response.

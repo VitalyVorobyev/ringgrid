@@ -48,7 +48,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use ringgrid::{
     CenterSource, CircleRefinementMethod, DetectConfig, DetectedMarker, Detector, OriginDots,
-    TargetLayout,
+    ScaleMode, TargetLayout,
 };
 use support::blur_scene::{
     BoardRaster, DisplayRaster, DisplaySpec, SceneSpec, apply_h, expose, radiance,
@@ -132,10 +132,8 @@ impl Truth {
 }
 
 fn detector(target: &TargetLayout, method: CircleRefinementMethod) -> Detector {
-    let mut config = DetectConfig::from_target_and_marker_diameter(
-        target.clone(),
-        (2.0 * OUTER_RADIUS_PX) as f32,
-    );
+    let mut config = DetectConfig::from_target(target.clone())
+        .with_scale(ScaleMode::fixed_diameter_px((2.0 * OUTER_RADIUS_PX) as f32));
     config.circle_refinement = method;
     Detector::with_config(config)
 }

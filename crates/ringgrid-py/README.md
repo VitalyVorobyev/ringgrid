@@ -269,7 +269,7 @@ How Python `DetectConfig` behaves:
   in `cfg.to_dict()`.
 - `cfg.to_dict()` returns the resolved native wire view. That is the easiest way
   to inspect the exact config the Rust detector will use. Its top-level keys are
-  `marker_scale`, `circle_refinement`, `self_undistort`, and `advanced`; every
+  `scale`, `circle_refinement`, `self_undistort`, and `advanced`; every
   stage-tuning section (`decode`, `inner_fit`, `outer_fit`, `completion`,
   `proposal`, `id_correction`, …) lives under the `advanced` object.
 - Section getters such as `cfg.decode`, `cfg.inner_fit`, and `cfg.self_undistort`
@@ -277,8 +277,13 @@ How Python `DetectConfig` behaves:
   the section after editing it, or use a convenience alias such as
   `cfg.completion_enable = False`. (The flat Python accessors map onto the nested
   `advanced` wire fields automatically.)
-- `cfg.marker_scale` defaults to `14-66` px outer diameter and re-derives the
-  scale-coupled search windows when you replace it.
+- `cfg.scale` selects the scale strategy every `Detector` method runs:
+  `FixedScale(MarkerScalePrior)` (the default, `14-66` px outer diameter),
+  `AdaptiveScale(hint_diameter_px=None)` or `TiersScale(tiers)`. Setting it
+  re-derives the scale-coupled search windows. `cfg.marker_scale` reads or sets
+  the fixed prior (setting it selects `FixedScale`).
+- `cfg.self_undistort` is `None` (off) by default; set a `SelfUndistortConfig`
+  to turn it on.
 - Target geometry derives `cfg.marker_spec.r_inner_expected` and
   `cfg.decode.code_band_ratio`. For `TargetLayout.default_hex()`, those resolve to
   `0.48809522` and `0.74404764`.
@@ -286,7 +291,7 @@ How Python `DetectConfig` behaves:
   `ringgrid.CircleRefinementMethod`, while `cfg.to_dict()["circle_refinement"]`
   stores the native wire strings `"ProjectiveCenter"` or `"None"`.
 
-Default `marker_scale` derivations for `DetectConfig(TargetLayout.default_hex())`
+Default `scale` derivations for `DetectConfig(TargetLayout.default_hex())`
 (stage sections shown as nested `advanced` wire keys):
 
 - `advanced.proposal.r_min` — spacing-aware, `max(0.15 * spacing_min_px, 2.0)` -> `3.0310888`
@@ -305,7 +310,7 @@ Deeper theory and Rust-side derivation details:
 | Surface | Type | What it controls |
 |---|---|---|
 | `cfg.target` | `TargetLayout` | Target geometry used to derive geometry-coupled defaults |
-| `cfg.marker_scale` | `MarkerScalePrior` | Expected marker diameter range in working pixels |
+| `cfg.scale` | `FixedScale` / `AdaptiveScale` / `TiersScale` | Scale strategy; the fixed mode carries the expected marker diameter range in working pixels |
 | `cfg.proposal` | `ProposalConfig` | Scharr-vote proposal generation |
 | `cfg.edge_sample` | `EdgeSampleConfig` | Radial edge sampling limits and density |
 | `cfg.outer_estimation` | `OuterEstimationConfig` | Outer-radius hypothesis generation from radial peaks |
@@ -318,7 +323,7 @@ Deeper theory and Rust-side derivation details:
 | `cfg.photometric` | `PhotometricConfig` | Blur-robust photometric centre fit |
 | `cfg.completion` | `CompletionConfig` | Homography-guided recovery of missing IDs |
 | `cfg.ransac_homography` | `RansacConfig` | Global homography fitting thresholds |
-| `cfg.self_undistort` | `SelfUndistortConfig` | Division-model self-undistort estimation |
+| `cfg.self_undistort` | `SelfUndistortConfig` or `None` | Division-model self-undistort estimation (off when `None`) |
 | `cfg.id_correction` | `IdCorrectionConfig` | Hex-lattice ID verification and recovery |
 | `cfg.inner_as_outer_recovery` | `InnerAsOuterRecoveryConfig` | Recovery when outer fit locked onto the inner ring |
 
@@ -337,14 +342,14 @@ Deeper theory and Rust-side derivation details:
 | Alias | Expands to | When to use it |
 |---|---|---|
 | `cfg.completion_enable` | `cfg.completion.enable` | Quick toggle for homography-guided completion |
-| `cfg.self_undistort_enable` | `cfg.self_undistort.enable` | Quick toggle for division-model self-undistort inside `detect()` |
+| `cfg.self_undistort_enable` | `cfg.self_undistort is not None` | Quick toggle: `True` sets a default `SelfUndistortConfig`, `False` sets `None` |
 | `cfg.inner_fit_required` | `cfg.inner_fit.require_inner_fit` | Promote missing inner fits from soft penalty to hard reject |
 | `cfg.homography_inlier_threshold_px` | `cfg.ransac_homography.inlier_threshold` | Tighten or loosen global homography inlier gating |
 
-### `marker_scale`
+### `scale`
 
-This is the highest-leverage tuning section. Replacing `cfg.marker_scale`
-recomputes the scale-coupled defaults in `proposal`, `edge_sample`,
+This is the highest-leverage tuning section. Replacing `cfg.scale` (or the
+fixed prior through `cfg.marker_scale`) recomputes the scale-coupled defaults in `proposal`, `edge_sample`,
 and `outer_estimation.search_halfwidth_px`; the
 `projective_center.max_correction_shift_px` "auto" fallback also tracks it.
 
@@ -353,8 +358,10 @@ and `outer_estimation.search_halfwidth_px`; the
 | `diameter_min_px` | `14.0` | Minimum expected outer diameter in working pixels. Raise it if markers are never tiny. |
 | `diameter_max_px` | `66.0` | Maximum expected outer diameter. Narrow it to cut false positives; widen it only if markers truly get larger. |
 
-If markers span a very wide range, prefer `detect_adaptive(...)` or
-`detect_multiscale(...)` over one very wide `marker_scale`.
+These are the fields of the `FixedScale` prior. If markers span a very wide
+range, prefer `AdaptiveScale()` or `TiersScale(...)` over one very wide fixed
+prior. Adaptive and tiers modes cannot be combined with a mapper or
+`self_undistort`: detection raises `ValueError`.
 
 ### `proposal`
 
@@ -363,10 +370,10 @@ centers before local fitting.
 
 | Field | Default | Practical notes |
 |---|---|---|
-| `r_min` | derived -> `3.0310888` | Minimum vote radius. Lower only for genuinely tiny markers. Re-derived (spacing-aware) from `cfg.marker_scale` and board geometry. |
-| `r_max` | derived -> `42.86825` | Maximum vote radius. Raise only if markers exceed your current size prior. Re-derived (spacing-aware) from `cfg.marker_scale` and board geometry. |
+| `r_min` | derived -> `3.0310888` | Minimum vote radius. Lower only for genuinely tiny markers. Re-derived (spacing-aware) from `cfg.scale` and board geometry. |
+| `r_max` | derived -> `42.86825` | Maximum vote radius. Raise only if markers exceed your current size prior. Re-derived (spacing-aware) from `cfg.scale` and board geometry. |
 | `grad_threshold` | `0.05` | Fraction of max gradient magnitude used to keep votes. Raise it in noisy scenes; lower it for low-contrast imagery. |
-| `min_distance` | derived | Minimum distance between proposals (px). Re-derived from `cfg.marker_scale`. |
+| `min_distance` | derived | Minimum distance between proposals (px). Re-derived from `cfg.scale`. |
 | `min_vote_frac` | `0.1` | Minimum accumulator peak fraction relative to the best proposal. Raise to be stricter, lower to keep weaker peaks. |
 | `max_candidates` | `None` | Optional hard cap on proposals. Use only when you must bound runtime in cluttered scenes. |
 | `radius_step` | `1` | Stride between voting radii. `1` (default) tests every integer radius; `2`+ subsamples (≈ halves proposal cost at `2`) but lowers recall on blurry/real scenes. The max radius is always included. |
@@ -379,7 +386,7 @@ proposal.
 | Field | Default | Practical notes |
 |---|---|---|
 | `n_rays` | `48` | Angular sampling density. More rays improve stability on oblique markers at extra cost. |
-| `r_max` | derived -> `66.0` | Maximum sampling radius. Re-derived from `cfg.marker_scale`. |
+| `r_max` | derived -> `66.0` | Maximum sampling radius. Re-derived from `cfg.scale`. |
 | `r_min` | `1.5` | Minimum sampling radius. Rarely changed directly. |
 | `r_step` | `0.5` | Radial step in pixels. Lower values sample more densely but cost more. |
 | `min_ring_depth` | `0.03` | Absolute noise floor of the intensity rise an outer edge point sits on (normalized intensity; the edge's full ink-to-paper transition, however blurred). Above it the gate is contrast-relative: the rise must also be 0.4 of the ray's own swing, so dark, low-contrast or defocused images need no retuning. Raise only for very noisy sensors. |
@@ -393,7 +400,7 @@ reject weak hypotheses early.
 
 | Field | Default | Practical notes |
 |---|---|---|
-| `search_halfwidth_px` | derived -> `13.0` | Radius search window around the prior. Re-derived from `cfg.marker_scale` but never below the base default. |
+| `search_halfwidth_px` | derived -> `13.0` | Radius search window around the prior. Re-derived from `cfg.scale` but never below the base default. |
 | `radial_samples` | `64` | Samples per ray used to estimate radial peaks. Higher values help blurry targets at extra runtime. |
 | `aggregator` | `"median"` | Cross-ray aggregation policy. The shipped value is the only one used in first-party docs/tests. |
 | `grad_polarity` | `"dark_to_light"` | Expected outer-edge gradient direction. Match this only if you intentionally invert target contrast assumptions. |
@@ -542,12 +549,13 @@ Controls global homography fitting from decoded markers.
 ### `self_undistort`
 
 Controls the optional one-parameter division-model self-undistort flow.
-`cfg.self_undistort_enable = True` affects `Detector.detect(...)`, but
-`Detector.detect_with_mapper(...)` always uses the mapper you pass in instead.
+Setting `cfg.self_undistort` (or `cfg.self_undistort_enable = True`) makes
+`Detector.detect(...)` estimate distortion first. It needs `FixedScale`, and
+`Detector.detect_with_mapper(...)` raises `ValueError` while it is set: a mapper
+and self-undistort are competing distortion models.
 
 | Field | Default | Practical notes |
 |---|---|---|
-| `enable` | `False` | Turn on only when you want `detect()` to estimate distortion first. |
 | `lambda_range` | `[-8e-07, 8e-07]` | Search interval for the division-model parameter. Widen only if you know distortion is stronger. |
 | `max_evals` | `40` | Maximum objective evaluations during optimization. |
 | `min_markers` | `6` | Minimum markers with usable edge data before self-undistort is attempted. |
@@ -603,7 +611,7 @@ inner ring.
 
 Typical tuning sequence:
 
-- Known scale: tighten `cfg.marker_scale` before touching low-level proposal thresholds.
+- Known scale: tighten `cfg.marker_scale` (the `FixedScale` prior) before touching low-level proposal thresholds.
 - Good local fits but unstable global cleanup: tighten `cfg.homography_inlier_threshold_px`.
 - Distorted scenes without calibration: try `cfg.self_undistort_enable = True`.
 - Want direct detections only: set `cfg.completion_enable = False`.
@@ -621,6 +629,9 @@ image (near/far perspective, zoom changes, mixed target scales).
 | You know approximate marker diameter (px) | `detector.detect_adaptive(image, nominal_diameter_px=d)` | Skips probe and uses focused two-tier bracket around `d` |
 | You need fixed/reproducible tier policy | `detector.detect_multiscale(image, tiers)` | Full explicit control over tiers |
 | Marker size range is tight and runtime is priority | `detector.detect(image)` | Single-pass (fastest) |
+
+Each method above is the same as `detector.detect(image)` on a config whose
+`cfg.scale` is `AdaptiveScale(nominal_diameter_px)` or `TiersScale(tiers)`.
 
 Canonical adaptive entry point is:
 - `Detector.detect_adaptive(image, nominal_diameter_px: float | None = None)`

@@ -120,7 +120,7 @@ fn downscale_factor(config: &DetectConfig) -> u32 {
     config
         .advanced
         .proposal_downscale
-        .resolve(config.marker_scale)
+        .resolve(config.marker_scale())
 }
 
 /// `config` with its pixel distances scaled down to a downscaled image.
@@ -204,7 +204,9 @@ mod tests {
         let mut config = DetectConfig::from_target(crate::TargetLayout::default_hex());
         for factor in [2u32, 1, 4, 3, 1, 2] {
             for (d_min, d_max) in [(14.0, 66.0), (8.0, 24.0), (36.0, 100.0)] {
-                config.set_marker_scale_prior(crate::MarkerScalePrior::new(d_min, d_max));
+                config.set_scale(crate::ScaleMode::Fixed(crate::MarkerScalePrior::new(
+                    d_min, d_max,
+                )));
                 config.advanced.proposal_downscale = crate::ProposalDownscale::Factor(factor);
                 let seeds = shared.seeds(&config);
                 assert_eq!(seeds, proposal_seeds_for_config(&gray, &config));

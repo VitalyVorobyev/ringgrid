@@ -24,8 +24,8 @@ pub(crate) use completion::{CompletionScope, complete_with_h};
 pub use config::{
     AdvancedDetectConfig, CircleRefinementMethod, CompletionConfig, DetectConfig,
     IdCorrectionConfig, InnerAsOuterRecoveryConfig, InnerFitConfig, MarkerScalePrior,
-    OuterFitConfig, PhotometricConfig, ProjectiveCenterConfig, ProposalDownscale, ScaleTier,
-    ScaleTiers, SeedProposalConfig,
+    OuterFitConfig, PhotometricConfig, ProjectiveCenterConfig, ProposalDownscale, ScaleMode,
+    ScaleTier, ScaleTiers, SeedProposalConfig,
 };
 pub(crate) use dedup::{dedup_by_id, dedup_markers};
 pub(crate) use global_filter::global_filter;

@@ -2,13 +2,14 @@
 
 use super::time_compat::{Instant, duration_ms};
 use super::*;
-use crate::detector::config::{MarkerScalePrior, ScaleTier, ScaleTiers};
+use crate::detector::config::{MarkerScalePrior, ScaleMode, ScaleTier, ScaleTiers};
 use crate::detector::dedup::{MERGE_SIZE_K_NEIGHBORS, merge_multiscale_markers};
 use crate::detector::marker_build::DetectionSource;
+use crate::detector::photometric_refine::ResidualSink;
 #[cfg(feature = "study")]
 use crate::detector::photometric_refine::StudySink;
 use crate::parallel::{join, map_ordered};
-use crate::pixelmap::{PixelMapper, estimate_self_undistort};
+use crate::pixelmap::{PixelMapper, SelfUndistortConfig, estimate_self_undistort};
 use crate::proposal::Proposal;
 use std::collections::HashSet;
 
@@ -77,112 +78,68 @@ fn run_pass2(
 }
 
 // ---------------------------------------------------------------------------
-// Public entry points
+// Entry point
 //
-// Each returns a finished result: its internal flow (the private function
-// below without the `detect_` prefix), then the photometric stage, exactly
-// once per call (`super::photometric`). The internal flows compose each
-// other unrefined, so no pass, scale tier or adaptive candidate is refined on
-// its own.
+// `detect` runs one flow (the private functions below), then the photometric
+// stage, exactly once per call (`super::photometric`). The internal flows
+// compose each other unrefined, so no pass, scale tier or adaptive candidate
+// is refined on its own.
 // ---------------------------------------------------------------------------
 
-/// Single-pass detection in image coordinates.
-pub fn detect_single_pass(gray: &GrayImage, config: &DetectConfig) -> PipelineResult {
-    let result = single_pass(gray, config);
-    super::photometric::finish(gray, config, None, result, None)
+/// One detection flow: the scale strategy and lens handling of a call, as the
+/// public API resolved them from the config and the caller's mapper. Only the
+/// combinations the pipeline implements are representable.
+#[derive(Clone, Copy)]
+pub(crate) enum Flow<'a> {
+    /// [`ScaleMode::Fixed`](crate::ScaleMode::Fixed), no lens handling:
+    /// one pass in image coordinates.
+    SinglePass,
+    /// Fixed scale with an external mapper: pass-1 without it, a seeded
+    /// pass-2 with it. Marker centres stay image-space; mapper-frame centres
+    /// are in `center_mapped` and the homography is in the working frame.
+    Mapper(&'a dyn PixelMapper),
+    /// Fixed scale with self-undistort: a baseline pass, a division-model
+    /// estimate from it and, when the estimate is applied, a seeded pass-2
+    /// with that model.
+    SelfUndistort(&'a SelfUndistortConfig),
+    /// [`ScaleMode::Tiers`](crate::ScaleMode::Tiers): per-tier
+    /// fit/decode, a merge, one finalize.
+    Tiers(&'a ScaleTiers),
+    /// [`ScaleMode::Adaptive`](crate::ScaleMode::Adaptive) with its
+    /// optional diameter hint.
+    Adaptive(Option<f32>),
 }
 
-/// Two-pass detection: pass-1 without mapper, pass-2 with mapper + seeds.
-///
-/// Returned marker centers are always image-space (`MarkerRecord.center`).
-/// When a mapper is active, mapper-frame centers are preserved in
-/// `MarkerRecord.center_mapped` and homography frame metadata is set to
-/// `DetectionFrame::Working`.
-pub fn detect_with_mapper(
-    gray: &GrayImage,
-    config: &DetectConfig,
-    mapper: &dyn PixelMapper,
-) -> PipelineResult {
-    let result = with_mapper(gray, config, mapper);
-    super::photometric::finish(gray, config, Some(mapper), result, None)
+/// Run `flow` and finish the result with the photometric stage.
+pub(crate) fn detect(gray: &GrayImage, config: &DetectConfig, flow: Flow<'_>) -> PipelineResult {
+    detect_into(gray, config, flow, None)
 }
 
-/// Detect markers, then estimate and optionally apply a self-undistort model.
-///
-/// Runs a baseline pass first. If `config.self_undistort.enable` is true and
-/// enough markers with edge points are available, estimates a division-model
-/// mapper and re-runs pass-2 with seeded proposals.
-pub fn detect_with_self_undistort(gray: &GrayImage, config: &DetectConfig) -> PipelineResult {
-    let result = with_self_undistort(gray, config);
-    super::photometric::finish(gray, config, None, result, None)
-}
-
-/// Detect markers across multiple scale tiers.
-///
-/// For each tier:
-/// 1. Clones `config` and applies the tier's scale prior.
-/// 2. Runs fit/decode + projective centers (`detect_premerge`).
-///
-/// After all tiers:
-/// 3. Merges results with size-consistency-aware dedup
-///    ([`merge_multiscale_markers`]).
-/// 4. Runs grid labeling + anchoring + completion + final H refit once on the
-///    merged pool.
-///
-/// The merge dedup radius is `min_tier_diameter × 0.6`, clamped to at least
-/// `config.advanced.dedup_radius`.
-pub fn detect_multiscale(
-    gray: &GrayImage,
-    config: &DetectConfig,
-    tiers: &ScaleTiers,
-) -> PipelineResult {
-    let result = multiscale(gray, config, tiers);
-    super::photometric::finish(gray, config, None, result, None)
-}
-
-/// Adaptive detection using automatically selected scale tiers.
-///
-/// Equivalent to [`detect_adaptive_with_hint`] with `nominal_diameter_px=None`.
-pub fn detect_adaptive(gray: &GrayImage, config: &DetectConfig) -> PipelineResult {
-    detect_adaptive_with_hint(gray, config, None)
-}
-
-/// Adaptive detection with an optional nominal-diameter hint.
-///
-/// When `nominal_diameter_px` is `Some`, skips the scale probe and builds a
-/// two-tier bracket around `[0.5×, 1.5×]` the hint. When `None`, behaves
-/// identically to [`detect_adaptive`]. Only the selected candidate is refined.
-pub fn detect_adaptive_with_hint(
-    gray: &GrayImage,
-    config: &DetectConfig,
-    nominal_diameter_px: Option<f32>,
-) -> PipelineResult {
-    let result = adaptive(gray, config, nominal_diameter_px);
-    super::photometric::finish(gray, config, None, result, None)
-}
-
-/// [`detect_with_self_undistort`] (a single pass when self-undistort is off)
-/// that also collects the photometric fits' per-pixel residuals.
+/// [`detect`] that also collects the photometric fits' per-pixel residuals.
 #[cfg(feature = "study")]
 pub(crate) fn detect_collecting_residuals(
     gray: &GrayImage,
     config: &DetectConfig,
+    flow: Flow<'_>,
     residuals: &mut StudySink,
 ) -> PipelineResult {
-    let result = with_self_undistort(gray, config);
-    super::photometric::finish(gray, config, None, result, Some(residuals))
+    detect_into(gray, config, flow, Some(residuals))
 }
 
-/// [`detect_adaptive`] that also collects the photometric fits' per-pixel
-/// residuals.
-#[cfg(feature = "study")]
-pub(crate) fn detect_adaptive_collecting_residuals(
+fn detect_into(
     gray: &GrayImage,
     config: &DetectConfig,
-    residuals: &mut StudySink,
+    flow: Flow<'_>,
+    residuals: ResidualSink<'_>,
 ) -> PipelineResult {
-    let result = adaptive(gray, config, None);
-    super::photometric::finish(gray, config, None, result, Some(residuals))
+    let (result, mapper) = match flow {
+        Flow::SinglePass => (single_pass(gray, config), None),
+        Flow::Mapper(mapper) => (with_mapper(gray, config, mapper), Some(mapper)),
+        Flow::SelfUndistort(su_cfg) => (with_self_undistort(gray, config, su_cfg), None),
+        Flow::Tiers(tiers) => (multiscale(gray, config, tiers), None),
+        Flow::Adaptive(hint) => (adaptive(gray, config, hint), None),
+    };
+    super::photometric::finish(gray, config, mapper, result, residuals)
 }
 
 // ---------------------------------------------------------------------------
@@ -196,7 +153,7 @@ fn single_pass(gray: &GrayImage, config: &DetectConfig) -> PipelineResult {
     let factor = config
         .advanced
         .proposal_downscale
-        .resolve(config.marker_scale);
+        .resolve(config.marker_scale());
 
     let proposal_start = Instant::now();
     let proposals = proposal_seeds_for_config(gray, config);
@@ -287,7 +244,20 @@ fn detect_premerge(
     markers
 }
 
-/// The tier loop and merge of [`detect_multiscale`].
+/// The tier loop and merge of [`Flow::Tiers`].
+///
+/// For each tier:
+/// 1. Clones `config` and applies the tier's scale prior.
+/// 2. Runs fit/decode + projective centers (`detect_premerge`).
+///
+/// After all tiers:
+/// 3. Merges results with size-consistency-aware dedup
+///    ([`merge_multiscale_markers`]).
+/// 4. Runs grid labeling + anchoring + completion + final H refit once on the
+///    merged pool.
+///
+/// The merge dedup radius is `min_tier_diameter × 0.6`, clamped to at least
+/// `config.advanced.dedup_radius`.
 fn multiscale(gray: &GrayImage, config: &DetectConfig, tiers: &ScaleTiers) -> PipelineResult {
     multiscale_on(&ProposalImage::new(gray), config, tiers)
 }
@@ -307,8 +277,7 @@ fn multiscale_on(
     // Tiers are independent until the merge: run them as an ordered map
     // (in parallel with the `parallel` feature) and concatenate in tier order.
     let per_tier = map_ordered(tiers.tiers(), |tier| {
-        let mut tier_config = config.clone();
-        tier_config.set_marker_scale_prior(tier.prior);
+        let tier_config = config.clone().with_scale(ScaleMode::Fixed(tier.prior));
 
         tracing::debug!(
             d_min = tier.prior.diameter_min_px,
@@ -549,7 +518,7 @@ fn fixed_adaptive_candidates(config: &DetectConfig) -> Vec<AdaptiveCandidate> {
         },
         AdaptiveCandidate {
             label: "single_config",
-            tiers: ScaleTiers::single(config.marker_scale),
+            tiers: ScaleTiers::single(config.marker_scale()),
         },
         // Curated fallback priors mirror historical RTV3D tuning presets.
         candidate_single_prior("single_14_80", 14.0, 80.0),
@@ -683,16 +652,16 @@ fn adaptive(
     result
 }
 
-fn with_self_undistort(gray: &GrayImage, config: &DetectConfig) -> PipelineResult {
+fn with_self_undistort(
+    gray: &GrayImage,
+    config: &DetectConfig,
+    su_cfg: &SelfUndistortConfig,
+) -> PipelineResult {
     let total_start = Instant::now();
 
     let pass1_start = Instant::now();
     let mut result = single_pass(gray, config);
     let pass1_elapsed = pass1_start.elapsed();
-    let su_cfg = &config.self_undistort;
-    if !su_cfg.enable {
-        return result;
-    }
 
     let su_result = match estimate_self_undistort(
         &result.markers,
@@ -856,42 +825,41 @@ mod tests {
         super::super::photometric::RUNS.with(|n| n.get()) - before
     }
 
-    /// Every public entry point refines exactly once, however many passes,
-    /// tiers or adaptive candidates it runs internally — and not at all when
-    /// the method is not photometric.
+    /// Every flow refines exactly once, however many passes, tiers or
+    /// adaptive candidates it runs internally — and not at all when the method
+    /// is not photometric.
     #[test]
-    fn photometric_stage_runs_once_per_entry_point() {
+    fn photometric_stage_runs_once_per_flow() {
         let gray = crate::test_utils::draw_ring_image(160, 160, [80.0, 80.0], 24.0, 12.0, 30, 220);
         let mut config = DetectConfig::from_target(crate::TargetLayout::default_hex());
         config.circle_refinement = crate::CircleRefinementMethod::Photometric;
-        let mut su_config = config.clone();
-        su_config.self_undistort.enable = true;
-        su_config.self_undistort.min_markers = 0;
+        let su_cfg = SelfUndistortConfig {
+            min_markers: 0,
+            ..SelfUndistortConfig::default()
+        };
         let tiers = ScaleTiers::four_tier_wide();
         assert!(tiers.tiers().len() > 1);
         assert!(fixed_adaptive_candidates(&config).len() > 1);
 
-        let cases: [(&str, &dyn Fn() -> PipelineResult); 6] = [
-            ("single_pass", &|| detect_single_pass(&gray, &config)),
-            ("mapper", &|| {
-                detect_with_mapper(&gray, &config, &IdentityMapper)
-            }),
-            ("self_undistort", &|| {
-                detect_with_self_undistort(&gray, &su_config)
-            }),
-            ("multiscale", &|| detect_multiscale(&gray, &config, &tiers)),
-            ("adaptive", &|| detect_adaptive(&gray, &config)),
-            ("adaptive_hint", &|| {
-                detect_adaptive_with_hint(&gray, &config, Some(48.0))
-            }),
+        let flows = [
+            ("single_pass", Flow::SinglePass),
+            ("mapper", Flow::Mapper(&IdentityMapper)),
+            ("self_undistort", Flow::SelfUndistort(&su_cfg)),
+            ("tiers", Flow::Tiers(&tiers)),
+            ("adaptive", Flow::Adaptive(None)),
+            ("adaptive_hint", Flow::Adaptive(Some(48.0))),
         ];
-        for (name, run) in cases {
-            assert_eq!(photometric_runs(run), 1, "{name}");
+        for (name, flow) in flows {
+            assert_eq!(
+                photometric_runs(|| detect(&gray, &config, flow)),
+                1,
+                "{name}"
+            );
         }
 
         config.circle_refinement = crate::CircleRefinementMethod::ProjectiveCenter;
         assert_eq!(
-            photometric_runs(|| detect_with_mapper(&gray, &config, &IdentityMapper)),
+            photometric_runs(|| detect(&gray, &config, Flow::Mapper(&IdentityMapper))),
             0
         );
     }

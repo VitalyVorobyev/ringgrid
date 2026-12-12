@@ -86,7 +86,7 @@ crates/ringgrid/src/
 │   ├── config/         # DetectConfig + sub-configs
 │   │   ├── mod.rs      # DetectConfig, AdvancedDetectConfig, prior derivation
 │   │   ├── fit.rs      # InnerFitConfig, OuterFitConfig
-│   │   ├── scale.rs    # MarkerScalePrior, ScaleTier(s), ProposalDownscale
+│   │   ├── scale.rs    # ScaleMode, MarkerScalePrior, ScaleTier(s), ProposalDownscale
 │   │   └── stages.rs   # Completion/ProjectiveCenter/IdCorrection/Recovery configs
 │   ├── outer_fit/      # RANSAC ellipse fitting (Fitzgibbon direct LS)
 │   │   ├── mod.rs, sampling.rs, scoring.rs, solver.rs
@@ -115,7 +115,7 @@ crates/ringgrid/src/
 │   └── marker_spec.rs  # MarkerSpec type
 ├── pipeline/           # Detection pipeline orchestration
 │   ├── mod.rs          # Module glue, re-exports
-│   ├── run.rs          # Top-level orchestrator + two-pass/self-undistort/multiscale
+│   ├── run.rs          # `Flow` dispatch: single pass, two-pass mapper, self-undistort, tiers, adaptive
 │   ├── fit_decode.rs   # Proposals → fit → decode → dedup
 │   ├── finalize/       # Pipeline back half
 │   │   ├── mod.rs      # run/premerge/postmerge entry points
@@ -170,7 +170,9 @@ Fallback (`finalize/fallback.rs`) when no grid is labeled (targets with codes: a
 
 ### Multi-scale / adaptive pipeline
 
-For multi-scale detection (`detect_multiscale`, `detect_adaptive`, `detect_adaptive_with_hint`), the pipeline is split at the finalize boundary:
+Detection modes are configuration (ADR-031): `DetectConfig::scale` is a `ScaleMode` — `Fixed(MarkerScalePrior)` (default), `Adaptive { hint_diameter_px }`, `Tiers { tiers }` — and `DetectConfig::self_undistort: Option<SelfUndistortConfig>`. `api.rs` resolves config + optional mapper into one `pipeline::Flow` (`SinglePass | Mapper | SelfUndistort | Tiers | Adaptive`); lens handling composes with `Fixed` only, and every other combination is a typed `DetectError` (`UnsupportedMode`, `ConflictingLensModels`) — never silently ignored. Add a mode by extending `ScaleMode`/`Flow`, not by adding `Detector` methods.
+
+For multi-scale detection (`ScaleMode::Tiers` and `ScaleMode::Adaptive`), the pipeline is split at the finalize boundary:
 
 - **`finalize_premerge`** — runs stage 7 (projective center) only. Called once per tier.
 - **`merge_multiscale_markers`** (`detector/dedup.rs`) — size-consistency-aware NMS across all tier outputs. Prefers markers whose outer radius matches the neighborhood median (k=6 hex-lattice neighbors); confidence breaks ties.
@@ -180,24 +182,24 @@ Tiers (up to the merge) and adaptive candidates (up to selection) are independen
 
 Scale probe (`pipeline/scale_probe.rs`): ring angular-variance sweep at top-K gradient proposals over 20 geometric radius candidates (4–110 px). High variance at a radius indicates the code band (alternating bright/dark sectors). Code-band midpoint ≈ 0.8× outer ring radius; results feed `ScaleTiers::from_detected_radii`.
 
-Default `MarkerScalePrior` is **[14, 66] px**.
+Default `MarkerScalePrior` (the default `ScaleMode::Fixed`) is **[14, 66] px**. Adaptive and tiers modes derive their base config from the default prior.
 
 ## Public API
 
-All detection goes through the `Detector` struct (`api.rs`). Standalone proposal functions are also available:
+All detection goes through the `Detector` struct (`api.rs`): `new`, `with_config`, `config`, `config_mut`, `detect`, `detect_with_mapper`, `detect_with_diagnostics(image, Option<&dyn PixelMapper>)`, `propose`, `propose_with_heatmap`, `adaptive_tiers`. Each honours every config field; there are no per-mode methods (`study` adds `detect_with_photometric_residuals` / `detect_with_photometric_study`). Standalone proposal functions are also available:
 - `find_ellipse_centers`, `find_ellipse_centers_with_heatmap` — low-level proposal generation
 - `propose_with_marker_scale`, `propose_with_heatmap_and_marker_scale` — board-aware proposal helpers
 
 Key public types (root tier):
-- `Detector`, `DetectError` — entry point
-- `DetectConfig`, `MarkerScalePrior`, `CircleRefinementMethod` — configuration
+- `Detector`, `DetectError` (`UnsupportedMode`, `ConflictingLensModels`) — entry point
+- `DetectConfig`, `ScaleMode`, `MarkerScalePrior`, `CircleRefinementMethod`, `SelfUndistortConfig` — configuration (`scale` is private: `scale()`/`set_scale`/`with_scale` re-derive the scale-coupled params; `ScaleMode::fixed_diameter_px` is the one diameter-hint helper)
 - `ScaleTier`, `ScaleTiers` — multi-scale tier configuration (presets: `four_tier_wide`, `two_tier_standard`, `single`)
 - `DetectionResult`, `DetectedMarker`, `BoardFrame`, `DetectionFrame` — stable results
 - `TargetLayout` + `LatticeGeometry`/`RingGeometry`/`MarkerCoding`/`OriginFiducials` — target geometry (JSON is `ringgrid.target.v6` only: v4/v5 files are rejected with an "unsupported schema" error, convert them by loading with 0.15 and re-saving; the `BoardLayout`/`BoardMarker` types were removed in 0.9). `TARGET_SCHEMA_VERSION` is the one definition of the emitted schema string.
 - `TargetRenderOptions`, `TargetArtifacts`, `PageSpec`/`PageSize`/`PageOrientation`, `TargetGenerationError` — target rendering. `render_target_artifacts` returns all four formats in memory and works without the `std` feature, so every binding shares one contract.
 - `CodebookProfile` — `Base` (893) or `Extended` (2180). Lives on `CodedRingSpec`, i.e. on the **target**: rendering draws from it and decoding matches only the target's own codewords from it (`TargetCodes`), so a printed target can never be decoded against a different table.
 - `CodedRingSpec::code_period` (`k`, `NonZeroU32`, default 1) — sparse coded targets (ADR-030): a cell is coded iff both lattice coords differ from the first generated cell's by multiples of `k` (`CodedRingSpec::codes_cell`, the one rule; preserved by every lattice symmetry about a coded cell). Other cells have `id: None` and are plain rings filling the coded footprint `[r − h, R + h]` (`ring::filled_footprint` / `MarkerCoding::plain_cell_ink_radii_mm_f64` — the one definition; never recompute it). IDs and `id_assignment` index coded cells in generation order; capacity checks use `TargetLayout::n_coded_cells()`. A coded target therefore does **not** imply every cell has an ID. Detection identifies every cell: identify, join, completion and sync decide per cell via `TargetLayout::id_of`, never per target. The photometric stage refines every labelled cell with its own print — a cell with an ID gets the code band, any other cell the filled footprint — and estimates print radii edge by edge from the markers that print them: the coded markers' consensus when there is one, otherwise the hole edge from the plain cells with the code band kept nominal.
-- `CameraModel`, `CameraIntrinsics`, `PixelMapper` — camera/distortion
+- `CameraModel`, `CameraIntrinsics`, `PixelMapper` (`Send + Sync`) — camera/distortion
 - `Ellipse` — conic geometry
 - `Proposal`, `ProposalConfig`, `ProposalResult` — proposal types
 
@@ -262,7 +264,7 @@ CLI (both `ringgrid` and `ringgrid-dev`): `--refine {none,projective-center,phot
 
 Projective center correction is applied once per marker: before grid labeling for fit-decode markers, and after completion for newly refitted markers only. Logic is in `pipeline/finalize/`.
 
-`Photometric` runs on top of projective-center correction: a per-marker fit of the blurred printed pattern (`ring/photometric_center.rs`, stage wrapper `detector/photometric_refine.rs`). It is opt-in because it costs milliseconds per marker, and it is the pipeline's last stage (`pipeline/photometric.rs`): every public entry point in `pipeline/run.rs` runs it exactly once, on the finished result (after adaptive candidate selection, never per pass/tier/candidate), then refits the final homography and its `RansacStats` from the refined centers via finalize's `phase_final_h`. Its research-only API (per-pixel residuals, covariance diagnostics) is behind the non-default `study` cargo feature.
+`Photometric` runs on top of projective-center correction: a per-marker fit of the blurred printed pattern (`ring/photometric_center.rs`, stage wrapper `detector/photometric_refine.rs`). It is opt-in because it costs milliseconds per marker, and it is the pipeline's last stage (`pipeline/photometric.rs`): `detect_into` in `pipeline/run.rs` (behind `detect` and the `study` variant) runs it exactly once per `Detector` call, on the finished result (after adaptive candidate selection, never per pass/tier/candidate), then refits the final homography and its `RansacStats` from the refined centers via finalize's `phase_final_h`. Its research-only API (per-pixel residuals, covariance diagnostics) is behind the non-default `study` cargo feature.
 
 ## Camera / Distortion Support
 

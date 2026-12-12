@@ -1,26 +1,23 @@
 //! High-level detection API.
 //!
-//! [`Detector`] is the primary entry point for detecting ring markers.
-//! It wraps a [`DetectConfig`] and provides convenience methods for
-//! common detection scenarios (config-driven detect and external mapper).
+//! [`Detector`] is the primary entry point for detecting ring markers. It
+//! wraps a [`DetectConfig`]; the config alone selects the scale strategy
+//! ([`ScaleMode`](crate::ScaleMode)) and self-undistort, and the caller's
+//! optional [`PixelMapper`] is the only other input.
 
 use image::GrayImage;
-#[cfg(feature = "std")]
-use std::path::Path;
 
-use crate::detector::config::{ScaleTiers, derive_proposal_config};
+use crate::detector::config::{ScaleMode, ScaleTiers, derive_proposal_config};
 #[cfg(feature = "study")]
 use crate::detector::photometric_refine::{
     PhotometricResidualMarker, PhotometricStudyOptions, StudySink,
 };
 use crate::detector::{DetectConfig, MarkerScalePrior};
 use crate::pipeline;
-use crate::pipeline::DetectionDiagnostics;
+use crate::pipeline::{DetectionDiagnostics, Flow};
 use crate::pixelmap::PixelMapper;
 use crate::proposal::{find_ellipse_centers, find_ellipse_centers_with_heatmap};
 use crate::target::TargetLayout;
-#[cfg(feature = "std")]
-use crate::target::TargetLoadError;
 use crate::{DetectionResult, Proposal, ProposalResult};
 
 /// Result, diagnostics and per-marker fit residuals of
@@ -34,33 +31,55 @@ pub type PhotometricResiduals = (
 
 /// Detection-time failures reported by [`Detector`] methods.
 ///
-/// All built-in lattice × coding combinations detect end-to-end, so detection
-/// itself is infallible; the only failure a `Detector` reports is the opt-in
-/// [`IncompleteBoard`](Self::IncompleteBoard) gate. This `#[non_exhaustive]`
-/// enum reserves room for future failure modes.
-#[derive(Debug, Clone)]
+/// Detection itself is infallible for every built-in lattice × coding
+/// combination; a `Detector` fails only when its configuration asks for a
+/// combination of modes the pipeline does not implement, which it reports
+/// instead of ignoring a setting.
+///
+/// Supported combinations of [`DetectConfig::scale`] with lens handling:
+///
+/// | scale mode | no lens handling | pixel mapper | `self_undistort` |
+/// |------------|------------------|--------------|------------------|
+/// | `Fixed`    | yes              | yes          | yes              |
+/// | `Adaptive` | yes              | no           | no               |
+/// | `Tiers`    | yes              | no           | no               |
+///
+/// A pixel mapper together with `self_undistort` is rejected in every mode.
+#[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum DetectError {
-    /// The board was not fully detected while
-    /// [`DetectConfig::require_complete_board`](crate::DetectConfig::require_complete_board)
-    /// was set. Returned only under the strict gate; otherwise incompleteness is
-    /// reported non-fatally via
-    /// [`DetectionResult::board_complete`](crate::DetectionResult::board_complete).
-    IncompleteBoard {
-        /// Number of target cells that were labeled.
-        found: usize,
-        /// Total number of cells the target defines.
-        expected: usize,
+    /// The config's multi-pass scale mode ([`ScaleMode::Adaptive`] or
+    /// [`ScaleMode::Tiers`]) was combined with lens-distortion handling — a
+    /// pixel mapper or [`DetectConfig::self_undistort`].
+    ///
+    /// Distortion-aware detection runs a seeded second pass at the config's
+    /// one scale prior, which the multi-pass modes do not have. Use
+    /// [`ScaleMode::Fixed`] with the expected diameter range for
+    /// distortion-aware detection.
+    UnsupportedMode {
+        /// The scale mode, as its JSON tag (`"adaptive"` or `"tiers"`).
+        scale: &'static str,
+        /// The lens handling asked for with it: `"a pixel mapper"` or
+        /// `"self-undistort"`.
+        lens: &'static str,
     },
+    /// A pixel mapper was passed while [`DetectConfig::self_undistort`] is
+    /// set: two competing distortion models. Pass the mapper or set
+    /// `self_undistort`, not both.
+    ConflictingLensModels,
 }
 
 impl std::fmt::Display for DetectError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::IncompleteBoard { found, expected } => write!(
+            Self::UnsupportedMode { scale, lens } => write!(
                 f,
-                "incomplete board: {found} of {expected} target cells detected \
-                 (require_complete_board is set)"
+                "unsupported detection mode: scale mode `{scale}` cannot be combined with \
+                 {lens}; use the `fixed` scale mode for distortion-aware detection"
+            ),
+            Self::ConflictingLensModels => f.write_str(
+                "unsupported detection mode: a pixel mapper and `self_undistort` are two \
+                 competing distortion models; pass the mapper or set `self_undistort`, not both",
             ),
         }
     }
@@ -74,82 +93,43 @@ impl std::error::Error for DetectError {}
 /// Create once, detect on many images.
 /// Target ownership is single-source: it is stored inside `DetectConfig`.
 ///
+/// Every detection mode is configuration: the scale strategy is
+/// [`DetectConfig::scale`] ([`ScaleMode::Fixed`], [`ScaleMode::Adaptive`],
+/// [`ScaleMode::Tiers`]) and self-undistort is
+/// [`DetectConfig::self_undistort`]. The entry points differ only in their
+/// inputs (an optional [`PixelMapper`]) and outputs (optional
+/// [`DetectionDiagnostics`]), and each honours every config field.
+///
 /// # Examples
 ///
 /// ```no_run
-/// use ringgrid::{Detector, TargetLayout};
+/// use ringgrid::{DetectConfig, Detector, ScaleMode, TargetLayout};
 /// use image::GrayImage;
 /// use std::path::Path;
 ///
 /// let target = TargetLayout::from_json_file(Path::new("target.json")).unwrap();
-/// let detector = Detector::new(target);
 /// let image = GrayImage::new(640, 480);
-/// let result = detector.detect(&image).unwrap();
+///
+/// // Default: one pass for markers of 14-66 px.
+/// let result = Detector::new(target.clone()).detect(&image).unwrap();
 /// println!("Found {} markers", result.detected_markers.len());
+///
+/// // Unknown marker size: adaptive scale search.
+/// let config = DetectConfig::from_target(target)
+///     .with_scale(ScaleMode::Adaptive { hint_diameter_px: None });
+/// let result = Detector::with_config(config).detect(&image).unwrap();
 /// ```
 pub struct Detector {
     config: DetectConfig,
 }
 
 impl Detector {
-    /// Create a detector with a target layout and default
-    /// marker-scale search prior.
+    /// Create a detector for a target layout with the default configuration
+    /// ([`DetectConfig::from_target`]).
     pub fn new(target: impl Into<TargetLayout>) -> Self {
         Self {
             config: DetectConfig::from_target(target),
         }
-    }
-
-    /// Create a detector with an explicit marker-scale prior.
-    pub fn with_marker_scale(
-        target: impl Into<TargetLayout>,
-        marker_scale: MarkerScalePrior,
-    ) -> Self {
-        Self {
-            config: DetectConfig::from_target_and_scale_prior(target, marker_scale),
-        }
-    }
-
-    /// Create a detector with a fixed marker-diameter hint.
-    pub fn with_marker_diameter_hint(
-        target: impl Into<TargetLayout>,
-        marker_diameter_px: f32,
-    ) -> Self {
-        Self::with_marker_scale(
-            target,
-            MarkerScalePrior::from_nominal_diameter_px(marker_diameter_px),
-        )
-    }
-
-    /// Load target JSON (`ringgrid.target.v6`) and create a detector in one
-    /// step using default marker-scale search prior.
-    #[cfg(feature = "std")]
-    pub fn from_target_json_file(path: &Path) -> Result<Self, TargetLoadError> {
-        Ok(Self::new(TargetLayout::from_json_file(path)?))
-    }
-
-    /// Load target JSON and create a detector with explicit marker-scale prior.
-    #[cfg(feature = "std")]
-    pub fn from_target_json_file_with_scale(
-        path: &Path,
-        marker_scale: MarkerScalePrior,
-    ) -> Result<Self, TargetLoadError> {
-        Ok(Self::with_marker_scale(
-            TargetLayout::from_json_file(path)?,
-            marker_scale,
-        ))
-    }
-
-    /// Load target JSON and create a detector with fixed marker-diameter hint.
-    #[cfg(feature = "std")]
-    pub fn from_target_json_file_with_marker_diameter(
-        path: &Path,
-        marker_diameter_px: f32,
-    ) -> Result<Self, TargetLoadError> {
-        Ok(Self::with_marker_diameter_hint(
-            TargetLayout::from_json_file(path)?,
-            marker_diameter_px,
-        ))
     }
 
     /// Create with full config control.
@@ -167,69 +147,12 @@ impl Detector {
         &mut self.config
     }
 
-    /// Run the single-pass / self-undistort pipeline and return the internal
-    /// rich result.
-    fn run_detect(&self, image: &GrayImage) -> pipeline::PipelineResult {
-        if self.config.self_undistort.enable {
-            pipeline::detect_with_self_undistort(image, &self.config)
-        } else {
-            pipeline::detect_single_pass(image, &self.config)
-        }
-    }
-
-    /// Convert a finished pipeline result into the public slim result, filling
-    /// the board-completeness signal and enforcing the strict gate.
-    fn finish(&self, pipeline: pipeline::PipelineResult) -> Result<DetectionResult, DetectError> {
-        Ok(self.finish_with_diagnostics(pipeline)?.0)
-    }
-
-    /// [`finish`](Self::finish) that also returns the diagnostics half.
-    fn finish_with_diagnostics(
-        &self,
-        pipeline: pipeline::PipelineResult,
-    ) -> Result<(DetectionResult, DetectionDiagnostics), DetectError> {
-        let (mut result, diagnostics) = pipeline.split();
-        self.apply_completeness(&mut result)?;
-        Ok((result, diagnostics))
-    }
-
-    /// Compute [`DetectionResult::board_complete`] and enforce
-    /// [`DetectConfig::require_complete_board`].
-    ///
-    /// The `board_complete` signal is *defined* only when grid assignment ran
-    /// (`board_frame.is_some()`); otherwise it stays `None`, since completeness
-    /// of an un-anchored board is meaningless.
-    ///
-    /// The strict gate is stricter than the signal: a run that was asked to
-    /// require the full board fails whenever the full board is not present —
-    /// including the degenerate case where grid assignment never ran at all
-    /// (blank image, fully cropped board, wrong target). There `found` is `0`
-    /// and the run returns [`DetectError::IncompleteBoard`] rather than
-    /// silently succeeding.
-    fn apply_completeness(&self, result: &mut DetectionResult) -> Result<(), DetectError> {
-        let expected = self.config.target.n_cells();
-        let found = result
-            .detected_markers
-            .iter()
-            .filter(|m| m.grid_coord.is_some())
-            .count();
-        if result.board_frame.is_some() {
-            result.board_complete = Some(found >= expected);
-        }
-        if self.config.require_complete_board && found < expected {
-            return Err(DetectError::IncompleteBoard { found, expected });
-        }
-        Ok(())
-    }
-
     /// Detect markers in a grayscale image.
     ///
-    /// When `config.self_undistort.enable` is `false`, runs single-pass
-    /// detection in image coordinates.
-    ///
-    /// When `config.self_undistort.enable` is `true`, runs baseline detection,
-    /// estimates a self-undistort model, and optionally runs a second seeded
-    /// pass with the estimated mapper.
+    /// Runs the config's scale strategy ([`DetectConfig::scale`]) and, when
+    /// [`DetectConfig::self_undistort`] is set, estimates a division-model
+    /// lens distortion from a baseline pass and re-runs detection with it if
+    /// it helps.
     ///
     /// Returns the slim [`DetectionResult`]. Use
     /// [`detect_with_diagnostics`](Self::detect_with_diagnostics) to also obtain
@@ -237,31 +160,58 @@ impl Detector {
     ///
     /// # Errors
     ///
-    /// Currently infallible for all built-in targets; the `Result` signature
-    /// reserves room for future failure modes (see [`DetectError`]).
+    /// [`DetectError::UnsupportedMode`] when `self_undistort` is set with a
+    /// multi-pass scale mode (see [`DetectError`] for the supported
+    /// combinations).
     pub fn detect(&self, image: &GrayImage) -> Result<DetectionResult, DetectError> {
-        self.finish(self.run_detect(image))
+        Ok(self.run(image, None)?.0)
+    }
+
+    /// Detect with a custom pixel mapper (two-pass pipeline).
+    ///
+    /// Pass-1 runs without mapper for seed generation, pass-2 runs with mapper.
+    /// Marker centers in the returned result are always image-space.
+    /// Mapper-frame centers are exposed via [`DetectedMarker::center_mapped`](crate::DetectedMarker::center_mapped).
+    ///
+    /// # Errors
+    ///
+    /// [`DetectError::UnsupportedMode`] unless the scale mode is
+    /// [`ScaleMode::Fixed`]; [`DetectError::ConflictingLensModels`] when
+    /// [`DetectConfig::self_undistort`] is also set.
+    pub fn detect_with_mapper(
+        &self,
+        image: &GrayImage,
+        mapper: &dyn PixelMapper,
+    ) -> Result<DetectionResult, DetectError> {
+        Ok(self.run(image, Some(mapper))?.0)
     }
 
     /// Detect markers and also return opt-in detection diagnostics.
     ///
-    /// Behaves exactly like [`detect`](Self::detect) — the returned
-    /// [`DetectionResult`] is identical — but additionally yields a
-    /// [`DetectionDiagnostics`] carrying per-marker fit/decode metrics, raw edge
-    /// sample points, stage provenance, and homography RANSAC statistics.
+    /// With `mapper` `None` it behaves exactly like [`detect`](Self::detect),
+    /// with `Some` like [`detect_with_mapper`](Self::detect_with_mapper) —
+    /// the returned [`DetectionResult`] is identical — and additionally yields
+    /// a [`DetectionDiagnostics`] carrying per-marker fit/decode metrics, raw
+    /// edge sample points, stage provenance, homography RANSAC statistics and
+    /// stage timings (summed over every tier and adaptive candidate).
     ///
     /// `diagnostics.markers` is positionally aligned 1:1 with
     /// `result.detected_markers`.
+    ///
+    /// # Errors
+    ///
+    /// As [`detect`](Self::detect) / [`detect_with_mapper`](Self::detect_with_mapper).
     pub fn detect_with_diagnostics(
         &self,
         image: &GrayImage,
+        mapper: Option<&dyn PixelMapper>,
     ) -> Result<(DetectionResult, DetectionDiagnostics), DetectError> {
-        self.finish_with_diagnostics(self.run_detect(image))
+        self.run(image, mapper)
     }
 
-    /// [`detect_with_diagnostics`](Self::detect_with_diagnostics) that also
-    /// returns each photometrically fitted marker's per-pixel residuals
-    /// (observed minus model) with the pixel's position in marker
+    /// [`detect_with_diagnostics`](Self::detect_with_diagnostics) (no mapper)
+    /// that also returns each photometrically fitted marker's per-pixel
+    /// residuals (observed minus model) with the pixel's position in marker
     /// coordinates. For studying where the intensity model fails; the result
     /// and diagnostics are identical to the plain call, which pays nothing for
     /// this. Empty unless `circle_refinement` is `Photometric`. `study`
@@ -272,18 +222,7 @@ impl Detector {
         &self,
         image: &GrayImage,
     ) -> Result<PhotometricResiduals, DetectError> {
-        self.photometric_study(image, PhotometricStudyOptions::default(), false, true)
-    }
-
-    /// Adaptive variant of
-    /// [`detect_with_photometric_residuals`](Self::detect_with_photometric_residuals).
-    #[cfg(feature = "study")]
-    #[doc(hidden)]
-    pub fn detect_adaptive_with_photometric_residuals(
-        &self,
-        image: &GrayImage,
-    ) -> Result<PhotometricResiduals, DetectError> {
-        self.photometric_study(image, PhotometricStudyOptions::default(), true, true)
+        self.photometric_study(image, PhotometricStudyOptions::default(), true)
     }
 
     /// Run photometric estimator trials and return per-fit summaries.
@@ -295,18 +234,7 @@ impl Detector {
         image: &GrayImage,
         options: PhotometricStudyOptions,
     ) -> Result<PhotometricResiduals, DetectError> {
-        self.photometric_study(image, options, false, false)
-    }
-
-    /// Adaptive counterpart of [`Self::detect_with_photometric_study`].
-    #[cfg(feature = "study")]
-    #[doc(hidden)]
-    pub fn detect_adaptive_with_photometric_study(
-        &self,
-        image: &GrayImage,
-        options: PhotometricStudyOptions,
-    ) -> Result<PhotometricResiduals, DetectError> {
-        self.photometric_study(image, options, true, false)
+        self.photometric_study(image, options, false)
     }
 
     #[cfg(feature = "study")]
@@ -314,7 +242,6 @@ impl Detector {
         &self,
         image: &GrayImage,
         options: PhotometricStudyOptions,
-        adaptive: bool,
         pixels: bool,
     ) -> Result<PhotometricResiduals, DetectError> {
         let mut sink = StudySink {
@@ -322,13 +249,13 @@ impl Detector {
             pixels,
             rows: Vec::new(),
         };
-        let run = if adaptive {
-            pipeline::detect_adaptive_collecting_residuals
-        } else {
-            pipeline::detect_collecting_residuals
-        };
-        let (result, diagnostics) =
-            self.finish_with_diagnostics(run(image, &self.config, &mut sink))?;
+        let flow = self.flow(None)?;
+        let (result, diagnostics) = self.finish(pipeline::detect_collecting_residuals(
+            image,
+            &self.config,
+            flow,
+            &mut sink,
+        ));
         Ok((result, diagnostics, sink.rows))
     }
 
@@ -350,50 +277,11 @@ impl Detector {
         pipeline::proposal_result_for_config(image, &self.config)
     }
 
-    /// Detect markers with robust adaptive scale selection.
-    ///
-    /// Adaptive mode evaluates several scale candidates and returns the
-    /// highest-scoring result, joined with the markers other candidates
-    /// labeled at cells it lacks in the same board placement (absolute board
-    /// frame, centres agreeing with its homography), then re-verified as a
-    /// whole. Candidates include:
-    /// - probe-selected multi-scale tiers,
-    /// - fixed two-tier / four-tier multi-scale presets,
-    /// - curated single-pass scale priors.
-    ///
-    /// Candidate ranking is deterministic and prioritizes:
-    /// 1. mapped markers,
-    /// 2. homography availability / inlier support,
-    /// 3. decoded markers,
-    /// 4. geometric quality tie-breakers.
-    ///
-    /// No manual scale configuration is required. Use
-    /// [`detect_adaptive_with_hint`](Self::detect_adaptive_with_hint) when an
-    /// approximate marker diameter is known.
-    ///
-    /// [`detect_multiscale`]: Self::detect_multiscale
-    pub fn detect_adaptive(&self, image: &GrayImage) -> Result<DetectionResult, DetectError> {
-        self.finish(pipeline::detect_adaptive(image, &self.config))
-    }
-
-    /// Adaptive detection that also returns detection diagnostics.
-    ///
-    /// The returned [`DetectionResult`] is identical to
-    /// [`detect_adaptive`](Self::detect_adaptive); `diagnostics.markers` is
-    /// positionally aligned 1:1 with `result.detected_markers`. Stage timings
-    /// are summed over every candidate the adaptive search runs.
-    pub fn detect_adaptive_with_diagnostics(
-        &self,
-        image: &GrayImage,
-    ) -> Result<(DetectionResult, DetectionDiagnostics), DetectError> {
-        self.finish_with_diagnostics(pipeline::detect_adaptive(image, &self.config))
-    }
-
-    /// Return the scale tiers that adaptive detection would use for this image.
+    /// Return the probe tiers adaptive detection would use for this image.
     ///
     /// This helper is useful for debugging and reproducibility:
     /// - inspect auto-selected tiers before running detection
-    /// - persist exact tiers and replay with [`detect_multiscale`](Self::detect_multiscale)
+    /// - persist exact tiers and replay them with [`ScaleMode::Tiers`]
     ///
     /// When `nominal_diameter_px` is `Some`, returns a hint-centered two-tier
     /// bracket. When `None`, returns probe-selected tiers (or
@@ -406,78 +294,61 @@ impl Detector {
         pipeline::select_adaptive_tiers(image, nominal_diameter_px)
     }
 
-    /// Adaptive detection with an optional nominal-diameter hint.
-    ///
-    /// When `nominal_diameter_px` is `Some`, the hint-centered two-tier
-    /// bracket is included as the primary candidate while robust fallback
-    /// candidates remain enabled. When `None`, behaves identically to
-    /// [`detect_adaptive`](Self::detect_adaptive).
-    pub fn detect_adaptive_with_hint(
+    /// Run the flow the config and `mapper` select.
+    fn run(
         &self,
         image: &GrayImage,
-        nominal_diameter_px: Option<f32>,
-    ) -> Result<DetectionResult, DetectError> {
-        self.finish(pipeline::detect_adaptive_with_hint(
-            image,
-            &self.config,
-            nominal_diameter_px,
-        ))
-    }
-
-    /// Detect markers using an explicit set of scale tiers.
-    ///
-    /// Runs one detection pass per tier (fit/decode + projective centers + ID
-    /// correction), merges results with size-consistency-aware dedup, then runs
-    /// global filter, completion, and final H refit once on the merged pool.
-    ///
-    /// Use [`ScaleTiers`] constructors to build the tier set:
-    /// - [`ScaleTiers::four_tier_wide`] — 8–220 px
-    /// - [`ScaleTiers::two_tier_standard`] — 14–100 px
-    /// - [`ScaleTiers::single`] — single-pass, no merge overhead
-    pub fn detect_multiscale(
-        &self,
-        image: &GrayImage,
-        tiers: &ScaleTiers,
-    ) -> Result<DetectionResult, DetectError> {
-        self.finish(pipeline::detect_multiscale(image, &self.config, tiers))
-    }
-
-    /// Detect with a custom pixel mapper (two-pass pipeline).
-    ///
-    /// Pass-1 runs without mapper for seed generation, pass-2 runs with mapper.
-    /// Marker centers in the returned result are always image-space.
-    /// Mapper-frame centers are exposed via [`DetectedMarker::center_mapped`](crate::DetectedMarker::center_mapped).
-    ///
-    /// This method always uses the provided mapper and does not run
-    /// self-undistort estimation from `config.self_undistort`.
-    ///
-    /// Returns the slim [`DetectionResult`]. Use
-    /// [`detect_with_mapper_diagnostics`](Self::detect_with_mapper_diagnostics)
-    /// to also obtain detection diagnostics.
-    pub fn detect_with_mapper(
-        &self,
-        image: &GrayImage,
-        mapper: &dyn PixelMapper,
-    ) -> Result<DetectionResult, DetectError> {
-        self.finish(pipeline::detect_with_mapper(image, &self.config, mapper))
-    }
-
-    /// Detect with a custom pixel mapper and also return detection diagnostics.
-    ///
-    /// Mapper-variant counterpart of
-    /// [`detect_with_diagnostics`](Self::detect_with_diagnostics): the returned
-    /// [`DetectionResult`] is identical to [`detect_with_mapper`](Self::detect_with_mapper),
-    /// and the [`DetectionDiagnostics`] carries per-marker internals and
-    /// homography RANSAC statistics.
-    ///
-    /// `diagnostics.markers` is positionally aligned 1:1 with
-    /// `result.detected_markers`.
-    pub fn detect_with_mapper_diagnostics(
-        &self,
-        image: &GrayImage,
-        mapper: &dyn PixelMapper,
+        mapper: Option<&dyn PixelMapper>,
     ) -> Result<(DetectionResult, DetectionDiagnostics), DetectError> {
-        self.finish_with_diagnostics(pipeline::detect_with_mapper(image, &self.config, mapper))
+        let flow = self.flow(mapper)?;
+        Ok(self.finish(pipeline::detect(image, &self.config, flow)))
+    }
+
+    /// Resolve the config's scale mode and self-undistort setting, with the
+    /// caller's mapper, into the one pipeline flow they select — or the
+    /// error saying why the combination is not implemented.
+    fn flow<'a>(&'a self, mapper: Option<&'a dyn PixelMapper>) -> Result<Flow<'a>, DetectError> {
+        let self_undistort = self.config.self_undistort.as_ref();
+        if mapper.is_some() && self_undistort.is_some() {
+            return Err(DetectError::ConflictingLensModels);
+        }
+        let unsupported = |scale: &ScaleMode, lens| DetectError::UnsupportedMode {
+            scale: scale.name(),
+            lens,
+        };
+        match (self.config.scale(), mapper, self_undistort) {
+            (ScaleMode::Fixed(_), None, None) => Ok(Flow::SinglePass),
+            (ScaleMode::Fixed(_), Some(mapper), None) => Ok(Flow::Mapper(mapper)),
+            (ScaleMode::Fixed(_), None, Some(su)) => Ok(Flow::SelfUndistort(su)),
+            (ScaleMode::Adaptive { hint_diameter_px }, None, None) => {
+                Ok(Flow::Adaptive(*hint_diameter_px))
+            }
+            (ScaleMode::Tiers { tiers }, None, None) => Ok(Flow::Tiers(tiers)),
+            (scale, Some(_), _) => Err(unsupported(scale, "a pixel mapper")),
+            (scale, None, Some(_)) => Err(unsupported(scale, "self-undistort")),
+        }
+    }
+
+    /// Convert a finished pipeline result into the public result and
+    /// diagnostics, filling the board-completeness signal.
+    ///
+    /// [`DetectionResult::board_complete`] is *defined* only when grid
+    /// assignment ran (`board_frame.is_some()`); otherwise it stays `None`,
+    /// since completeness of an un-anchored board is meaningless.
+    fn finish(
+        &self,
+        pipeline: pipeline::PipelineResult,
+    ) -> (DetectionResult, DetectionDiagnostics) {
+        let (mut result, diagnostics) = pipeline.split();
+        if result.board_frame.is_some() {
+            let found = result
+                .detected_markers
+                .iter()
+                .filter(|m| m.grid_coord.is_some())
+                .count();
+            result.board_complete = Some(found >= self.config.target.n_cells());
+        }
+        (result, diagnostics)
     }
 }
 
@@ -531,29 +402,105 @@ mod tests {
         assert!(result.self_undistort.is_none());
     }
 
+    fn self_undistort_any() -> Option<crate::SelfUndistortConfig> {
+        Some(crate::SelfUndistortConfig {
+            min_markers: 0,
+            ..crate::SelfUndistortConfig::default()
+        })
+    }
+
     #[test]
-    fn detector_detect_honors_self_undistort_enable() {
+    fn detector_detect_honors_self_undistort() {
         let mut cfg = DetectConfig::from_target(TargetLayout::default_hex());
-        cfg.self_undistort.enable = true;
-        cfg.self_undistort.min_markers = 0;
+        cfg.self_undistort = self_undistort_any();
         let det = Detector::with_config(cfg);
         let img = GrayImage::new(200, 200);
         let result = det.detect(&img).expect("hex coded target is supported");
         assert!(result.self_undistort.is_some());
+        let (rich, _) = det.detect_with_diagnostics(&img, None).expect("supported");
+        assert!(rich.self_undistort.is_some());
     }
 
     #[test]
-    fn detector_mapper_ignores_self_undistort_config() {
-        let mut cfg = DetectConfig::from_target(TargetLayout::default_hex());
-        cfg.self_undistort.enable = true;
-        cfg.self_undistort.min_markers = 0;
-        let det = Detector::with_config(cfg);
+    fn detector_mapper_runs_the_two_pass_pipeline() {
+        let det = Detector::new(TargetLayout::default_hex());
         let img = GrayImage::new(200, 200);
         let mapper = IdentityMapper;
         let result = det.detect_with_mapper(&img, &mapper).expect("supported");
         assert_eq!(result.center_frame, crate::DetectionFrame::Image);
         assert_eq!(result.homography_frame, crate::DetectionFrame::Working);
         assert!(result.self_undistort.is_none());
+        let (rich, _) = det
+            .detect_with_diagnostics(&img, Some(&mapper))
+            .expect("supported");
+        assert_eq!(rich.homography_frame, crate::DetectionFrame::Working);
+    }
+
+    /// Every combination the pipeline does not implement is a typed error
+    /// from every entry point that can ask for it, never a silently ignored
+    /// setting.
+    #[test]
+    fn unsupported_mode_combinations_are_typed_errors() {
+        let img = GrayImage::new(64, 64);
+        let mapper = IdentityMapper;
+        let multi_pass = [
+            ScaleMode::Adaptive {
+                hint_diameter_px: None,
+            },
+            ScaleMode::Adaptive {
+                hint_diameter_px: Some(32.0),
+            },
+            ScaleMode::Tiers {
+                tiers: ScaleTiers::two_tier_standard(),
+            },
+        ];
+        for scale in multi_pass {
+            let name = scale.name();
+            let mut det = Detector::with_config(
+                DetectConfig::from_target(TargetLayout::default_hex()).with_scale(scale),
+            );
+            let with_mapper = DetectError::UnsupportedMode {
+                scale: name,
+                lens: "a pixel mapper",
+            };
+            assert_eq!(
+                det.detect_with_mapper(&img, &mapper).unwrap_err(),
+                with_mapper
+            );
+            assert_eq!(
+                det.detect_with_diagnostics(&img, Some(&mapper))
+                    .unwrap_err(),
+                with_mapper
+            );
+
+            det.config_mut().self_undistort = self_undistort_any();
+            let with_su = DetectError::UnsupportedMode {
+                scale: name,
+                lens: "self-undistort",
+            };
+            assert_eq!(det.detect(&img).unwrap_err(), with_su);
+            assert_eq!(
+                det.detect_with_diagnostics(&img, None).unwrap_err(),
+                with_su
+            );
+            assert_eq!(
+                det.detect_with_mapper(&img, &mapper).unwrap_err(),
+                DetectError::ConflictingLensModels
+            );
+            assert!(with_su.to_string().contains("`fixed` scale mode"));
+        }
+
+        let mut det = Detector::new(TargetLayout::default_hex());
+        det.config_mut().self_undistort = self_undistort_any();
+        assert_eq!(
+            det.detect_with_mapper(&img, &mapper).unwrap_err(),
+            DetectError::ConflictingLensModels
+        );
+        assert_eq!(
+            det.detect_with_diagnostics(&img, Some(&mapper))
+                .unwrap_err(),
+            DetectError::ConflictingLensModels
+        );
     }
 
     #[test]
@@ -629,7 +576,9 @@ mod tests {
         let img = draw_ring_image(128, 128, [64.0, 64.0], 24.0, 12.0);
 
         let plain = detector.detect(&img).expect("supported");
-        let (rich, diagnostics) = detector.detect_with_diagnostics(&img).expect("supported");
+        let (rich, diagnostics) = detector
+            .detect_with_diagnostics(&img, None)
+            .expect("supported");
 
         // detect() must return the exact same slim result as detect_with_diagnostics().
         assert_eq!(plain.detected_markers.len(), rich.detected_markers.len());
@@ -656,7 +605,9 @@ mod tests {
         let detector = Detector::with_config(cfg);
         let img = draw_ring_image(128, 128, [64.0, 64.0], 24.0, 12.0);
 
-        let (_result, diagnostics) = detector.detect_with_diagnostics(&img).expect("supported");
+        let (_result, diagnostics) = detector
+            .detect_with_diagnostics(&img, None)
+            .expect("supported");
         let timings = diagnostics
             .timings
             .expect("single-pass detection surfaces stage timings");
@@ -678,30 +629,32 @@ mod tests {
     /// tiers and candidates overlap, so their sum may exceed it.
     #[test]
     fn multiscale_and_adaptive_populate_timings() {
-        let mut detector = Detector::new(TargetLayout::default_hex());
         let img = draw_ring_image(128, 128, [64.0, 64.0], 24.0, 12.0);
-        let tiers = ScaleTiers::two_tier_standard();
+        let modes = [
+            ScaleMode::Tiers {
+                tiers: ScaleTiers::two_tier_standard(),
+            },
+            ScaleMode::Adaptive {
+                hint_diameter_px: None,
+            },
+        ];
 
         for photometric in [false, true] {
-            detector.config_mut().circle_refinement = if photometric {
-                crate::CircleRefinementMethod::Photometric
-            } else {
-                crate::CircleRefinementMethod::ProjectiveCenter
-            };
-            let runs = [
-                detector.detect_multiscale(&img, &tiers).map(|_| ()),
-                detector.detect_adaptive(&img).map(|_| ()),
-            ];
-            assert!(runs.iter().all(Result::is_ok));
-            let timed = [
-                detector
-                    .detect_adaptive_with_diagnostics(&img)
+            for scale in modes.clone() {
+                let mut config =
+                    DetectConfig::from_target(TargetLayout::default_hex()).with_scale(scale);
+                config.circle_refinement = if photometric {
+                    crate::CircleRefinementMethod::Photometric
+                } else {
+                    crate::CircleRefinementMethod::ProjectiveCenter
+                };
+                let detector = Detector::with_config(config);
+                assert!(detector.detect(&img).is_ok());
+                let timings = detector
+                    .detect_with_diagnostics(&img, None)
                     .expect("supported")
                     .1
-                    .timings,
-                pipeline::detect_multiscale(&img, detector.config(), &tiers).timings,
-            ];
-            for timings in timed {
+                    .timings;
                 let t = timings.expect("multi-scale entry points surface timings");
                 // Invariants only. A stage that runs on (nearly) nothing can
                 // legitimately measure 0.0 within the clock's resolution
@@ -747,7 +700,9 @@ mod tests {
     #[test]
     fn size_aware_free_proposal_apis_match_detector_with_marker_hint() {
         let board = TargetLayout::default_hex();
-        let detector = Detector::with_marker_diameter_hint(board.clone(), 32.0);
+        let detector = Detector::with_config(
+            DetectConfig::from_target(board.clone()).with_scale(ScaleMode::fixed_diameter_px(32.0)),
+        );
         let img = draw_ring_image(128, 128, [64.0, 64.0], 24.0, 12.0);
 
         let free = propose_with_marker_scale(
@@ -777,10 +732,11 @@ mod tests {
         let result = det.detect(&img).expect("plain rect target must detect");
         assert!(result.detected_markers.is_empty());
         assert!(result.board_frame.is_none(), "nothing labeled ⇒ no frame");
-        assert!(
-            det.detect_multiscale(&img, &ScaleTiers::single(MarkerScalePrior::default()))
-                .is_ok()
-        );
+        let tiers =
+            DetectConfig::from_target(TargetLayout::rect_24x24()).with_scale(ScaleMode::Tiers {
+                tiers: ScaleTiers::single(MarkerScalePrior::default()),
+            });
+        assert!(Detector::with_config(tiers).detect(&img).is_ok());
     }
 
     #[test]

@@ -13,6 +13,9 @@ here. Notes for releases older than 0.15 live in git history.
   `completion.roi_radius_px` and `inner_as_outer_recovery.min_ring_depth` removed,
   `edge_sample.min_ring_depth` re-defined; photometric confidence from the
   predicted centre error, shape-checked grid labels.
+- [0.19 → 0.20](0.19-to-0.20.md) — one detection entry model: `DetectConfig::scale`
+  (`ScaleMode`) and `self_undistort: Option<_>` replace the adaptive/multi-scale
+  methods, `marker_scale` and `enable`; `require_complete_board` removed.
 
 Target files older than v6 (`board_spec.json` / `target_spec.json` v4 and v5)
 must be converted first: load them with 0.15 and re-save (see the 0.15 → 0.16

@@ -94,7 +94,7 @@ fn process_candidate(
     let fit = match fit_outer_candidate_from_prior(
         ctx.gray,
         center_prior,
-        ctx.config.marker_scale.nominal_outer_radius_px(),
+        ctx.config.marker_scale().nominal_outer_radius_px(),
         ctx.config,
         ctx.mapper,
     ) {
@@ -269,7 +269,7 @@ mod tests {
         ];
 
         let mut relaxed = DetectConfig::default();
-        relaxed.set_marker_diameter_hint_px(outer_radius * 2.0);
+        relaxed.set_scale(crate::ScaleMode::fixed_diameter_px(outer_radius * 2.0));
         relaxed.advanced.inner_fit.min_points = 1;
         relaxed.advanced.inner_fit.min_inlier_ratio = 0.0;
         relaxed.advanced.inner_fit.max_rms_residual = f64::INFINITY;
@@ -323,7 +323,7 @@ mod tests {
         }];
 
         let mut cfg = DetectConfig::default();
-        cfg.set_marker_diameter_hint_px(outer_radius * 2.0);
+        cfg.set_scale(crate::ScaleMode::fixed_diameter_px(outer_radius * 2.0));
         cfg.advanced.proposal.max_candidates = Some(0);
 
         let out = run(&img, &cfg, None, proposals, DetectionSource::FitDecoded);

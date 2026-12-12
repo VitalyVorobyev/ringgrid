@@ -29,28 +29,32 @@ pub(crate) fn parse_mapper(json: &str) -> Result<MapperSpec, RinggridStatus> {
     serde_json::from_str(json).map_err(|_| RinggridStatus::ErrBadJson)
 }
 
+impl MapperSpec {
+    /// The mapper this spec describes.
+    pub(crate) fn to_mapper(&self) -> Box<dyn ringgrid::PixelMapper> {
+        match *self {
+            MapperSpec::Camera {
+                intrinsics,
+                distortion,
+            } => Box::new(ringgrid::CameraModel {
+                intrinsics,
+                distortion,
+            }),
+            MapperSpec::Division { lambda, cx, cy } => {
+                Box::new(ringgrid::DivisionModel::new(lambda, cx, cy))
+            }
+        }
+    }
+}
+
 pub(crate) fn detect_with_mapper(
     detector: &ringgrid::Detector,
     gray: &GrayImage,
     spec: &MapperSpec,
 ) -> Result<ringgrid::DetectionResult, RinggridStatus> {
-    match spec {
-        MapperSpec::Camera {
-            intrinsics,
-            distortion,
-        } => {
-            let camera = ringgrid::CameraModel {
-                intrinsics: *intrinsics,
-                distortion: *distortion,
-            };
-            detector.detect_with_mapper(gray, &camera)
-        }
-        MapperSpec::Division { lambda, cx, cy } => {
-            let mapper = ringgrid::DivisionModel::new(*lambda, *cx, *cy);
-            detector.detect_with_mapper(gray, &mapper)
-        }
-    }
-    .map_err(|_| RinggridStatus::ErrDetect)
+    detector
+        .detect_with_mapper(gray, spec.to_mapper().as_ref())
+        .map_err(|_| RinggridStatus::ErrDetect)
 }
 
 pub(crate) fn detect_with_mapper_diagnostics(
@@ -64,21 +68,7 @@ pub(crate) fn detect_with_mapper_diagnostics(
     ),
     RinggridStatus,
 > {
-    match spec {
-        MapperSpec::Camera {
-            intrinsics,
-            distortion,
-        } => {
-            let camera = ringgrid::CameraModel {
-                intrinsics: *intrinsics,
-                distortion: *distortion,
-            };
-            detector.detect_with_mapper_diagnostics(gray, &camera)
-        }
-        MapperSpec::Division { lambda, cx, cy } => {
-            let mapper = ringgrid::DivisionModel::new(*lambda, *cx, *cy);
-            detector.detect_with_mapper_diagnostics(gray, &mapper)
-        }
-    }
-    .map_err(|_| RinggridStatus::ErrDetect)
+    detector
+        .detect_with_diagnostics(gray, Some(spec.to_mapper().as_ref()))
+        .map_err(|_| RinggridStatus::ErrDetect)
 }

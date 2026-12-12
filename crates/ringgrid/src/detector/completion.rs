@@ -621,7 +621,7 @@ fn expected_outer_radius_px(
 ) -> f32 {
     median_neighbor_outer_radius_px(seed, markers, EXPECTED_RADIUS_K_NEIGHBORS, None, 1)
         .map(|r| r as f32)
-        .unwrap_or(config.marker_scale.nominal_outer_radius_px())
+        .unwrap_or(config.marker_scale().nominal_outer_radius_px())
 }
 
 /// Attempt to fit and validate a single completion marker at a projected

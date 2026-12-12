@@ -1,5 +1,6 @@
 {
-  "marker_scale": {
+  "scale": {
+    "mode": "fixed",
     "diameter_min_px": 20.0,
     "diameter_max_px": 60.0
   },

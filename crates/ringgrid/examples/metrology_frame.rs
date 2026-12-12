@@ -5,7 +5,7 @@ use std::time::Instant;
 
 use clap::{Parser, ValueEnum};
 use ringgrid::photometric_residuals::PhotometricStudyOptions;
-use ringgrid::{CircleRefinementMethod, DetectConfig, Detector, MarkerScalePrior};
+use ringgrid::{CircleRefinementMethod, DetectConfig, Detector, MarkerScalePrior, ScaleMode};
 use serde_json::json;
 
 #[derive(Clone, ValueEnum)]
@@ -34,11 +34,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args = Args::parse();
     let image = image::open(args.image)?.to_luma8();
     let target = ringgrid::cli::load_target(&args.target)?;
-    let mut config = DetectConfig::from_target(target);
-    let fixed_scale = !args.scale.is_empty();
-    if fixed_scale {
-        config.set_marker_scale_prior(MarkerScalePrior::new(args.scale[0], args.scale[1]));
-    }
+    // `--scale MIN MAX` fixes the scale prior; without it, adaptive search.
+    let scale = if args.scale.is_empty() {
+        ScaleMode::Adaptive {
+            hint_diameter_px: None,
+        }
+    } else {
+        ScaleMode::Fixed(MarkerScalePrior::new(args.scale[0], args.scale[1]))
+    };
+    let mut config = DetectConfig::from_target(target).with_scale(scale);
     let projective = matches!(args.method, Method::Projective);
     config.circle_refinement = if projective {
         CircleRefinementMethod::ProjectiveCenter
@@ -49,11 +53,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let detector = Detector::with_config(config);
     let start = Instant::now();
     let (result, diagnostics, fits) = if projective {
-        let (result, diagnostics) = if fixed_scale {
-            detector.detect_with_diagnostics(&image)?
-        } else {
-            detector.detect_adaptive_with_diagnostics(&image)?
-        };
+        let (result, diagnostics) = detector.detect_with_diagnostics(&image, None)?;
         (result, diagnostics, Vec::new())
     } else {
         let mut options = PhotometricStudyOptions::default();
@@ -67,11 +67,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 .with_fixed_radii(&detector.config().target, radii)
                 .ok_or("pooled radii do not describe the target's marker")?;
         }
-        if fixed_scale {
-            detector.detect_with_photometric_study(&image, options)?
-        } else {
-            detector.detect_adaptive_with_photometric_study(&image, options)?
-        }
+        detector.detect_with_photometric_study(&image, options)?
     };
     let runtime_ms = start.elapsed().as_secs_f64() * 1000.0;
     let mut fit_by_index = vec![None; result.detected_markers.len()];

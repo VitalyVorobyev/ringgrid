@@ -117,15 +117,13 @@ struct DetectArgs {
     /// Output JSON path (stdout if omitted).
     #[arg(long)]
     out: Option<PathBuf>,
-    /// Approximate marker diameter (px) for focused single-pass detection.
+    /// Approximate marker diameter (px) for focused single-pass detection
+    /// (adaptive scale search when omitted; a `scale` in `--config` wins).
     #[arg(long)]
     marker_diameter: Option<f32>,
     /// Detection-config overlay (`.json`/`.toml`).
     #[arg(long)]
     config: Option<PathBuf>,
-    /// Require the complete board: fail if any cell is missing.
-    #[arg(long)]
-    strict: bool,
     /// Center refinement (overrides `--config`; default from the config).
     #[arg(long, value_enum)]
     refine: Option<CircleRefinementMethod>,
@@ -145,15 +143,13 @@ struct BatchArgs {
     /// Aggregate summary path (defaults to `<out_dir>/summary.json`).
     #[arg(long)]
     summary: Option<PathBuf>,
-    /// Approximate marker diameter (px) for focused single-pass detection.
+    /// Approximate marker diameter (px) for focused single-pass detection
+    /// (adaptive scale search when omitted; a `scale` in `--config` wins).
     #[arg(long)]
     marker_diameter: Option<f32>,
     /// Detection-config overlay (`.json`/`.toml`).
     #[arg(long)]
     config: Option<PathBuf>,
-    /// Require the complete board on every image.
-    #[arg(long)]
-    strict: bool,
     /// Center refinement (overrides `--config`; default from the config).
     #[arg(long, value_enum)]
     refine: Option<CircleRefinementMethod>,
@@ -334,17 +330,10 @@ fn print_target_summary(target: &ringgrid::TargetLayout, render: &cli::RenderRec
 fn run_detect(args: DetectArgs) -> Result<(), String> {
     let target = load_target(&args.target).map_err(|e| e.to_string())?;
     let overlay = args.config.as_deref().map(load_overlay).transpose()?;
-    let detector = build_detector(
-        target,
-        args.marker_diameter,
-        args.strict,
-        args.refine,
-        overlay,
-    )
-    .map_err(|e| e.to_string())?;
-
-    let result = detect_file(&detector, &args.image, args.marker_diameter.is_some())
+    let detector = build_detector(target, args.marker_diameter, args.refine, overlay)
         .map_err(|e| e.to_string())?;
+
+    let result = detect_file(&detector, &args.image).map_err(|e| e.to_string())?;
 
     let json = serde_json::to_string_pretty(&result).map_err(|e| e.to_string())?;
     match &args.out {
@@ -366,14 +355,8 @@ fn run_detect(args: DetectArgs) -> Result<(), String> {
 fn run_batch_cmd(args: BatchArgs) -> Result<(), String> {
     let target = load_target(&args.target).map_err(|e| e.to_string())?;
     let overlay = args.config.as_deref().map(load_overlay).transpose()?;
-    let detector = build_detector(
-        target,
-        args.marker_diameter,
-        args.strict,
-        args.refine,
-        overlay,
-    )
-    .map_err(|e| e.to_string())?;
+    let detector = build_detector(target, args.marker_diameter, args.refine, overlay)
+        .map_err(|e| e.to_string())?;
 
     let images = image_files_in_dir(&args.images).map_err(|e| e.to_string())?;
     if images.is_empty() {
@@ -382,7 +365,7 @@ fn run_batch_cmd(args: BatchArgs) -> Result<(), String> {
     std::fs::create_dir_all(&args.out_dir)
         .map_err(|e| format!("{}: {e}", args.out_dir.display()))?;
 
-    let outcomes = run_batch(&detector, &images, args.marker_diameter.is_some());
+    let outcomes = run_batch(&detector, &images);
 
     let mut n_ok = 0usize;
     let mut n_complete = 0usize;

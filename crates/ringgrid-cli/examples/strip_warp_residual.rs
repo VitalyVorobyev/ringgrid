@@ -1,7 +1,7 @@
 //! Localization-scatter metric on real captures of a coded hex board.
 //!
 //! Each input image is a horizontal strip of equally wide camera tiles (one
-//! tile per camera). Every tile is detected with [`Detector::detect_adaptive`];
+//! tile per camera). Every tile is detected with adaptive scale search ([`ScaleMode::Adaptive`]);
 //! the decoded markers then give `(board_xy_mm, image_xy)` pairs. Per tile,
 //! each image coordinate is fitted as a full quartic polynomial (15 terms) of
 //! the normalized board position. A smooth warp of that order absorbs the
@@ -23,7 +23,7 @@ use std::path::PathBuf;
 use std::time::Instant;
 
 use nalgebra::{DMatrix, DVector};
-use ringgrid::{CircleRefinementMethod, DetectConfig, Detector, TargetLayout};
+use ringgrid::{CircleRefinementMethod, DetectConfig, Detector, ScaleMode, TargetLayout};
 
 const N_TERMS: usize = 15;
 const MIN_MARKERS: usize = 27;
@@ -189,7 +189,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args = parse_args()?;
     let [pitch, rows, cols, outer, inner, width] = args.hex;
     let target = TargetLayout::coded_hex(pitch, rows as usize, cols as usize, outer, inner, width)?;
-    let mut config = DetectConfig::from_target(target);
+    let mut config = DetectConfig::from_target(target).with_scale(ScaleMode::Adaptive {
+        hint_diameter_px: None,
+    });
     match args.method.as_deref() {
         None | Some("projective-center") => {
             config.circle_refinement = CircleRefinementMethod::ProjectiveCenter
@@ -216,7 +218,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 image::imageops::crop_imm(&gray, cam * args.tile_width, 0, args.tile_width, h)
                     .to_image();
             let t0 = Instant::now();
-            let (result, diag) = detector.detect_adaptive_with_diagnostics(&tile)?;
+            let (result, diag) = detector.detect_with_diagnostics(&tile, None)?;
             if let Some(r) = diag.photometric_print_radii_mm {
                 radii_seen.push(r);
             }

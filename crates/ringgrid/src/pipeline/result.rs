@@ -260,8 +260,8 @@ pub struct DetectionResult {
     /// labeled, `Some(false)` when some are missing, and `None` when nothing was
     /// labeled (completeness is undefined). This is the success criterion for
     /// plain (uncoded) targets without origin dots, whose orientation can only
-    /// be resolved from a fully-detected board; see
-    /// [`DetectConfig::require_complete_board`](crate::DetectConfig::require_complete_board).
+    /// be resolved from a fully-detected board: gate on it when a partial
+    /// board is not acceptable.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub board_complete: Option<bool>,
     /// Estimated self-undistort division model, if self-undistort was run.

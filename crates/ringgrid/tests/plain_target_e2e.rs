@@ -6,9 +6,9 @@
 
 use image::GrayImage;
 use ringgrid::{
-    BoardFrame, CodebookProfile, CodedRingSpec, DetectConfig, DetectError, DetectionResult,
-    Detector, HexGeometry, LatticeGeometry, MarkerCoding, OriginFiducials, PageSpec, RectGeometry,
-    RingGeometry, TargetLayout, TargetRenderOptions,
+    BoardFrame, CodebookProfile, CodedRingSpec, DetectConfig, DetectionResult, Detector,
+    HexGeometry, LatticeGeometry, MarkerCoding, OriginFiducials, PageSpec, RectGeometry,
+    RingGeometry, ScaleMode, TargetLayout, TargetRenderOptions,
 };
 
 /// Count markers assigned a lattice coordinate.
@@ -118,8 +118,10 @@ fn plain_rect_with_dots_detects_anchored() {
     let target = plain_rect_with_dots();
     let dpi = 56.0; // ≈2.2 px/mm → ring outer Ø ≈ 24.7 px
     let img = render(&target, dpi);
-    let detector =
-        Detector::with_marker_diameter_hint(target.clone(), diameter_hint_px(&target, dpi));
+    let detector = Detector::with_config(
+        DetectConfig::from_target(target.clone())
+            .with_scale(ScaleMode::fixed_diameter_px(diameter_hint_px(&target, dpi))),
+    );
 
     let result = detector.detect(&img).expect("detect");
 
@@ -173,8 +175,10 @@ fn plain_rect_with_dots_anchors_under_image_rotation() {
     // 90° clockwise rotation: orientation-preserving, so the dots must still
     // resolve the origin — and cell (0, 0) now sits top-right.
     let rotated = image::imageops::rotate90(&img);
-    let detector =
-        Detector::with_marker_diameter_hint(target.clone(), diameter_hint_px(&target, dpi));
+    let detector = Detector::with_config(
+        DetectConfig::from_target(target.clone())
+            .with_scale(ScaleMode::fixed_diameter_px(diameter_hint_px(&target, dpi))),
+    );
 
     let result = detector.detect(&rotated).expect("detect");
 
@@ -200,8 +204,10 @@ fn plain_rect_without_dots_stays_in_relative_frame() {
     let target = plain_rect_no_dots();
     let dpi = 56.0;
     let img = render(&target, dpi);
-    let detector =
-        Detector::with_marker_diameter_hint(target.clone(), diameter_hint_px(&target, dpi));
+    let detector = Detector::with_config(
+        DetectConfig::from_target(target.clone())
+            .with_scale(ScaleMode::fixed_diameter_px(diameter_hint_px(&target, dpi))),
+    );
 
     let result = detector.detect(&img).expect("detect");
 
@@ -236,8 +242,10 @@ fn plain_hex_with_dots_detects_anchored() {
     let target = plain_hex_with_dots();
     let dpi = 110.0; // ≈4.3 px/mm → dot radius ≈ 3.5 px, ring outer Ø ≈ 42 px
     let img = render(&target, dpi);
-    let detector =
-        Detector::with_marker_diameter_hint(target.clone(), diameter_hint_px(&target, dpi));
+    let detector = Detector::with_config(
+        DetectConfig::from_target(target.clone())
+            .with_scale(ScaleMode::fixed_diameter_px(diameter_hint_px(&target, dpi))),
+    );
 
     let result = detector.detect(&img).expect("detect");
 
@@ -285,8 +293,10 @@ fn plain_hex_detects_in_relative_frame() {
     .expect("valid plain hex target");
     let dpi = 66.0; // ≈2.6 px/mm → ring outer Ø ≈ 25 px
     let img = render(&target, dpi);
-    let detector =
-        Detector::with_marker_diameter_hint(target.clone(), diameter_hint_px(&target, dpi));
+    let detector = Detector::with_config(
+        DetectConfig::from_target(target.clone())
+            .with_scale(ScaleMode::fixed_diameter_px(diameter_hint_px(&target, dpi))),
+    );
 
     let result = detector.detect(&img).expect("detect");
     let n_cells = 45; // rows 7,6,7,6,7,6,7
@@ -443,8 +453,10 @@ fn plain_no_dots_relative_labels_preserve_orientation() {
                 angle_deg.to_radians(),
                 [2.0e-4, -1.5e-4],
             );
-            let detector =
-                Detector::with_marker_diameter_hint(target.clone(), diameter_hint_px(&target, dpi));
+            let detector = Detector::with_config(
+                DetectConfig::from_target(target.clone())
+                    .with_scale(ScaleMode::fixed_diameter_px(diameter_hint_px(&target, dpi))),
+            );
             let result = detector.detect(&img).expect("detect");
             assert_eq!(
                 result.board_frame,
@@ -489,8 +501,10 @@ fn coded_rect_detects_absolute_ids() {
     .expect("valid coded rect target");
     let dpi = 130.0; // ≈5.1 px/mm → ring outer Ø ≈ 49 px (decode needs pixels)
     let img = render(&target, dpi);
-    let detector =
-        Detector::with_marker_diameter_hint(target.clone(), diameter_hint_px(&target, dpi));
+    let detector = Detector::with_config(
+        DetectConfig::from_target(target.clone())
+            .with_scale(ScaleMode::fixed_diameter_px(diameter_hint_px(&target, dpi))),
+    );
 
     let result = detector.detect(&img).expect("detect");
 
@@ -528,8 +542,10 @@ fn coded_hex_detects_absolute_ids() {
     let target = TargetLayout::coded_hex(8.0, 5, 5, 4.8, 3.2, 1.152).expect("valid coded hex");
     let dpi = 130.0; // decode needs pixels: ring outer Ø ≈ 49 px
     let img = render(&target, dpi);
-    let detector =
-        Detector::with_marker_diameter_hint(target.clone(), diameter_hint_px(&target, dpi));
+    let detector = Detector::with_config(
+        DetectConfig::from_target(target.clone())
+            .with_scale(ScaleMode::fixed_diameter_px(diameter_hint_px(&target, dpi))),
+    );
 
     let result = detector.detect(&img).expect("detect");
 
@@ -554,8 +570,10 @@ fn plain_no_dots_reports_board_complete_consistently() {
     let target = plain_rect_no_dots();
     let dpi = 56.0;
     let img = render(&target, dpi);
-    let detector =
-        Detector::with_marker_diameter_hint(target.clone(), diameter_hint_px(&target, dpi));
+    let detector = Detector::with_config(
+        DetectConfig::from_target(target.clone())
+            .with_scale(ScaleMode::fixed_diameter_px(diameter_hint_px(&target, dpi))),
+    );
 
     let result = detector.detect(&img).expect("detect");
 
@@ -570,10 +588,10 @@ fn plain_no_dots_reports_board_complete_consistently() {
 }
 
 #[test]
-fn require_complete_board_errors_on_partial_board() {
+fn partial_board_is_reported_incomplete() {
     // Crop the render so the rightmost markers fall off-image: those cells can
-    // never be labeled or completed, so the board is genuinely incomplete and
-    // the strict gate must reject it.
+    // never be labeled or completed, so the board is genuinely incomplete;
+    // detection succeeds and says so (callers gate on `board_complete`).
     let target = plain_rect_no_dots();
     let dpi = 56.0;
     let full = render(&target, dpi);
@@ -581,52 +599,21 @@ fn require_complete_board_errors_on_partial_board() {
         image::imageops::crop_imm(&full, 0, 0, full.width() * 3 / 4, full.height()).to_image();
 
     let hint = diameter_hint_px(&target, dpi);
-    let mut config = DetectConfig::from_target_and_marker_diameter(target.clone(), hint);
-    config.require_complete_board = true;
-    let strict = Detector::with_config(config);
-
-    match strict.detect(&cropped) {
-        Err(DetectError::IncompleteBoard { found, expected }) => {
-            assert!(
-                found < expected,
-                "found {found} should be < expected {expected}"
-            );
-            assert_eq!(expected, target.n_cells());
-        }
-        other => panic!("expected IncompleteBoard error, got {other:?}"),
-    }
-
-    // Without the gate, the same detection succeeds with board_complete = false.
-    let lenient = Detector::with_marker_diameter_hint(target, hint);
-    let result = lenient.detect(&cropped).expect("lenient detect");
+    let detector = Detector::with_config(
+        DetectConfig::from_target(target).with_scale(ScaleMode::fixed_diameter_px(hint)),
+    );
+    let result = detector.detect(&cropped).expect("detect");
     assert_eq!(result.board_complete, Some(false));
 }
 
 #[test]
-fn require_complete_board_errors_when_grid_assignment_never_runs() {
+fn completeness_is_undefined_when_grid_assignment_never_runs() {
     // A blank image never reaches grid assignment, so no board frame is
-    // produced and `board_complete` is undefined (`None`) in the lenient case.
-    // The strict gate must still reject it: the full board was asked for and
-    // zero cells are present, so it fails with `found = 0` rather than
-    // silently succeeding.
+    // produced and `board_complete` is undefined (`None`) — no false success
+    // signal.
     let target = plain_rect_no_dots();
     let blank = GrayImage::from_pixel(320, 320, image::Luma([255]));
-
-    let mut config = DetectConfig::from_target(target.clone());
-    config.require_complete_board = true;
-    let strict = Detector::with_config(config);
-
-    match strict.detect(&blank) {
-        Err(DetectError::IncompleteBoard { found, expected }) => {
-            assert_eq!(found, 0, "a blank image labels no cells");
-            assert_eq!(expected, target.n_cells());
-        }
-        other => panic!("expected IncompleteBoard error, got {other:?}"),
-    }
-
-    // Lenient: no error, no false success signal — completeness stays undefined.
-    let lenient = Detector::new(target);
-    let result = lenient.detect(&blank).expect("lenient detect");
+    let result = Detector::new(target).detect(&blank).expect("detect");
     assert_eq!(result.board_complete, None);
     assert!(result.board_frame.is_none());
 }

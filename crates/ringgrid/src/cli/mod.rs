@@ -14,8 +14,8 @@ mod recipe;
 
 pub use artifacts::{ArtifactError, write_target_artifacts};
 pub use detect::{
-    BatchOutcome, DetectRunError, build_detector, decoded_count, detect_file, detect_image,
-    image_files_in_dir, load_target, run_batch,
+    BatchOutcome, DetectRunError, build_detector, decoded_count, detect_file, image_files_in_dir,
+    load_target, run_batch,
 };
 pub use recipe::{
     CodingRecipe, FiducialMode, FiducialsRecipe, Format, LatticeRecipe, MarkerRecipe, RecipeError,

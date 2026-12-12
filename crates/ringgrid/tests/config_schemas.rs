@@ -119,7 +119,7 @@ fn non_default_variants_and_overlays_validate() {
     for doc in [
         json!({ "advanced": { "proposal_downscale": { "factor": 3 } } }),
         json!({ "circle_refinement": "None" }),
-        json!({ "advanced": { "decode": { "codebook_profile": "extended" } } }),
+        json!({ "advanced": { "decode": { "min_decode_contrast": 0.05 } } }),
         json!({ "advanced": { "outer_estimation": { "aggregator": { "trimmed_mean": { "trim_fraction": 0.2 } }, "grad_polarity": "auto" } } }),
         json!({ "advanced": { "marker_spec": { "inner_grad_polarity": "dark_to_light" } } }),
         // Option fields accept both a value and null.
@@ -166,6 +166,10 @@ fn detect_config_schema_rejects_invalid_documents() {
         (
             "tiers without tiers",
             json!({ "scale": { "mode": "tiers" } }),
+        ),
+        (
+            "unknown key in a nested section",
+            json!({ "advanced": { "decode": { "codebook_profile": "extended" } } }),
         ),
         (
             "removed marker_scale",
@@ -540,8 +544,8 @@ fn render_options_schema_rejects_invalid_documents() {
 
 /// Fields the schema marks `readOnly` are derived from the `scale` prior and the
 /// target, so a form must not offer them as inputs. This pins both halves: the
-/// annotation is present, and the claim is true — an overlay that changes one
-/// is rejected, and a whole document's value is discarded on load.
+/// annotation is present, and the claim is true — the value an overlay or a
+/// whole document gives one is discarded on load.
 #[test]
 fn read_only_fields_cannot_be_set() {
     let schema = schema_for!(DetectConfig).to_value();
@@ -573,10 +577,11 @@ fn read_only_fields_cannot_be_set() {
             "{def}.{field} must be readOnly in the schema"
         );
         let overlay = json!({ "advanced": { section: { field: value.clone() } } });
-        let err = base
-            .with_json_overlay(overlay.clone())
-            .expect_err("an overlay must not set a derived field");
-        assert!(err.to_string().contains(field), "{err}");
+        let overlaid = serde_json::to_value(base.with_json_overlay(overlay).unwrap()).unwrap();
+        assert_ne!(
+            overlaid["advanced"][section][field], value,
+            "advanced.{section}.{field} is documented as derived but an overlay set it"
+        );
 
         let mut doc = serde_json::to_value(&base).unwrap();
         doc["advanced"][section][field] = value.clone();

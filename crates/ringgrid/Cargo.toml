@@ -79,6 +79,36 @@ criterion = "0.8"
 cpu-time = "1"
 jsonschema = { workspace = true }
 
+# Targets that read or write files need the `fs` feature (on by default), so
+# `cargo test --no-default-features` builds the rest.
+[[test]]
+name = "golden_entry_points"
+required-features = ["fs"]
+
+[[test]]
+name = "coded_target_views"
+required-features = ["fs"]
+
+[[test]]
+name = "target_generation"
+required-features = ["fs"]
+
+[[example]]
+name = "basic_detect"
+required-features = ["fs"]
+
+[[example]]
+name = "detect_with_camera"
+required-features = ["fs"]
+
+[[example]]
+name = "detect_with_self_undistort"
+required-features = ["fs"]
+
+[[example]]
+name = "generate_targets"
+required-features = ["fs"]
+
 # Studies of the photometric fit that need its per-pixel residuals.
 [[test]]
 name = "photometric_residual_profile"

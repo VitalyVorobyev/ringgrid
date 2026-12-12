@@ -110,10 +110,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     `outer_estimation.search_halfwidth_px`, `marker_spec.r_inner_expected`
     and `decode.code_band_ratio`. `ProposalConfig::new(r_min, r_max,
     min_distance)` and its getters serve standalone proposal use. In JSON they
-    stay serialized (`readOnly`); deserializing a `DetectConfig` re-derives
-    them and discards the document's values, and `with_json_overlay` rejects
-    an overlay that changes one. Python's section setters inherit the
-    rejection (`ValueError`).
+    are output-only: serialized (`readOnly`), and a value a document or an
+    overlay gives them is ignored and derived again.
+  - Every way into a `Detector` re-derives them: `Detector::with_config`
+    does, and `Detector::config_mut` is replaced by
+    `Detector::update_config(|cfg| ...)`, which re-derives after the closure.
+    A sub-config replaced wholesale (`cfg.advanced.decode =
+    DecodeConfig::default()`) can no longer bring values derived for another
+    target or scale into detection.
   - `DetectConfig::target` is private: read it with `target()`, set it with
     `with_target`.
   - `#[non_exhaustive]` on `CircleRefinementMethod`, `ProposalDownscale`,
@@ -138,10 +142,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - `TargetValidationError` fields describing the ring geometry are renamed
     `marker_* → ring_*` (`ring_outer_radius_mm`, `ring_inner_radius_mm`,
     `ring_width_mm`, `ring_outer_diameter_mm`).
-  - The pre-0.8 `projective_center.max_center_shift_px` JSON key is no longer
-    accepted. `projective_center` and `photometric` reject unknown keys, so the
-    old spellings fail to load instead of being ignored.
+  - Every config section rejects unknown keys (`deny_unknown_fields` on
+    `AdvancedDetectConfig` and all its sections, `ProposalConfig` and
+    `AngularAggregator`, as already on `DetectConfig`, `ScaleMode`, its priors
+    and `SelfUndistortConfig`). Removed keys such as the pre-0.8
+    `projective_center.max_center_shift_px`, `seed_proposals.merge_radius_px`
+    or old `id_correction` fields fail to load instead of being ignored.
   - `Detector` implements `Debug` and `Clone`.
+  - `cargo test -p ringgrid --no-default-features` builds: the test targets
+    and examples that read files declare `required-features = ["fs"]`.
 - The anchor's chance model counts the target's coded cells (the cells a
   misread can name) instead of all cells: sparse targets need more agreeing
   decodes to anchor; fully coded targets are unchanged (ADR-027, ADR-030).

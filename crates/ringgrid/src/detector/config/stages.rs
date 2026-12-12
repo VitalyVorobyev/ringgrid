@@ -4,7 +4,7 @@
 /// Seed-injection controls for proposal generation.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
-#[serde(default)]
+#[serde(default, deny_unknown_fields)]
 #[non_exhaustive]
 pub struct SeedProposalConfig {
     /// Maximum number of seeds consumed in one run; `null` means no cap.
@@ -23,7 +23,7 @@ impl Default for SeedProposalConfig {
 /// missing IDs at H-projected board locations.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
-#[serde(default)]
+#[serde(default, deny_unknown_fields)]
 #[non_exhaustive]
 pub struct CompletionConfig {
     /// Enable completion (runs only when a valid homography is available).
@@ -214,7 +214,7 @@ impl Default for PhotometricConfig {
 /// This keeps wrong IDs away from the fallback's global filter and completion.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
-#[serde(default)]
+#[serde(default, deny_unknown_fields)]
 #[non_exhaustive]
 pub struct IdCorrectionConfig {
     /// Enable structural ID verification and correction.
@@ -332,7 +332,7 @@ impl Default for IdCorrectionConfig {
 /// the inner ring even under the relaxed thresholds.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
-#[serde(default)]
+#[serde(default, deny_unknown_fields)]
 #[non_exhaustive]
 pub struct InnerAsOuterRecoveryConfig {
     /// Enable inner-as-outer recovery (default: `true`).
@@ -415,35 +415,12 @@ mod tests {
     }
 
     #[test]
-    fn id_correction_config_unknown_fields_are_silently_ignored() {
-        // Old config JSON with fields that no longer exist — serde should ignore them
-        // and fill in current defaults for the missing new fields.
-        let json = r#"{
-            "enable": true,
-            "neighbor_search_radius_px": null,
-            "homography_ransac_max_iters": 1200,
-            "homography_use_recovered_seeds": false,
-            "homography_candidate_top_k": 19,
-            "min_votes": 2,
-            "min_votes_recover": 1,
-            "min_vote_weight_frac": 0.55,
-            "h_reproj_gate_px": 30.0,
-            "max_iters": 5,
-            "remove_unverified": false,
-            "seed_min_decode_confidence": 0.7
-        }"#;
-        let cfg: IdCorrectionConfig =
-            serde_json::from_str(json).expect("deserialize old id correction config");
-        assert_eq!(
-            cfg.auto_search_radius_outer_muls,
-            vec![2.4, 2.9, 3.5, 4.2, 5.0]
-        );
-        assert!((cfg.consistency_outer_mul - 3.2).abs() < 1e-9);
-        assert_eq!(cfg.consistency_min_neighbors, 1);
-        assert_eq!(cfg.consistency_min_support_edges, 1);
-        assert!(cfg.homography_fallback_enable);
-        assert_eq!(cfg.homography_min_trusted, 24);
-        assert_eq!(cfg.homography_min_inliers, 12);
+    fn id_correction_config_rejects_unknown_fields() {
+        // Removed keys fail loudly instead of being ignored.
+        let err =
+            serde_json::from_str::<IdCorrectionConfig>(r#"{"homography_ransac_max_iters": 1200}"#)
+                .expect_err("a removed key must be rejected");
+        assert!(err.to_string().contains("unknown field"), "{err}");
     }
 
     #[test]

@@ -22,7 +22,7 @@ pub enum GradPolarity {
 /// Aggregation method across theta samples.
 #[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
 #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
-#[serde(rename_all = "snake_case")]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum AngularAggregator {
     /// Median across theta responses.
     Median,
@@ -50,11 +50,11 @@ pub enum AngularAggregator {
 ///       (inner_radius - ring_half_thickness) / (outer_radius + ring_half_thickness)
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
-#[serde(default)]
+#[serde(default, deny_unknown_fields)]
 #[non_exhaustive]
 pub struct MarkerSpecConfig {
     /// Expected inner edge radius as a fraction of the outer edge radius (dimensionless).
-    /// Derived from the target's ring radii and stroke width (read-only): a config document's value is ignored and re-derived, and an overlay may not change it.
+    /// Derived from the target's ring radii and stroke width (read-only): a value supplied in a config document or overlay is ignored and re-derived.
     #[cfg_attr(feature = "schemars", schemars(extend("readOnly" = true)))]
     pub(crate) r_inner_expected: f32,
     /// Half-width of the inner-edge search window, in outer-normalized radius units (dimensionless), around `r_inner_expected`.

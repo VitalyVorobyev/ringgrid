@@ -70,10 +70,13 @@ impl CameraIntrinsics {
 ///     },
 /// };
 ///
+/// # #[cfg(feature = "fs")] // `from_json_file` needs the `fs` feature
+/// # {
 /// let target = TargetLayout::from_json_file(Path::new("target.json")).unwrap();
 /// let detector = Detector::new(target);
 /// let image = image::open("photo.png").unwrap().to_luma8();
 /// let result = detector.detect_with_mapper(&image, &camera);
+/// # }
 /// ```
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
 pub struct CameraModel {

@@ -37,19 +37,19 @@
 ///   it to trade accumulator sensitivity for proposal-stage speed.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
-#[serde(default)]
+#[serde(default, deny_unknown_fields)]
 #[non_exhaustive]
 pub struct ProposalConfig {
     /// Minimum voting radius (pixels).
-    /// Derived from the `scale` prior and the target layout (read-only): a config document's value is ignored and re-derived, and an overlay may not change it.
+    /// Derived from the `scale` prior and the target layout (read-only): a value supplied in a config document or overlay is ignored and re-derived.
     #[cfg_attr(feature = "schemars", schemars(extend("readOnly" = true, "x-unit" = "px")))]
     pub(crate) r_min: f32,
     /// Maximum voting radius (pixels).
-    /// Derived from the `scale` prior and the target layout (read-only): a config document's value is ignored and re-derived, and an overlay may not change it.
+    /// Derived from the `scale` prior and the target layout (read-only): a value supplied in a config document or overlay is ignored and re-derived.
     #[cfg_attr(feature = "schemars", schemars(extend("readOnly" = true, "x-unit" = "px")))]
     pub(crate) r_max: f32,
     /// Minimum distance between output proposals (pixels).
-    /// Derived from the `scale` prior and the target layout (read-only): a config document's value is ignored and re-derived, and an overlay may not change it.
+    /// Derived from the `scale` prior and the target layout (read-only): a value supplied in a config document or overlay is ignored and re-derived.
     ///
     /// Internally the module uses a two-step strategy:
     /// 1. NMS peak extraction with a capped radius for efficiency.

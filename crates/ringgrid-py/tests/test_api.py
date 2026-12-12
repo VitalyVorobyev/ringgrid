@@ -600,15 +600,7 @@ def _make_proposal_detector(
 ) -> ringgrid.Detector:
     board = ringgrid.TargetLayout.default_hex()
     cfg = ringgrid.DetectConfig(board)
-    if proposal_config is not None:
-        # The voting radii and spacing of a detector's proposal section are
-        # derived from the target and scale; only the tuning fields carry over.
-        section = cfg.proposal
-        section.grad_threshold = proposal_config.grad_threshold
-        section.min_vote_frac = proposal_config.min_vote_frac
-        section.max_candidates = proposal_config.max_candidates
-        section.radius_step = proposal_config.radius_step
-        cfg.proposal = section
+    cfg.proposal = ringgrid.ProposalConfig() if proposal_config is None else proposal_config
     return ringgrid.Detector(cfg)
 
 
@@ -1352,13 +1344,17 @@ def test_photometric_diagnostics_parse_and_tolerate_absent_fields() -> None:
 
 def test_derived_config_fields_cannot_be_set() -> None:
     cfg = ringgrid.DetectConfig(ringgrid.TargetLayout.default_hex())
-    # Round-tripping a section keeps its derived values and is accepted.
-    cfg.decode = cfg.decode
+    derived_ratio = cfg.decode.code_band_ratio
+    derived_r_min = cfg.proposal.r_min
+    # Derived fields are output-only: a value set on them is ignored and the
+    # field derived again from the target and scale.
     decode = cfg.decode
     decode.code_band_ratio = 0.5
-    with pytest.raises(ValueError, match="code_band_ratio` is derived"):
-        cfg.decode = decode
+    cfg.decode = decode
+    assert cfg.decode.code_band_ratio == pytest.approx(derived_ratio)
     proposal = cfg.proposal
-    proposal.r_min = proposal.r_min + 1.0
-    with pytest.raises(ValueError, match="r_min` is derived"):
-        cfg.proposal = proposal
+    proposal.r_min = derived_r_min + 1.0
+    proposal.max_candidates = 32
+    cfg.proposal = proposal
+    assert cfg.proposal.r_min == pytest.approx(derived_r_min)
+    assert cfg.proposal.max_candidates == 32

@@ -162,7 +162,7 @@ fn run_mapper(scene: &SceneData, refine: CircleRefinementMethod) -> Run {
 
 fn run_self_undistort(scene: &SceneData, refine: CircleRefinementMethod) -> Run {
     let mut det = detector(scene, refine, ScaleMode::default());
-    det.config_mut().self_undistort = Some(SelfUndistortConfig::default());
+    det.update_config(|cfg| cfg.self_undistort = Some(SelfUndistortConfig::default()));
     run_both(&det, scene, None)
 }
 

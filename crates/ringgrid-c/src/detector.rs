@@ -182,7 +182,7 @@ pub unsafe extern "C" fn ringgrid_detector_update_config(
             .config()
             .with_json_overlay(overlay)
             .map_err(|_| RinggridStatus::ErrBadJson)?;
-        *det.detector.config_mut() = merged;
+        det.detector.update_config(|cfg| *cfg = merged);
         Ok(())
     })
 }

@@ -10,7 +10,7 @@ fn default_max_angular_gap_rad() -> f64 {
 /// Configuration for robust inner ellipse fitting from outer-fit hints.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
-#[serde(default)]
+#[serde(default, deny_unknown_fields)]
 #[non_exhaustive]
 pub struct InnerFitConfig {
     /// Minimum number of sampled edge points required to attempt an inner ellipse fit.
@@ -88,7 +88,7 @@ impl Default for InnerFitConfig {
 /// Configuration for robust outer ellipse fitting from sampled edge points.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
-#[serde(default)]
+#[serde(default, deny_unknown_fields)]
 #[non_exhaustive]
 pub struct OuterFitConfig {
     /// Minimum number of sampled edge points required to attempt a direct least-squares ellipse fit.

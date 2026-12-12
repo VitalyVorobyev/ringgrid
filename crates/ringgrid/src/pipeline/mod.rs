@@ -32,7 +32,8 @@ mod run;
 mod scale_probe;
 pub(crate) mod stats;
 pub(crate) mod symmetry;
-#[cfg(test)]
+// Loads its scenes from files.
+#[cfg(all(test, feature = "fs"))]
 mod symmetry_order_e2e;
 mod time_compat;
 

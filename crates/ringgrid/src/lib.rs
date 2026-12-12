@@ -35,6 +35,8 @@
 //! use ringgrid::{Detector, TargetLayout};
 //! use std::path::Path;
 //!
+//! # #[cfg(feature = "fs")] // `from_json_file` needs the `fs` feature
+//! # {
 //! let target = TargetLayout::from_json_file(Path::new("target.json")).unwrap();
 //! let image = image::open("photo.png").unwrap().to_luma8();
 //!
@@ -46,6 +48,7 @@
 //!         println!("Marker {id} at ({:.1}, {:.1})", marker.center[0], marker.center[1]);
 //!     }
 //! }
+//! # }
 //! ```
 //!
 //! Targets can also be built in code (no files needed):

@@ -142,7 +142,7 @@ fn detector_with_scale(
     scale: ringgrid::ScaleMode,
 ) -> PyResult<ringgrid::Detector> {
     let mut detector = detector_from_json(board_spec_json, config_json)?;
-    detector.config_mut().set_scale(scale);
+    detector.update_config(|cfg| cfg.set_scale(scale));
     Ok(detector)
 }
 

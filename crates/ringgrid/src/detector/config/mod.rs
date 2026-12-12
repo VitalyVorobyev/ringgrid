@@ -73,7 +73,7 @@ pub(crate) fn derive_proposal_config(
         description = "Per-stage tuning parameters of the detection pipeline (proposals, edge sampling, ellipse fitting, decoding, ID correction, completion). Most users never need to change them; several defaults are derived from the target layout and `scale`, see the top-level description."
     )
 )]
-#[serde(default)]
+#[serde(default, deny_unknown_fields)]
 #[non_exhaustive]
 pub struct AdvancedDetectConfig {
     /// Outer edge estimation configuration (anchored on the scale prior).
@@ -332,8 +332,10 @@ impl DetectConfig {
         self
     }
 
-    /// Re-derive every scale- and target-coupled parameter.
-    fn rederive(&mut self) {
+    /// Re-derive every scale- and target-coupled parameter. Idempotent; the
+    /// one derivation path, run by every constructor, setter,
+    /// deserialization and every entry into a [`Detector`](crate::Detector).
+    pub(crate) fn rederive(&mut self) {
         apply_target_geometry_priors(self);
         apply_marker_scale_prior(self);
     }
@@ -349,38 +351,13 @@ impl DetectConfig {
     /// via [`Self::with_target`], re-deriving all target- and scale-coupled
     /// fields.
     ///
-    /// The derived parameters cannot be set: an overlay that gives one a
-    /// value other than the one derived, before or after the overlay, is an
-    /// error. Giving a derived value back is accepted, so this config's own
-    /// JSON round-trips as an overlay, also with another `scale` edited in.
+    /// The derived parameters are output-only: a value the overlay gives
+    /// one is ignored, like any document value (see [`DetectConfig`]).
     pub fn with_json_overlay(&self, overlay: serde_json::Value) -> Result<Self, serde_json::Error> {
-        let supplied: Vec<(&DerivedParam, f64)> = DERIVED_PARAMS
-            .iter()
-            .filter_map(|param| {
-                let value = overlay
-                    .get("advanced")?
-                    .get(param.section)?
-                    .get(param.field)?;
-                Some((param, value.as_f64().unwrap_or(f64::NAN)))
-            })
-            .collect();
         let mut merged = serde_json::to_value(self)?;
         merge_json_value(&mut merged, overlay);
         let config: Self = serde_json::from_value(merged)?;
-        let config = config.with_target(self.target.clone());
-        for (param, value) in supplied {
-            let derived = (param.get)(&config.advanced);
-            // The parameters are `f32`; compare at that precision so a value
-            // read back from the config's own JSON matches.
-            if value as f32 != derived && value as f32 != (param.get)(&self.advanced) {
-                return Err(<serde_json::Error as serde::de::Error>::custom(format!(
-                    "`advanced.{}.{}` is derived from the target layout and `scale` \
-                     (here {derived}) and cannot be set; remove it from the config",
-                    param.section, param.field
-                )));
-            }
-        }
-        Ok(config)
+        Ok(config.with_target(self.target.clone()))
     }
 
     #[cfg(test)]
@@ -429,60 +406,6 @@ fn merge_json_value(base: &mut serde_json::Value, overlay: serde_json::Value) {
 
 /// The tag key of [`ScaleMode`]'s JSON form.
 const SCALE_MODE_TAG: &str = "mode";
-
-/// A scale- or target-derived parameter, as it appears in the JSON form
-/// (`advanced.<section>.<field>`).
-struct DerivedParam {
-    section: &'static str,
-    field: &'static str,
-    get: fn(&AdvancedDetectConfig) -> f32,
-}
-
-/// Every derived parameter that is serialized. `apply_marker_scale_prior` and
-/// `apply_target_geometry_priors` write them; nothing else may.
-/// (`min_semi_axis` / `max_semi_axis` are derived too but not serialized.)
-const DERIVED_PARAMS: [DerivedParam; 8] = [
-    DerivedParam {
-        section: "proposal",
-        field: "r_min",
-        get: |adv| adv.proposal.r_min,
-    },
-    DerivedParam {
-        section: "proposal",
-        field: "r_max",
-        get: |adv| adv.proposal.r_max,
-    },
-    DerivedParam {
-        section: "proposal",
-        field: "min_distance",
-        get: |adv| adv.proposal.min_distance,
-    },
-    DerivedParam {
-        section: "edge_sample",
-        field: "r_min",
-        get: |adv| adv.edge_sample.r_min,
-    },
-    DerivedParam {
-        section: "edge_sample",
-        field: "r_max",
-        get: |adv| adv.edge_sample.r_max,
-    },
-    DerivedParam {
-        section: "outer_estimation",
-        field: "search_halfwidth_px",
-        get: |adv| adv.outer_estimation.search_halfwidth_px,
-    },
-    DerivedParam {
-        section: "marker_spec",
-        field: "r_inner_expected",
-        get: |adv| adv.marker_spec.r_inner_expected,
-    },
-    DerivedParam {
-        section: "decode",
-        field: "code_band_ratio",
-        get: |adv| adv.decode.code_band_ratio,
-    },
-];
 
 /// Default [`DetectConfig::min_confidence`].
 const DEFAULT_MIN_CONFIDENCE: f32 = 0.03;
@@ -673,74 +596,84 @@ mod tests {
         assert!(err.to_string().contains("unknown field"), "{err}");
     }
 
-    /// A derived parameter cannot be set through JSON: an overlay giving it
-    /// another value is an error, its own derived value round-trips, and a
-    /// whole document ignores it and derives it again.
+    /// A derived parameter cannot be set through JSON: an overlay's or a
+    /// document's value for it is ignored and the parameter derived again.
     #[test]
     fn derived_params_are_not_settable_from_json() {
         let base = DetectConfig::from_target(TargetLayout::default_hex())
             .with_scale(ScaleMode::fixed_diameter_px(32.0));
-        for param in &DERIVED_PARAMS {
-            let derived = (param.get)(&base.advanced);
-            let overlay = serde_json::json!({
-                "advanced": { param.section: { param.field: derived + 1.0 } }
-            });
-            let err = base
-                .with_json_overlay(overlay)
-                .expect_err("a contradicting derived value must be rejected");
+        let derived = |cfg: &DetectConfig| {
+            let adv = &cfg.advanced;
+            [
+                adv.proposal.r_min,
+                adv.proposal.r_max,
+                adv.proposal.min_distance,
+                adv.edge_sample.r_min,
+                adv.edge_sample.r_max,
+                adv.outer_estimation.search_halfwidth_px,
+                adv.marker_spec.r_inner_expected,
+                adv.decode.code_band_ratio,
+            ]
+        };
+        let edits = serde_json::json!({ "advanced": {
+            "proposal": { "r_min": 123.0, "r_max": 123.0, "min_distance": 123.0 },
+            "edge_sample": { "r_min": 123.0, "r_max": 123.0 },
+            "outer_estimation": { "search_halfwidth_px": 0.5 },
+            "marker_spec": { "r_inner_expected": 0.9 },
+            "decode": { "code_band_ratio": 0.5 },
+        } });
+        let overlaid = base.with_json_overlay(edits.clone()).unwrap();
+        assert_eq!(derived(&overlaid), derived(&base));
+
+        let mut doc = serde_json::to_value(&base).unwrap();
+        merge_json_value(&mut doc, edits);
+        let loaded: DetectConfig = serde_json::from_value(doc).unwrap();
+        assert_eq!(derived(&loaded), derived(&base));
+    }
+
+    /// Every config section rejects unknown keys: a removed or misspelled
+    /// key fails loudly instead of being ignored, as a whole document and as
+    /// an overlay.
+    #[test]
+    fn unknown_keys_are_rejected_in_every_section() {
+        let defaults = serde_json::to_value(DetectConfig::default()).unwrap();
+        let mut paths: Vec<Vec<String>> = vec![vec![]];
+        let mut i = 0;
+        while i < paths.len() {
+            let mut node = &defaults;
+            for key in &paths[i] {
+                node = &node[key];
+            }
+            if let Some(obj) = node.as_object() {
+                for (key, value) in obj {
+                    // `scale` is internally tagged; its forms are covered by
+                    // `scale_mode_rejects_foreign_keys`.
+                    if value.is_object() && key != "scale" {
+                        let mut path = paths[i].clone();
+                        path.push(key.clone());
+                        paths.push(path);
+                    }
+                }
+            }
+            i += 1;
+        }
+        assert!(paths.len() > 15, "walked {} sections", paths.len());
+        for path in paths {
+            let mut overlay = serde_json::json!({ "no_such_key": 1 });
+            for key in path.iter().rev() {
+                overlay = serde_json::json!({ key.as_str(): overlay });
+            }
+            let err = DetectConfig::default()
+                .with_json_overlay(overlay.clone())
+                .expect_err("an unknown key must be rejected");
+            assert!(err.to_string().contains("unknown field"), "{path:?}: {err}");
             assert!(
-                err.to_string().contains(param.field),
-                "{}.{}: {err}",
-                param.section,
-                param.field
+                serde_json::from_value::<DetectConfig>(overlay).is_err(),
+                "{path:?}"
             );
         }
-
-        // The config's own JSON round-trips as an overlay, also with another
-        // scale edited in: its stale derived values are not an edit.
-        let own = serde_json::to_value(&base).unwrap();
-        let back = base.with_json_overlay(own.clone()).unwrap();
-        assert_eq!(serde_json::to_value(&back).unwrap(), own);
-        let mut rescaled = own.clone();
-        rescaled["scale"] = serde_json::to_value(ScaleMode::fixed_diameter_px(50.0)).unwrap();
-        let rescaled = base.with_json_overlay(rescaled).unwrap();
-        assert_ne!(
-            rescaled.advanced.proposal.r_min,
-            base.advanced.proposal.r_min
-        );
-
-        // A whole document's derived values are discarded on deserialization.
-        let mut doc = own;
-        doc["advanced"]["proposal"]["r_min"] = serde_json::json!(123.0);
-        doc["advanced"]["decode"]["code_band_ratio"] = serde_json::json!(0.5);
-        let loaded: DetectConfig = serde_json::from_value(doc).unwrap();
-        assert_eq!(loaded.advanced.proposal.r_min, base.advanced.proposal.r_min);
-        assert_eq!(
-            loaded.advanced.decode.code_band_ratio,
-            base.advanced.decode.code_band_ratio
-        );
     }
 
-    #[test]
-    fn removed_seed_proposal_keys_still_load() {
-        // `merge_radius_px` / `seed_score` were removed (never read); configs
-        // written before the removal must keep loading, both as an overlay
-        // and as a whole document.
-        let overlay = serde_json::json!({
-            "advanced": { "seed_proposals": {
-                "merge_radius_px": 3.0,
-                "seed_score": 1.0e12,
-                "max_seeds": 64,
-            } }
-        });
-        let merged = DetectConfig::default()
-            .with_json_overlay(overlay.clone())
-            .expect("pre-removal overlay must keep loading");
-        assert_eq!(merged.advanced.seed_proposals.max_seeds, Some(64));
-        let whole: DetectConfig =
-            serde_json::from_value(overlay).expect("pre-removal document must keep loading");
-        assert_eq!(whole.advanced.seed_proposals.max_seeds, Some(64));
-    }
     /// Each `ScaleMode` JSON form round-trips, both standalone and as the
     /// config's `scale` field.
     #[test]

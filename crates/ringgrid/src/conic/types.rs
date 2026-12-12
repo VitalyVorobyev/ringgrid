@@ -130,7 +130,7 @@ impl Conic2D {
 /// Configuration for RANSAC fitting (ellipse and homography).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
-#[serde(default)]
+#[serde(default, deny_unknown_fields)]
 #[non_exhaustive]
 pub struct RansacConfig {
     /// Maximum number of RANSAC iterations.

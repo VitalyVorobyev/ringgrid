@@ -108,6 +108,8 @@ impl std::error::Error for DetectError {}
 /// use image::GrayImage;
 /// use std::path::Path;
 ///
+/// # #[cfg(feature = "fs")] // `from_json_file` needs the `fs` feature
+/// # {
 /// let target = TargetLayout::from_json_file(Path::new("target.json")).unwrap();
 /// let image = GrayImage::new(640, 480);
 ///
@@ -119,6 +121,7 @@ impl std::error::Error for DetectError {}
 /// let config = DetectConfig::from_target(target)
 ///     .with_scale(ScaleMode::Adaptive { hint_diameter_px: None });
 /// let result = Detector::with_config(config).detect(&image).unwrap();
+/// # }
 /// ```
 #[derive(Debug, Clone)]
 pub struct Detector {
@@ -135,7 +138,13 @@ impl Detector {
     }
 
     /// Create with full config control.
-    pub fn with_config(config: DetectConfig) -> Self {
+    ///
+    /// The config's scale- and target-derived parameters are re-derived, so
+    /// a sub-config replaced wholesale (e.g.
+    /// `config.advanced.decode = DecodeConfig::default()`) cannot carry
+    /// parameters derived for another scale or target into detection.
+    pub fn with_config(mut config: DetectConfig) -> Self {
+        config.rederive();
         Self { config }
     }
 
@@ -144,9 +153,23 @@ impl Detector {
         &self.config
     }
 
-    /// Mutable access to configuration for post-construction tuning.
-    pub fn config_mut(&mut self) -> &mut DetectConfig {
-        &mut self.config
+    /// Change the configuration in place, then re-derive its scale- and
+    /// target-derived parameters (as [`with_config`](Self::with_config)
+    /// does).
+    ///
+    /// ```
+    /// use ringgrid::{Detector, ScaleMode, TargetLayout};
+    ///
+    /// let mut detector = Detector::new(TargetLayout::default_hex());
+    /// detector.update_config(|cfg| {
+    ///     cfg.set_scale(ScaleMode::Adaptive { hint_diameter_px: None });
+    ///     cfg.advanced.completion.enable = false;
+    /// });
+    /// assert!(!detector.config().advanced.completion.enable);
+    /// ```
+    pub fn update_config(&mut self, update: impl FnOnce(&mut DetectConfig)) {
+        update(&mut self.config);
+        self.config.rederive();
     }
 
     /// Detect markers in a grayscale image.
@@ -475,7 +498,7 @@ mod tests {
                 with_mapper
             );
 
-            det.config_mut().self_undistort = self_undistort_any();
+            det.update_config(|cfg| cfg.self_undistort = self_undistort_any());
             let with_su = DetectError::UnsupportedMode {
                 scale: name,
                 lens: "self-undistort",
@@ -493,7 +516,7 @@ mod tests {
         }
 
         let mut det = Detector::new(TargetLayout::default_hex());
-        det.config_mut().self_undistort = self_undistort_any();
+        det.update_config(|cfg| cfg.self_undistort = self_undistort_any());
         assert_eq!(
             det.detect_with_mapper(&img, &mapper).unwrap_err(),
             DetectError::ConflictingLensModels
@@ -506,10 +529,44 @@ mod tests {
     }
 
     #[test]
-    fn detector_config_mut() {
+    fn detector_update_config() {
         let mut det = Detector::with_config(DetectConfig::from_target(TargetLayout::default_hex()));
-        det.config_mut().advanced.completion.enable = false;
+        det.update_config(|cfg| cfg.advanced.completion.enable = false);
         assert!(!det.config().advanced.completion.enable);
+    }
+
+    /// A sub-config replaced wholesale carries its own (default) values in
+    /// the derived fields; every way into a `Detector` re-derives them.
+    #[test]
+    fn replaced_sub_configs_are_rederived_on_entry() {
+        use crate::config::{DecodeConfig, MarkerSpecConfig};
+        use crate::proposal::ProposalConfig;
+
+        let reference = DetectConfig::from_target(TargetLayout::default_hex())
+            .with_scale(ScaleMode::fixed_diameter_px(32.0));
+        let derived = |cfg: &DetectConfig| {
+            (
+                cfg.advanced.decode.code_band_ratio,
+                cfg.advanced.marker_spec.r_inner_expected,
+                cfg.advanced.proposal.r_min,
+                cfg.advanced.proposal.r_max,
+                cfg.advanced.proposal.min_distance,
+            )
+        };
+        let mut cfg = reference.clone();
+        cfg.advanced.decode = DecodeConfig::default();
+        cfg.advanced.marker_spec = MarkerSpecConfig::default();
+        cfg.advanced.proposal = ProposalConfig::new(1.0, 2.0, 3.0);
+        assert_ne!(
+            cfg.advanced.decode.code_band_ratio, reference.advanced.decode.code_band_ratio,
+            "the default must differ for the test to mean anything"
+        );
+
+        let mut det = Detector::with_config(cfg);
+        assert_eq!(derived(det.config()), derived(&reference));
+
+        det.update_config(|cfg| cfg.advanced.decode = DecodeConfig::default());
+        assert_eq!(derived(det.config()), derived(&reference));
     }
 
     #[test]

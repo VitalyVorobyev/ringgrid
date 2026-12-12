@@ -118,11 +118,11 @@ pub struct OuterEstimate {
 /// Set [`EdgeSampleConfig::n_rays`](crate::config::EdgeSampleConfig::n_rays) to control angular density for both stages.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
-#[serde(default)]
+#[serde(default, deny_unknown_fields)]
 #[non_exhaustive]
 pub struct OuterEstimationConfig {
     /// Search half-width around the expected outer radius, in pixels (at least 0.5).
-    /// Derived from the `scale` prior and the target layout (read-only): a config document's value is ignored and re-derived, and an overlay may not change it.
+    /// Derived from the `scale` prior and the target layout (read-only): a value supplied in a config document or overlay is ignored and re-derived.
     #[cfg_attr(feature = "schemars", schemars(range(min = 0.5), extend("readOnly" = true, "x-unit" = "px")))]
     pub(crate) search_halfwidth_px: f32,
     /// Number of radial samples used to build the aggregated response.

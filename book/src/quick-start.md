@@ -95,8 +95,9 @@ one line):
 {{#include ../../crates/ringgrid/examples/book_detect.rs:detect}}
 ```
 
-`Detector::new` uses the default configuration: one pass for markers 14–66 px
-across. Then read the result:
+`Detector::new` uses the default configuration: one pass configured for
+markers 14–66 px across, which detects rings of about 30–56 px reliably. Then
+read the result:
 
 ```rust,noplayground
 {{#include ../../crates/ringgrid/examples/book_detect.rs:read}}

@@ -56,7 +56,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 ```
 
-`Detector::new` runs one pass for markers 14–66 px across.
+`Detector::new` runs one pass configured for markers 14–66 px across, which
+detects rings of about 30–56 px reliably.
 `DetectConfig::scale` selects a fixed size range
 (`ScaleMode::fixed_diameter_px(32.0)`), an adaptive search for an unknown size
 (`ScaleMode::Adaptive { hint_diameter_px: None }`) or explicit tiers.

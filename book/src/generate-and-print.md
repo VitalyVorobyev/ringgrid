@@ -107,8 +107,8 @@ diameter_px ≈ 2 · outer_radius_mm · f_px / Z_mm
 ```
 
 A 2000 px focal length at 800 mm with `outer_radius_mm = 5.6` gives 28 px.
-The default single-pass detection expects 14–66 px; beyond that, set the
-scale ([Configuration](configuration.md#scale)). For coded targets the code
+The default single-pass detection finds rings of about 30–56 px; outside
+that, set the scale ([Configuration](configuration.md#scale)). For coded targets the code
 band between the rings must also stay wider than the camera blur: on the
 default marker it is 0.448 mm, 1/24 of the drawn diameter, so about 1.3 px on
 a 30 px marker. Decide this before printing: shrinking a board later

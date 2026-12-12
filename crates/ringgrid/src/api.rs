@@ -113,7 +113,7 @@ impl std::error::Error for DetectError {}
 /// let target = TargetLayout::from_json_file(Path::new("target.json")).unwrap();
 /// let image = GrayImage::new(640, 480);
 ///
-/// // Default: one pass for markers of 14-66 px.
+/// // Default: one pass configured for 14-66 px markers (reliable for rings of about 30-56 px).
 /// let result = Detector::new(target.clone()).detect(&image).unwrap();
 /// println!("Found {} markers", result.detected_markers.len());
 ///

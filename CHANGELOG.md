@@ -307,6 +307,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **The printed scale bar no longer overlaps the board or its own label.**
+  The SVG and PNG renderings drew the bar in the bottom margin with its length
+  printed across the tick marks; with no margin (the default) and a board as
+  tall as it is wide, such as the 24 × 24 rect, the bar landed on the last
+  marker row. The bar now sits in a strip one bar height below the board's
+  lowest ink, left-aligned with it, and its label is set one bar height to its
+  right. The strip is part of the drawn content, so a `FitContent` page grows
+  by it when it has no room to spare (`rect_24x24` with a 5 mm margin:
+  343.2 → 351.2 mm square) and a fixed page must hold it
+  (`ContentExceedsPage` otherwise; `include_scale_bar = false` drops it).
+  Marker geometry in board millimeters is unchanged; their position on the
+  page moves with the strip. The target-render fixtures
+  (`tests/fixtures/target_generation/fixture_compact_hex.{svg,png}`) are
+  regenerated.
 - **Non-square rect boards label in every orientation.** The grid finder
   checks its labeling against the board's `cols x rows` in an axis order of
   its own choosing. On a frontal, axis-aligned view, a sub-pixel shift could
@@ -320,6 +334,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and in-plane rotation) labels 797 of them instead of 760 and anchors 374
   instead of 357. Every gain is a view rolled 0° or 90°, and there are no
   wrong outputs before or after.
+
+### Documentation
+
+- README and book illustrations are rendered by `tools/render_doc_assets.py`
+  into `book/src/assets/` (a sparse coded hex board in perspective with its
+  detection overlay, a gallery of four target kinds, an enlarged coded and
+  plain marker with both centre estimates); `docs/assets/` is removed.
 
 ## [0.19.3] - 2026-12-11
 

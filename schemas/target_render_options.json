@@ -118,7 +118,7 @@
   "properties": {
     "include_scale_bar": {
       "default": true,
-      "description": "Draw the scale bar in the lower-left corner of the printable area.\n\n`true` by default. A consumer that draws its own scale line must set\nthis to `false`, or the print carries two.",
+      "description": "Draw a scale bar in a strip below the board, with its length printed\nbeside it.\n\nThe strip is part of the drawn content, so the page is sized to hold\nit and the bar never overlaps a marker or an origin dot. `true` by\ndefault. A consumer that draws its own scale line must set this to\n`false`, or the print carries two.",
       "type": "boolean"
     },
     "page": {

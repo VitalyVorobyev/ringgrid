@@ -6,9 +6,9 @@ Since 0.8, targets are described compositionally rather than as a single fixed l
 
 > *No OpenCV bindings — all image processing is implemented in Rust.*
 
-| Printable target | Detection overlay |
-|---|---|
-| ![A coded-hex ringgrid target](assets/intro-target-print.png) | ![Fitted ellipses on a detected board](assets/intro-detection-overlay.png) |
+![A sparse coded hex board in perspective with its detection: fitted outer ellipses, decoded IDs on the coded cells and dots on the plain cells](assets/hero.png)
+
+![Four printed targets at one scale: coded hex, sparse coded rect, plain hex with origin dots, plain rect with origin dots](assets/targets.png)
 
 ## The Problem
 

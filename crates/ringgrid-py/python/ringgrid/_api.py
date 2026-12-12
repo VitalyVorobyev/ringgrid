@@ -646,7 +646,7 @@ class TargetLayout:
 
         >>> w, h = TargetLayout.rect_24x24().page_size_mm({"page": {"margin_mm": 5.0}})
         >>> round(w, 1), round(h, 1)
-        (343.2, 343.2)
+        (351.2, 351.2)
         """
         return _target_page_size_mm(self.to_spec_json(), json.dumps(options or {}))
 

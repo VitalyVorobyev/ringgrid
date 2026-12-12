@@ -779,7 +779,7 @@ class ScaleTiers:
 
     @classmethod
     def two_tier_standard(cls) -> "ScaleTiers":
-        """Two overlapping tiers covering 14-100 px."""
+        """Two overlapping tiers for rings of about 20-66 px diameter."""
         return cls._from_native(_scale_tiers_two_tier_standard_json())
 
     @classmethod

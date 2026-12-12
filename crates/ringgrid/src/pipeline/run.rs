@@ -557,9 +557,16 @@ fn probe_candidate(
 /// duplicate tier sets (the first of equal ones is kept).
 fn fixed_adaptive_candidates(config: &DetectConfig) -> Vec<AdaptiveCandidate> {
     let candidates = [
+        // Not `ScaleTiers::two_tier_standard`: the candidate set is tuned on
+        // rtv3d, and this pair (rings of about 22–36 and 56–90 px) is part of
+        // it: the preset's tiers in its place lose 245 of 8300 adaptive IDs
+        // there.
         AdaptiveCandidate {
-            label: "two_tier_standard",
-            tiers: ScaleTiers::two_tier_standard(),
+            label: "tiers_14_42_36_100",
+            tiers: ScaleTiers::new(vec![
+                ScaleTier::new(14.0, 42.0),
+                ScaleTier::new(36.0, 100.0),
+            ]),
         },
         AdaptiveCandidate {
             label: "four_tier_wide",

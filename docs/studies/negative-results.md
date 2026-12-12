@@ -20,6 +20,9 @@ CENTER_MATRIX_FOCUS_BAND=1 cargo test --release -p ringgrid --features study \
 # Displayed target: photometric centre error under display rasterisation
 cargo test --release -p ringgrid --features study --test displayed_target \
   displayed_target_centre_error -- --ignored --nocapture --exact
+
+# Scale windows: ring diameters each scale mode detects (synthetic + real image)
+cargo test --release -p ringgrid --test scale_prior_range -- --ignored --nocapture
 ```
 
 The tilted-sensor PSF study ran on a private focus-gradient capture with study
@@ -31,6 +34,11 @@ tree. The displayed-target design tables (display resolution, grey depth,
 alignment, blur, geometry, band × blur) came from an extended harness that is
 not in the tree either; only `displayed_target_centre_error` and the
 screen-target tests are. Those findings are stated with that limitation.
+The three proposal-stage prototypes of "Resolving small rings in a wide
+proposal pass" changed `proposal/mod.rs` only and are not in the tree; the
+tests that judged them are (`plain_large_ring_recall`, `sparse_target_e2e`,
+`scale_tier_presets`), and runtime is `ringgrid-dev bench --adaptive` on
+`testdata/target_3_split_00.png`.
 
 ## Odd PSF and illumination coupling on a tilted-sensor capture
 
@@ -330,6 +338,109 @@ pixel tests its integer index (`dx = x − cx`), so the drawn pattern is centred
 — a board translation, harmless to calibration — and a PNG shown at the
 display's own dpi is the `binary` case.
 
+## Resolving small rings in a wide proposal pass
+
+A proposal pass votes at every radius of its range into one map and blurs it
+by 0.5 × the median voting radius. The detector derives a pass's radii as
+0.15–0.45 of the marker spacing, so a prior's median radius, and the blur,
+follow its upper diameter bound. Rings much smaller than that bound merge into
+their neighbours' vote peaks. A scale prior or tier therefore finds rings from
+about half its upper bound to that bound, whatever its lower bound.
+
+### The window, measured
+
+IDs on `testdata/target_3_split_00.png` (45 px rings on a 58 px pitch)
+rescaled to each ring diameter:
+
+| mode | 16 | 18 | 20 | 22 | 26 | 30 | 36 | 40 | 45 | 50 | 56 | 64 | 72 | 80 | 90 | 100 |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| default `[14, 66]` | 0 | 0 | 0 | 0 | 0 | 0 | 71 | 99 | 101 | 109 | 82 | 0 | 0 | 0 | 0 | 0 |
+| tiers `[14, 42]` + `[36, 100]` | 0 | 0 | 0 | 54 | 87 | 104 | 111 | 101 | 0 | 56 | 61 | 80 | 74 | 69 | 64 | 30 |
+| `two_tier_standard` (`[12, 36]` + `[24, 72]`) | 0 | 31 | 66 | 80 | 103 | 101 | 92 | 69 | 90 | 100 | 91 | 85 | 19 | 0 | 0 | 0 |
+| `four_tier_wide` | 94 | 103 | 108 | 101 | 0 | 0 | 89 | 100 | 101 | 102 | 94 | 0 | 51 | 35 | 50 | 47 |
+| adaptive | 94 | 110 | 113 | 111 | 108 | 114 | 110 | 115 | 102 | 114 | 98 | 83 | 84 | 69 | 64 | 49 |
+| `[10, 30]` | 54 | 72 | 89 | 97 | 102 | 59 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| `[12, 36]` | 0 | 31 | 66 | 80 | 103 | 101 | 68 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| `[14, 42]` | 0 | 0 | 0 | 54 | 87 | 104 | 111 | 101 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| `[16, 48]` | 0 | 0 | 0 | 0 | 68 | 95 | 105 | 107 | 106 | 52 | 0 | 0 | 0 | 0 | 0 | 0 |
+| `[20, 60]` | 0 | 0 | 0 | 0 | 0 | 41 | 89 | 100 | 101 | 106 | 92 | 0 | 0 | 0 | 0 | 0 |
+| `[24, 72]` | 0 | 0 | 0 | 0 | 0 | 0 | 19 | 71 | 87 | 98 | 96 | 85 | 19 | 0 | 0 | 0 |
+| `[28, 84]` | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 67 | 79 | 85 | 82 | 76 | 54 | 0 | 0 |
+| `[36, 100]` | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 45 | 67 | 83 | 74 | 69 | 64 | 30 |
+
+Recall of the visible coded cells of the default hex board, synthetic
+1280×960 views at 20° tilt (two seeds each), by ring diameter; no mode reports
+a wrong ID:
+
+| mode | blur σ | 14 | 16 | 18 | 20 | 22 | 26 | 32 | 40 | 48 | 56 | 60 | 66 |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| default `[14, 66]` | 1 | 0.00 | 0.00 | 0.00 | 0.00 | 0.00 | 0.23 | 1.00 | 0.99 | 1.00 | 0.86 | 0.44 | 0.00 |
+| | 2 | 0.00 | 0.00 | 0.00 | 0.00 | 0.00 | 0.00 | 0.97 | 1.00 | 1.00 | 0.92 | 0.46 | 0.00 |
+| tiers `[14, 42]` + `[36, 100]` | 1 | 0.00 | 0.00 | 0.00 | 0.87 | 0.97 | 1.00 | 1.00 | 0.82 | 0.79 | 0.94 | 0.98 | 1.00 |
+| | 2 | 0.00 | 0.00 | 0.00 | 0.74 | 0.85 | 0.91 | 0.98 | 0.85 | 0.98 | 0.98 | 0.98 | 0.99 |
+| `two_tier_standard` | 1 | 0.00 | 0.45 | 0.80 | 0.93 | 0.98 | 1.00 | 1.00 | 0.96 | 1.00 | 1.00 | 1.00 | 0.95 |
+| | 2 | 0.00 | 0.00 | 0.39 | 0.87 | 0.88 | 0.93 | 0.97 | 0.99 | 1.00 | 1.00 | 1.00 | 0.96 |
+| `four_tier_wide` | 1 | 0.63 | 0.73 | 0.85 | 0.95 | 0.99 | 0.70 | 1.00 | 1.00 | 1.00 | 0.88 | 0.79 | 0.74 |
+| | 2 | 0.00 | 0.00 | 0.83 | 0.86 | 0.84 | 0.45 | 0.96 | 1.00 | 1.00 | 0.97 | 0.96 | 0.88 |
+| adaptive | 1 | 0.63 | 0.73 | 0.87 | 0.97 | 0.99 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 |
+| | 2 | 0.00 | 0.00 | 0.83 | 0.93 | 0.95 | 0.97 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 |
+| exact diameter | 1 | 0.49 | 0.67 | 0.78 | 0.91 | 0.97 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 | 0.98 |
+| | 2 | 0.00 | 0.00 | 0.00 | 0.74 | 0.78 | 0.82 | 0.96 | 0.99 | 1.00 | 0.98 | 0.99 | 0.97 |
+
+- **The default prior works on 32–56 px rings** (recall ≥ 0.86 on synthetic
+  views, ≥ 71 IDs on the real image from 36 to 56 px) and finds nothing on
+  rings of 22 px or less, or of 66 px, although both ends lie inside it.
+- **A single tier's window is about 2:1**: `[b/3, b]` finds rings from about
+  `0.5 b` to `b`. Two tiers cover about 3:1 without a hole:
+  `two_tier_standard` is `[12, 36]` + `[24, 72]`, rings of about 20–66 px.
+  The former `[14, 42]` + `[36, 100]` left 40–50 px uncovered on the real
+  image (0 IDs at 45 px; 0.79–0.85 recall at 40–48 px on synthetic views).
+  Adaptive detection keeps that pair as a candidate: the current preset in its
+  place loses 245 of 8300 rtv3d IDs.
+- **`four_tier_wide` has holes** at 26–30 px and 64 px on the real image, and
+  at 26 px on synthetic views (0.70 / 0.45); its tiers' windows do not meet.
+
+### Three proposal-stage fixes, rejected
+
+| approach | two-tier `[14, 42]` + `[36, 100]` on the real image | `plain_large_ring_recall::focus_gradient` | `sparse_target_e2e`, rect k2 at blur 2.5 | adaptive runtime on the real image |
+|---|---:|---|---|---:|
+| one blur per pass (current) | 4 markers | 80 of 79 expected | anchored | 54–57 ms |
+| blur capped at `min_distance / k` | 94 at k = 5, 85 at k = 4, 4 at k = 3 | 67 and 78 of 79 at k = 5 and 4 (fails); passes at k = 3 and 2 | anchored | 90–93 ms at k = 5 |
+| radii split into bands of ≤ 3:1, each blurred by 0.5 × its own median, maps summed | 95 | 81 | not anchored (0 markers) | not measured |
+| bands of ≤ 3:1, each with its own map, blur and peak extraction, proposals pooled | 98 | 80 | not anchored | 157–168 ms |
+
+No cap value passes both: one wide enough for the large rings leaves the
+two-tier hole open. At k ≥ 6 the cap also binds on fixed-diameter priors and
+moves the synthetic benchmarks. The banded approaches keep
+fixed-diameter priors (a 3:1 span) as they are. "Pooled" applied
+`min_vote_frac` to the strongest band of the pass; suppressing pooled
+proposals across bands within 0.1–1.0 × `min_distance` did not anchor the
+sparse scene either.
+
+The mechanism, measured on each failing scene:
+
+- **Large rings need the wide blur.** On `focus_gradient` (110 px rings
+  blurred up to σ 6 px, 45° tilt), votes at radii well below a ring's own
+  radius form ridges around its centre that only a blur of the ring's scale
+  merges. Under the cap the default prior gave 577 proposals with none within
+  3 px of a centre, against 132 proposals and all 79 rings uncapped.
+- **A band of small radii resolves what is not a ring.** On the sparse rect
+  board (26.6 px rings on a 26.9 px pitch, prior `[13.3, 42.5]` px), the gap
+  between four touching rings is radially symmetric at a few px. The pass's
+  smallest band (radii 2–7 px) proposed 361 such gaps, where one blur over
+  every radius proposes none; their scores match the real centres', so no
+  vote threshold separates them. 121 of them fitted as ring-sized markers at
+  half-pitch offsets, and the grid labeller labelled no ring, so the view
+  did not anchor. Nothing wrong was reported.
+- **Cost.** Every band blurs and extracts its own map (proposal stage 30 →
+  110–118 ms over the adaptive candidates), and the extra peaks are fitted
+  (fit/decode summed over candidates 74 → 491–552 ms).
+
+A pass that resolves small rings in a wide range also resolves small
+non-ring structure, and a pass that resolves large blurred rings needs the
+wide blur. Scale separation belongs where a pass is narrow by construction:
+detection-level tiers whose windows meet (`ALGO-042`).
+
 ## Limits
 
 - **Tilted-sensor PSF:** one private capture (one display, six cameras); the
@@ -346,3 +457,6 @@ display's own dpi is the `binary` case.
   predate the phase-aligned exact decoder and grid-first anchoring, so their
   wrong-ID rates are not current; the blur-against-band-width mechanism is a
   property of the pattern.
+- **Scale windows:** one real image (rescaled, so its blur scales with it) and
+  one synthetic board at one tilt; the window's edges move with blur and
+  pitch.

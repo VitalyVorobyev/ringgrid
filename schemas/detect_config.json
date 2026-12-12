@@ -1126,7 +1126,7 @@
       "type": "object"
     },
     "ScaleTiers": {
-      "description": "An ordered set of scale tiers for multi-scale adaptive detection.\n\nEach tier runs one full detection pass (fit + decode + projective centers).\nResults from all tiers are merged with size-consistency-aware dedup, then\nglobal filter, completion, and final H refit run once on the merged pool.\n\nUse the preset constructors for common scenarios:\n\n- `ScaleTiers::four_tier_wide` — 8–220 px, full range (27:1 ratio)\n- `ScaleTiers::two_tier_standard` — 14–100 px, moderate variation (7:1)\n- `ScaleTiers::single` — single-pass equivalent, no merge overhead\n- `ScaleTiers::from_detected_radii` — built from a scale-probe result\n\nRun a tier set with `ScaleMode::Tiers`;\n`Detector::adaptive_tiers` returns the\ntiers adaptive detection would pick for an image.",
+      "description": "An ordered set of scale tiers for multi-scale adaptive detection.\n\nEach tier runs one full detection pass (fit + decode + projective centers).\nResults from all tiers are merged with size-consistency-aware dedup, then\nglobal filter, completion, and final H refit run once on the merged pool.\n\nUse the preset constructors for common scenarios:\n\n- `ScaleTiers::four_tier_wide` — 8–220 px, full range (27:1 ratio)\n- `ScaleTiers::two_tier_standard` — rings of about 20–66 px, moderate variation\n- `ScaleTiers::single` — single-pass equivalent, no merge overhead\n- `ScaleTiers::from_detected_radii` — built from a scale-probe result\n\nRun a tier set with `ScaleMode::Tiers`;\n`Detector::adaptive_tiers` returns the\ntiers adaptive detection would pick for an image.",
       "items": {
         "$ref": "#/$defs/ScaleTier"
       },

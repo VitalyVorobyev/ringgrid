@@ -700,8 +700,8 @@ mod tests {
                     tiers: ScaleTiers::two_tier_standard(),
                 },
                 serde_json::json!({"mode": "tiers", "tiers": [
-                    {"prior": {"diameter_min_px": 14.0, "diameter_max_px": 42.0}},
-                    {"prior": {"diameter_min_px": 36.0, "diameter_max_px": 100.0}},
+                    {"prior": {"diameter_min_px": 12.0, "diameter_max_px": 36.0}},
+                    {"prior": {"diameter_min_px": 24.0, "diameter_max_px": 72.0}},
                 ]}),
             ),
         ];

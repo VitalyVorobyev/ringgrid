@@ -117,6 +117,43 @@ goes to `CHANGELOG.md`, and a measured negative result to
   [ADR-024](decisions/024-fail-closed-finalize.md),
   [ADR-028](decisions/028-plain-recall-tail.md).
 
+- `ALGO-042` · P2 — **Wide-prior proposal resolution.** A proposal pass blurs
+  its votes in proportion to its largest radii, so a scale prior or tier only
+  finds rings from about half its upper diameter bound to that bound: the
+  default `[14, 66]` px prior detects 32–56 px rings on synthetic views (0 at
+  22 px, 0 at 66 px), and `four_tier_wide` has holes at 26 px and 64 px.
+  Three proposal-stage fixes were tried and each broke an existing test or
+  the runtime budget (negative results, "Resolving small rings in a wide
+  proposal pass"): a pass that resolves small rings also resolves the gaps
+  between large rings, and large blurred rings need the wide blur. Candidate
+  direction: narrow passes by construction at the detection level — derive
+  tiers of at most a 2:1 diameter window from any wide prior and run each
+  through the per-tier pipeline and size-aware merge (cost about
+  `four_tier_wide`'s). Evidence:
+  [negative results](studies/negative-results.md#resolving-small-rings-in-a-wide-proposal-pass).
+
+- `ALGO-040` · P2 — **Outer fit at the lower end of a wide prior.** With a
+  proposal on every ring (the capped-blur prototype of `ALGO-042`), the
+  default `[14, 66]` px prior still detected 3 markers on
+  `testdata/target_3_split_00.png` scaled to 22 px rings: 107 proposals, 101
+  rejected `no_valid_hypothesis` (the outer estimate returns radius
+  hypotheses, none passes the per-hypothesis fit). A `[12, 30]` px prior finds
+  100 IDs on the same image. The outer estimate searches around the prior's
+  mid radius with a window set by its width; find which hypothesis gate
+  rejects the small rings. Matters once `ALGO-042` proposes them. Evidence:
+  [negative results](studies/negative-results.md#resolving-small-rings-in-a-wide-proposal-pass).
+
+- `ALGO-041` · P3 — **Low-confidence centres follow their proposal.** A ring
+  fitted with low confidence keeps its centre within about 0.7 px of its
+  proposal seed. In the capped-blur prototype of `ALGO-042`, the seeds of
+  rings 19, 21 and 34 of `testdata/target_3_split_00.png` (confidence
+  0.04–0.11, default prior) moved by about 2 px and their centres by
+  1.5–2.5 px with them; ring 21 went from 1.61 px to 2.14 px off the
+  homography of its 8 nearest neighbours. A centre should not depend on
+  where inside the ring the seed lands: find which outer-fit step anchors it
+  (edge sampling from the seed, hypothesis scoring). Evidence:
+  [negative results](studies/negative-results.md#resolving-small-rings-in-a-wide-proposal-pass).
+
 ## Photometric centres
 
 - `ALGO-026` · P3 — **Blur-gradient bias near the validity limit.** On a

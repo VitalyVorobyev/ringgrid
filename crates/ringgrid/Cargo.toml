@@ -95,6 +95,14 @@ required-features = ["fs"]
 name = "target_generation"
 required-features = ["fs"]
 
+[[test]]
+name = "scale_tier_presets"
+required-features = ["fs"]
+
+[[test]]
+name = "scale_prior_range"
+required-features = ["fs"]
+
 [[example]]
 name = "basic_detect"
 required-features = ["fs"]

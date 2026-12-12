@@ -34,6 +34,9 @@ name = "box-image-pyramid"
 version = "2.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e031e4803a4caefa880dac40cd076d20f3214dc11e04f86fcb5e894e752095c8"
+dependencies = [
+ "rayon",
+]
 
 [[package]]
 name = "bumpalo"
@@ -602,12 +605,13 @@ checksum = "f8dcc9c7d52a811697d2151c701e0d08956f92b0e24136cf4cf27b57a6a0d9bf"
 
 [[package]]
 name = "radsym"
-version = "0.4.4"
+version = "0.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b3aed54a13a23356e6af8962bf5818300ecfeb7620872402563388e3459f0329"
+checksum = "78e9eff8c1fe35cf9ff64981b8b99f7ec2a1c252fb951533f98e0ac485159853"
 dependencies = [
  "box-image-pyramid",
  "nalgebra 0.34.2",
+ "rayon",
  "thiserror",
 ]
 

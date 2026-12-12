@@ -61,6 +61,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **radsym 0.5: parallel proposal voting and one shared vote for passes known
+  together.** The `parallel` feature now also enables radsym's `rayon`
+  feature, so the fused radius vote of every proposal pass runs on all cores
+  (fixed row partitions summed in a fixed order: the output does not depend
+  on the thread count). Passes over one image known at the same time — the
+  fixed adaptive candidates' 15 tiers plus the scale probe's pass, the probe
+  candidate's tiers, the tiers of `ScaleMode::Tiers` — are voted in one
+  `rsd_response_fused_bands` call per downscale factor and gradient
+  threshold (each distinct radius voted once), then each pass runs its own
+  peak extraction. On `testdata/target_3_split_00.png` (12 cores, load 5–8,
+  interleaved with `main`): `detect` 38.0 → 30.0 ms (1.27×; one thread
+  unchanged), `detect_adaptive` 75 → 60 ms (1.29×; CPU per call 531 →
+  277 ms; one thread 422 → 228 ms, 1.89×), with `--refine photometric`
+  247 → 229 ms (one thread 1655 → 1447 ms); six rtv3d tiles: adaptive 0.55 →
+  0.34 s, adaptive + photometric 1.53 → 1.35 s. Response maps change by
+  `f32` summation order only (≤ 2e-6 of the peak): the golden snapshots are
+  unchanged; on the rtv3d eval 8299 → 8300 decoded IDs (adaptive), 8777 →
+  8775 (adaptive + photometric, two low-confidence markers 5–8 px off the
+  board homography dropped), every added ID within 4.5 px of its cell's
+  predicted position.
+
 - **Breaking: one detection entry model** (ADR-031; migration in
   `docs/migrations/0.19-to-0.20.md`). Every detection mode is configuration,
   and every `Detector` method honours every config field.

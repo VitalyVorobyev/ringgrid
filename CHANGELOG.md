@@ -157,7 +157,7 @@ breaking item: [`docs/migrations/0.19-to-0.20.md`](docs/migrations/0.19-to-0.20.
   - Photometric refinement refines every labeled cell with its own print
     (code band or filled footprint) and estimates print radii from the
     markers that print each edge.
-  - `docs/studies/sparse-coded-targets.md` and
+  - `docs/studies/anchoring.md` and
     `tools/run_sparse_sparsity_study.py`: capacity per `k`, how much of the
     board a view must show to anchor (about 3k × 3k cells), runtime against
     `k`.

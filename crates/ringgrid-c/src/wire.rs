@@ -1,22 +1,9 @@
 //! JSON wire types shared with the Python and WASM bindings so all three
 //! bindings stay isomorphic at the boundary.
 
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 
 use crate::status::RinggridStatus;
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct ScaleTierWire {
-    diameter_min_px: f32,
-    diameter_max_px: f32,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct ScaleTiersWire {
-    tiers: Vec<ScaleTierWire>,
-}
 
 /// Proposal payload (`{"image_size": [w, h], "proposals": [...]}`) — the heatmap
 /// is delivered separately through the borrowed accessor.
@@ -36,32 +23,9 @@ pub(crate) struct DetectionWithDiagnostics {
     pub diagnostics: ringgrid::diagnostics::DetectionDiagnostics,
 }
 
-/// Parse a `{"tiers": [...]}` JSON string into [`ringgrid::ScaleTiers`].
-pub(crate) fn parse_scale_tiers(tiers_json: &str) -> Result<ringgrid::ScaleTiers, RinggridStatus> {
-    let wire: ScaleTiersWire =
-        serde_json::from_str(tiers_json).map_err(|_| RinggridStatus::ErrBadJson)?;
-    if wire.tiers.is_empty() {
-        return Err(RinggridStatus::ErrBadJson);
-    }
-    Ok(ringgrid::ScaleTiers::new(
-        wire.tiers
-            .iter()
-            .map(|t| ringgrid::ScaleTier::new(t.diameter_min_px, t.diameter_max_px))
-            .collect(),
-    ))
-}
-
-/// Serialize a [`ringgrid::ScaleTiers`] to the `{"tiers": [...]}` wire form.
+/// Serialize a [`ringgrid::ScaleTiers`] to its canonical JSON
+/// (`[{"prior": {...}}, ...]`), the `tiers` value of a
+/// `{"scale": {"mode": "tiers", "tiers": ...}}` config.
 pub(crate) fn scale_tiers_to_json(tiers: &ringgrid::ScaleTiers) -> Result<String, RinggridStatus> {
-    let wire = ScaleTiersWire {
-        tiers: tiers
-            .tiers()
-            .iter()
-            .map(|t| ScaleTierWire {
-                diameter_min_px: t.prior.diameter_min_px,
-                diameter_max_px: t.prior.diameter_max_px,
-            })
-            .collect(),
-    };
-    serde_json::to_string(&wire).map_err(|_| RinggridStatus::ErrSerialize)
+    serde_json::to_string(tiers).map_err(|_| RinggridStatus::ErrSerialize)
 }

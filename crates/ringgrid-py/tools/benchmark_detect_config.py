@@ -30,18 +30,22 @@ def benchmark_scenarios(
     def get_decode_section() -> ringgrid.DecodeConfig:
         return cfg.decode
 
-    def get_homography_inlier_threshold_px() -> float:
-        return cfg.homography_inlier_threshold_px
+    def get_ransac_homography_section() -> ringgrid.RansacConfig:
+        return cfg.ransac_homography
 
-    def get_completion_enable() -> bool:
-        return cfg.completion_enable
+    def get_completion_section() -> ringgrid.CompletionConfig:
+        return cfg.completion
 
-    def set_homography_inlier_threshold_px() -> None:
-        cfg.homography_inlier_threshold_px = 3.1 if state_conf[0] else 4.1
+    def set_ransac_homography_section() -> None:
+        ransac = cfg.ransac_homography
+        ransac.inlier_threshold = 3.1 if state_conf[0] else 4.1
+        cfg.ransac_homography = ransac
         state_conf[0] = not state_conf[0]
 
-    def set_completion_enable() -> None:
-        cfg.completion_enable = state_completion[0]
+    def set_completion_section() -> None:
+        completion = cfg.completion
+        completion.enable = state_completion[0]
+        cfg.completion = completion
         state_completion[0] = not state_completion[0]
 
     def set_use_global_filter() -> None:
@@ -50,10 +54,10 @@ def benchmark_scenarios(
 
     scenarios = [
         ("get_decode_section", get_decode_section, getter_number),
-        ("get_homography_inlier_threshold_px", get_homography_inlier_threshold_px, getter_number),
-        ("get_completion_enable", get_completion_enable, getter_number),
-        ("set_homography_inlier_threshold_px", set_homography_inlier_threshold_px, setter_number),
-        ("set_completion_enable", set_completion_enable, setter_number),
+        ("get_ransac_homography_section", get_ransac_homography_section, getter_number),
+        ("get_completion_section", get_completion_section, getter_number),
+        ("set_ransac_homography_section", set_ransac_homography_section, setter_number),
+        ("set_completion_section", set_completion_section, setter_number),
         ("set_use_global_filter", set_use_global_filter, setter_number),
     ]
 

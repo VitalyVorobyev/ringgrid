@@ -10,7 +10,8 @@
 //! Every fallible function returns a [`RinggridStatus`] and writes its payload
 //! to an out-parameter; `RINGGRID_STATUS_OK` (0) is success. A
 //! [`RinggridDetector`] handle is created once (from a target JSON, optionally
-//! with a config or scale) and reused across images.
+//! with a config whose `scale` picks the detection strategy) and reused across
+//! images.
 //!
 //! # Ownership
 //!
@@ -46,7 +47,11 @@ use std::ffi::{CString, c_char};
 /// The ABI version of this library, bumped on any breaking change to the C
 /// surface. Consumers compiled against a header should check it matches
 /// [`ringgrid_abi_version`](crate::introspect::ringgrid_abi_version).
-pub const RINGGRID_ABI_VERSION: u32 = 1;
+///
+/// - 2 (ringgrid 0.20): detection strategy is config (`scale`); the adaptive,
+///   multi-scale and scale-constructor functions are removed and
+///   `ringgrid_detect_with_diagnostics*` take a nullable `mapper_json`.
+pub const RINGGRID_ABI_VERSION: u32 = 2;
 
 /// Free a string previously written by any `ringgrid_*` function. NULL is a
 /// no-op.

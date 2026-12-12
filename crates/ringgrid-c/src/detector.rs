@@ -8,7 +8,7 @@ use crate::util::{guard, parse_target, read_cstr, to_json, write_out};
 /// Opaque, heap-owned detector handle.
 ///
 /// Holds the target layout, detection config, and the last proposal heatmap.
-/// Create with `ringgrid_detector_new` (or a `_with_*` variant) and release
+/// Create with `ringgrid_detector_new` (or `ringgrid_detector_with_config`) and release
 /// with `ringgrid_detector_free`. Not thread-safe: use one handle per thread,
 /// or synchronize externally.
 pub struct RinggridDetector {
@@ -75,50 +75,12 @@ pub unsafe extern "C" fn ringgrid_detector_new(
     })
 }
 
-/// Create a detector with an explicit min/max marker diameter (pixels).
-///
-/// # Safety
-/// See [`ringgrid_detector_new`].
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn ringgrid_detector_with_marker_scale(
-    target_json: *const c_char,
-    min_px: f32,
-    max_px: f32,
-    out: *mut *mut RinggridDetector,
-) -> RinggridStatus {
-    guard(|| {
-        let target = parse_target(unsafe { read_cstr(target_json) }?)?;
-        let scale = ringgrid::ScaleMode::Fixed(ringgrid::MarkerScalePrior {
-            diameter_min_px: min_px,
-            diameter_max_px: max_px,
-        });
-        let config = ringgrid::DetectConfig::from_target(target).with_scale(scale);
-        let handle = RinggridDetector::wrap(ringgrid::Detector::with_config(config));
-        unsafe { write_handle(out, handle) }
-    })
-}
-
-/// Create a detector with a nominal marker diameter hint (pixels).
-///
-/// # Safety
-/// See [`ringgrid_detector_new`].
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn ringgrid_detector_with_marker_diameter(
-    target_json: *const c_char,
-    diameter_px: f32,
-    out: *mut *mut RinggridDetector,
-) -> RinggridStatus {
-    guard(|| {
-        let target = parse_target(unsafe { read_cstr(target_json) }?)?;
-        let config = ringgrid::DetectConfig::from_target(target)
-            .with_scale(ringgrid::ScaleMode::fixed_diameter_px(diameter_px));
-        let handle = RinggridDetector::wrap(ringgrid::Detector::with_config(config));
-        unsafe { write_handle(out, handle) }
-    })
-}
-
-/// Create a detector from a target plus a full config snapshot (as returned by
-/// `ringgrid_detector_config_json`).
+/// Create a detector from a target plus a `DetectConfig` JSON object. The
+/// config may be partial — omitted fields keep their defaults for this target
+/// — so `{"scale": {"mode": "adaptive"}}` selects adaptive detection and
+/// `{"scale": {"mode": "fixed", "diameter_min_px": 20, "diameter_max_px": 40}}`
+/// a fixed marker-diameter range. A snapshot from
+/// `ringgrid_detector_config_json` works too.
 ///
 /// # Safety
 /// `target_json` and `config_json` must be valid NUL-terminated C strings;

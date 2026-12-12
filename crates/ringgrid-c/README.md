@@ -12,8 +12,11 @@ buffers as raw pointers. The surface is isomorphic to the WASM binding — one
 long-lived detector handle, reused across images.
 
 - **Handle:** create a `RinggridDetector*` from a target JSON (optionally with a
-  config, marker scale, or diameter hint) and release it with
-  `ringgrid_detector_free`.
+  config) and release it with `ringgrid_detector_free`.
+- **One detection model:** the detection strategy is configuration, as in the
+  Rust `DetectConfig`: `scale` selects `fixed`, `adaptive` or `tiers`, and
+  `self_undistort` turns on lens self-calibration. The detect functions differ
+  only in their inputs (a pixel mapper) and outputs (diagnostics).
 - **Errors:** every fallible call returns a `RinggridStatus`
   (`RINGGRID_STATUS_OK == 0`) and writes its payload to an out-parameter.
   `ringgrid_status_str` describes a code. Panics are caught at the boundary and
@@ -40,14 +43,13 @@ the C surface needs no mirrored struct layouts. The library builds as both a
 
 ## Surface
 
-Lifecycle/config: `ringgrid_detector_new` / `_with_marker_scale` /
-`_with_marker_diameter` / `_with_config` / `_config_json` / `_update_config` /
-`_free`.
+Lifecycle/config: `ringgrid_detector_new` / `_with_config` / `_config_json` /
+`_update_config` / `_free`.
 
-Detection (each with an `_rgba` variant): `ringgrid_detect`,
-`ringgrid_detect_with_diagnostics`, `ringgrid_detect_adaptive`,
-`ringgrid_detect_adaptive_with_hint`, `ringgrid_detect_multiscale`,
-`ringgrid_detect_with_mapper`, `ringgrid_detect_with_mapper_diagnostics`.
+Detection (each with an `_rgba` variant), mirroring the Rust `Detector`:
+`ringgrid_detect`, `ringgrid_detect_with_mapper` (a `MapperSpec` JSON) and
+`ringgrid_detect_with_diagnostics` (its `mapper_json` is NULL or a
+`MapperSpec`; the output is `{"result": ..., "diagnostics": ...}`).
 
 Proposals: `ringgrid_propose_with_heatmap`, `ringgrid_heatmap_data` /
 `_heatmap_width` / `_heatmap_height`.
@@ -56,12 +58,78 @@ Introspection: `ringgrid_version`, `ringgrid_abi_version`,
 `ringgrid_default_target_json`, `ringgrid_rect_24x24_target_json`,
 `ringgrid_default_config_json`, `ringgrid_scale_tiers_{four_tier_wide,two_tier_standard}_json`.
 
+### Choosing the scale strategy
+
+Pass a (possibly partial) `DetectConfig` JSON to `ringgrid_detector_with_config`,
+or apply it to a live handle with `ringgrid_detector_update_config`; omitted
+fields keep their defaults for the target:
+
+```json
+{ "scale": { "mode": "fixed", "diameter_min_px": 20.0, "diameter_max_px": 60.0 } }
+{ "scale": { "mode": "adaptive", "hint_diameter_px": null } }
+{ "scale": { "mode": "adaptive", "hint_diameter_px": 32.0 } }
+{ "scale": { "mode": "tiers", "tiers": [
+  { "prior": { "diameter_min_px": 14.0, "diameter_max_px": 42.0 } },
+  { "prior": { "diameter_min_px": 36.0, "diameter_max_px": 100.0 } }
+] } }
+```
+
+The `ringgrid_scale_tiers_*_json` presets return the `tiers` array in exactly
+that form. A pixel mapper or `self_undistort` needs the `fixed` mode; any other
+combination returns `RINGGRID_STATUS_ERR_DETECT`. `schemas/detect_config.json`
+describes every field.
+
+### Target JSON
+
 **Targets are consumed, not authored, through this ABI.** Every detector
-constructor takes target JSON, and the two preset accessors above cover the
-common cases; there is deliberately no C entry point for composing a custom
-target. Author targets with the `ringgrid` CLI (`ringgrid gen <recipe.toml>`) or
-the Rust/Python `TargetLayout` constructors, then ship the emitted
-`target_spec.json` alongside your application and pass its contents here.
+constructor takes target JSON (`ringgrid.target.v6`), and the two preset
+accessors above cover the common cases; there is deliberately no C entry point
+for composing a custom target. Author targets with the `ringgrid` CLI
+(`ringgrid gen <recipe.toml>`) or the Rust/Python `TargetLayout` constructors,
+then ship the emitted `target_spec.json` alongside your application and pass
+its contents here.
+
+A coded target's `coding` object may carry `code_period` (`k`, default `1`):
+only cells whose lattice coordinates are both multiples of `k` from the first
+cell carry a code, the rest are plain rings. Large boards stay within the
+codebook this way (a 40×40 rect board codes 400 cells at `k = 2`):
+
+```json
+"coding": { "kind": "coded16", "ring_width_mm": 1.152, "code_period": 2 }
+```
+
+### Result JSON
+
+`ringgrid_detect` writes a `DetectionResult` (0.20 shape; homography and
+ellipses omitted):
+
+```json
+{
+  "homography_frame": "image",
+  "image_size": [720, 540],
+  "board_frame": { "kind": "absolute", "complete": false },
+  "detected_markers": [
+    {
+      "id": 56,
+      "grid_coord": [-3, -3],
+      "confidence": 0.46359202,
+      "center": [633.761320148059, 334.343746998266],
+      "board_xy_mm": [27.712814331054688, 48.0],
+      "center_source": { "kind": "projective_center" }
+    }
+  ]
+}
+```
+
+`board_frame` is absent when no marker was labeled. With
+`"circle_refinement": "Photometric"`, `center_source` is
+`{"kind": "photometric", "cov": [[..]], "systematic_px": [..], "blur": {..}}`.
+
+### Threads
+
+The library is built with the `parallel` feature: one detection uses a Rayon
+thread pool sized by the `RAYON_NUM_THREADS` environment variable (default: one
+thread per core; set it before the first detection).
 
 ## Using it
 
@@ -129,6 +197,11 @@ ringgrid_detector_free(det);
 
 ringgrid::Detector det(ringgrid::default_target_json());
 std::string result = det.detect(pixels, width, height);  // throws ringgrid::Error on failure
+
+// Adaptive scale search, chosen through the config:
+auto adaptive = ringgrid::Detector::with_config(ringgrid::default_target_json(),
+                                                R"({"scale": {"mode": "adaptive"}})");
+std::string combined = adaptive.detect_with_diagnostics(pixels, width, height);
 ```
 
 See `examples/smoke.c` and `examples/example.cpp` for complete programs.

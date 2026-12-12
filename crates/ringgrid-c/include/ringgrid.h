@@ -11,8 +11,12 @@
  * The ABI version of this library, bumped on any breaking change to the C
  * surface. Consumers compiled against a header should check it matches
  * [`ringgrid_abi_version`](crate::introspect::ringgrid_abi_version).
+ *
+ * - 2 (ringgrid 0.20): detection strategy is config (`scale`); the adaptive,
+ *   multi-scale and scale-constructor functions are removed and
+ *   `ringgrid_detect_with_diagnostics*` take a nullable `mapper_json`.
  */
-#define RINGGRID_ABI_VERSION 1
+#define RINGGRID_ABI_VERSION 2
 
 /**
  * Result status for every fallible `ringgrid_*` call.
@@ -61,7 +65,7 @@ typedef enum {
  * Opaque, heap-owned detector handle.
  *
  * Holds the target layout, detection config, and the last proposal heatmap.
- * Create with `ringgrid_detector_new` (or a `_with_*` variant) and release
+ * Create with `ringgrid_detector_new` (or `ringgrid_detector_with_config`) and release
  * with `ringgrid_detector_free`. Not thread-safe: use one handle per thread,
  * or synchronize externally.
  */
@@ -83,8 +87,10 @@ extern "C" {
 void ringgrid_string_free(char *s);
 
 /**
- * Detect markers in an 8-bit grayscale image. Writes a `DetectionResult` JSON
- * string to `out` (owned; free with `ringgrid_string_free`).
+ * Detect markers in an 8-bit grayscale image with the handle's config (its
+ * `scale` selects the fixed, adaptive or tiers strategy). Writes a
+ * `DetectionResult` JSON string to `out` (owned; free with
+ * `ringgrid_string_free`).
  *
  * # Safety
  * `handle` must be a live handle; `pixels` must point to at least
@@ -109,112 +115,10 @@ RinggridStatus ringgrid_detect_rgba(const RinggridDetector *handle,
                                     char **out);
 
 /**
- * Detect markers (grayscale), writing `{"result": ..., "diagnostics": ...}` to
- * `out`. `diagnostics.markers` aligns 1:1 with `result.detected_markers`.
- *
- * # Safety
- * See [`ringgrid_detect`].
- */
-RinggridStatus ringgrid_detect_with_diagnostics(const RinggridDetector *handle,
-                                                const uint8_t *pixels,
-                                                uint32_t width,
-                                                uint32_t height,
-                                                char **out);
-
-/**
- * Detect markers (RGBA) with diagnostics. See
- * [`ringgrid_detect_with_diagnostics`].
- *
- * # Safety
- * See [`ringgrid_detect_rgba`].
- */
-RinggridStatus ringgrid_detect_with_diagnostics_rgba(const RinggridDetector *handle,
-                                                     const uint8_t *pixels,
-                                                     uint32_t width,
-                                                     uint32_t height,
-                                                     char **out);
-
-/**
- * Adaptive multi-tier detection (grayscale).
- *
- * # Safety
- * See [`ringgrid_detect`].
- */
-RinggridStatus ringgrid_detect_adaptive(const RinggridDetector *handle,
-                                        const uint8_t *pixels,
-                                        uint32_t width,
-                                        uint32_t height,
-                                        char **out);
-
-/**
- * Adaptive multi-tier detection (RGBA).
- *
- * # Safety
- * See [`ringgrid_detect_rgba`].
- */
-RinggridStatus ringgrid_detect_adaptive_rgba(const RinggridDetector *handle,
-                                             const uint8_t *pixels,
-                                             uint32_t width,
-                                             uint32_t height,
-                                             char **out);
-
-/**
- * Adaptive detection with a nominal marker diameter hint in pixels (grayscale).
- *
- * # Safety
- * See [`ringgrid_detect`].
- */
-RinggridStatus ringgrid_detect_adaptive_with_hint(const RinggridDetector *handle,
-                                                  const uint8_t *pixels,
-                                                  uint32_t width,
-                                                  uint32_t height,
-                                                  float nominal_diameter_px,
-                                                  char **out);
-
-/**
- * Adaptive detection with a nominal marker diameter hint in pixels (RGBA).
- *
- * # Safety
- * See [`ringgrid_detect_rgba`].
- */
-RinggridStatus ringgrid_detect_adaptive_with_hint_rgba(const RinggridDetector *handle,
-                                                       const uint8_t *pixels,
-                                                       uint32_t width,
-                                                       uint32_t height,
-                                                       float nominal_diameter_px,
-                                                       char **out);
-
-/**
- * Multi-scale detection with explicit tiers `{"tiers": [{"diameter_min_px":
- * .., "diameter_max_px": ..}, ...]}` (grayscale).
- *
- * # Safety
- * As [`ringgrid_detect`]; `tiers_json` must be a valid NUL-terminated C string.
- */
-RinggridStatus ringgrid_detect_multiscale(const RinggridDetector *handle,
-                                          const uint8_t *pixels,
-                                          uint32_t width,
-                                          uint32_t height,
-                                          const char *tiers_json,
-                                          char **out);
-
-/**
- * Multi-scale detection with explicit tiers (RGBA).
- *
- * # Safety
- * As [`ringgrid_detect_rgba`]; `tiers_json` must be a valid NUL-terminated C string.
- */
-RinggridStatus ringgrid_detect_multiscale_rgba(const RinggridDetector *handle,
-                                               const uint8_t *pixels,
-                                               uint32_t width,
-                                               uint32_t height,
-                                               const char *tiers_json,
-                                               char **out);
-
-/**
  * Two-pass detection through an external pixel mapper (grayscale).
  * `mapper_json` is a `MapperSpec` (`{"kind":"camera",...}` /
- * `{"kind":"division",...}`).
+ * `{"kind":"division",...}`). The config's scale must be `fixed` and
+ * `self_undistort` unset, else `RINGGRID_STATUS_ERR_DETECT`.
  *
  * # Safety
  * As [`ringgrid_detect`]; `mapper_json` must be a valid NUL-terminated C string.
@@ -240,30 +144,36 @@ RinggridStatus ringgrid_detect_with_mapper_rgba(const RinggridDetector *handle,
                                                 char **out);
 
 /**
- * Two-pass detection through an external mapper, with diagnostics (grayscale).
+ * Detect markers (grayscale), writing `{"result": ..., "diagnostics": ...}` to
+ * `out`. `diagnostics.markers` aligns 1:1 with `result.detected_markers`.
+ * `mapper_json` is NULL for [`ringgrid_detect`] semantics, or a `MapperSpec`
+ * for [`ringgrid_detect_with_mapper`] semantics.
  *
  * # Safety
- * As [`ringgrid_detect_with_mapper`].
+ * As [`ringgrid_detect`]; `mapper_json` must be NULL or a valid
+ * NUL-terminated C string.
  */
-RinggridStatus ringgrid_detect_with_mapper_diagnostics(const RinggridDetector *handle,
-                                                       const uint8_t *pixels,
-                                                       uint32_t width,
-                                                       uint32_t height,
-                                                       const char *mapper_json,
-                                                       char **out);
+RinggridStatus ringgrid_detect_with_diagnostics(const RinggridDetector *handle,
+                                                const uint8_t *pixels,
+                                                uint32_t width,
+                                                uint32_t height,
+                                                const char *mapper_json,
+                                                char **out);
 
 /**
- * Two-pass detection through an external mapper, with diagnostics (RGBA).
+ * Detect markers (RGBA) with diagnostics. See
+ * [`ringgrid_detect_with_diagnostics`].
  *
  * # Safety
- * As [`ringgrid_detect_with_mapper_rgba`].
+ * As [`ringgrid_detect_rgba`]; `mapper_json` must be NULL or a valid
+ * NUL-terminated C string.
  */
-RinggridStatus ringgrid_detect_with_mapper_diagnostics_rgba(const RinggridDetector *handle,
-                                                            const uint8_t *pixels,
-                                                            uint32_t width,
-                                                            uint32_t height,
-                                                            const char *mapper_json,
-                                                            char **out);
+RinggridStatus ringgrid_detect_with_diagnostics_rgba(const RinggridDetector *handle,
+                                                     const uint8_t *pixels,
+                                                     uint32_t width,
+                                                     uint32_t height,
+                                                     const char *mapper_json,
+                                                     char **out);
 
 /**
  * Create a detector from a target layout JSON string (`ringgrid.target.v6`).
@@ -275,29 +185,12 @@ RinggridStatus ringgrid_detect_with_mapper_diagnostics_rgba(const RinggridDetect
 RinggridStatus ringgrid_detector_new(const char *target_json, RinggridDetector **out);
 
 /**
- * Create a detector with an explicit min/max marker diameter (pixels).
- *
- * # Safety
- * See [`ringgrid_detector_new`].
- */
-RinggridStatus ringgrid_detector_with_marker_scale(const char *target_json,
-                                                   float min_px,
-                                                   float max_px,
-                                                   RinggridDetector **out);
-
-/**
- * Create a detector with a nominal marker diameter hint (pixels).
- *
- * # Safety
- * See [`ringgrid_detector_new`].
- */
-RinggridStatus ringgrid_detector_with_marker_diameter(const char *target_json,
-                                                      float diameter_px,
-                                                      RinggridDetector **out);
-
-/**
- * Create a detector from a target plus a full config snapshot (as returned by
- * `ringgrid_detector_config_json`).
+ * Create a detector from a target plus a `DetectConfig` JSON object. The
+ * config may be partial — omitted fields keep their defaults for this target
+ * — so `{"scale": {"mode": "adaptive"}}` selects adaptive detection and
+ * `{"scale": {"mode": "fixed", "diameter_min_px": 20, "diameter_max_px": 40}}`
+ * a fixed marker-diameter range. A snapshot from
+ * `ringgrid_detector_config_json` works too.
  *
  * # Safety
  * `target_json` and `config_json` must be valid NUL-terminated C strings;

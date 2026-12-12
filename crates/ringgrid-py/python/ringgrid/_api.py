@@ -6,8 +6,10 @@ typed Python surface that feels idiomatic in notebooks and applications.
 Typical flow:
 1. Build/load a :class:`TargetLayout`.
 2. Construct :class:`DetectConfig` and :class:`Detector`.
-3. Call :meth:`Detector.detect` / :meth:`Detector.detect_adaptive` /
-   :meth:`Detector.detect_multiscale`.
+   :attr:`DetectConfig.scale` picks the scale strategy (:class:`FixedScale`,
+   :class:`AdaptiveScale` or :class:`TiersScale`).
+3. Call :meth:`Detector.detect` (or :meth:`Detector.detect_with_mapper` /
+   :meth:`Detector.detect_with_diagnostics`).
 4. Consume :class:`DetectionResult` in memory, JSON, or via plotting.
 """
 
@@ -20,7 +22,6 @@ import json
 import math
 from pathlib import Path
 from typing import Any, ClassVar, Mapping, NamedTuple
-import warnings
 
 import numpy as np
 
@@ -30,9 +31,11 @@ from ._ringgrid import (
     canonical_target_spec_json as _canonical_target_spec_json,
     coded_hex_target_json as _coded_hex_target_json,
     coded_rect_target_json as _coded_rect_target_json,
+    default_marker_scale_prior_json as _default_marker_scale_prior_json,
     plain_hex_target_json as _plain_hex_target_json,
     plain_rect_target_json as _plain_rect_target_json,
     target_fiducial_dots_mm as _target_fiducial_dots_mm,
+    target_with_code_period_json as _target_with_code_period_json,
     target_preset_json as _target_preset_json,
     package_version as _package_version,
     proposal_result_payload_array as _proposal_result_payload_array,
@@ -373,11 +376,15 @@ class TargetLayout:
         outer_radius_mm: float,
         inner_radius_mm: float,
         ring_width_mm: float,
+        *,
+        code_period: int = 1,
     ) -> "TargetLayout":
         """Build a 16-sector coded hex target from direct geometry arguments.
 
         Uses the deterministic geometry-derived name the Rust preset assigns.
-        Raises :class:`ValueError` if the geometry is invalid.
+        ``code_period`` (``k``) codes only every ``k``-th cell along both
+        lattice axes (see :class:`Coded16`); the default ``1`` codes every
+        cell. Raises :class:`ValueError` if the geometry is invalid.
         """
         spec_json = _coded_hex_target_json(
             float(pitch_mm),
@@ -386,6 +393,7 @@ class TargetLayout:
             float(outer_radius_mm),
             float(inner_radius_mm),
             float(ring_width_mm),
+            int(code_period),
         )
         return cls.from_dict(json.loads(spec_json))
 
@@ -398,12 +406,18 @@ class TargetLayout:
         outer_radius_mm: float,
         inner_radius_mm: float,
         ring_width_mm: float,
+        *,
+        code_period: int = 1,
     ) -> "TargetLayout":
         """Build a 16-sector coded rect target from direct geometry arguments.
 
-        The rect counterpart of :meth:`coded_hex`. Coded targets never carry
-        origin dots — decoded IDs anchor the board directly.
-        Raises :class:`ValueError` if the geometry is invalid.
+        The rect counterpart of :meth:`coded_hex`, ``code_period`` included.
+        Coded targets never carry origin dots — decoded IDs anchor the board
+        directly. Raises :class:`ValueError` if the geometry is invalid.
+
+        >>> sparse = TargetLayout.coded_rect(14.0, 20, 20, 4.8, 3.2, 1.152, code_period=2)
+        >>> sparse.coding.code_period
+        2
         """
         spec_json = _coded_rect_target_json(
             float(pitch_mm),
@@ -412,8 +426,20 @@ class TargetLayout:
             float(outer_radius_mm),
             float(inner_radius_mm),
             float(ring_width_mm),
+            int(code_period),
         )
         return cls.from_dict(json.loads(spec_json))
+
+    def with_code_period(self, code_period: int) -> "TargetLayout":
+        """This target re-coded to code every ``code_period``-th cell.
+
+        Returns a new, re-validated layout; ``self`` is unchanged. Raises
+        :class:`ValueError` on a plain target, for ``code_period < 1``, or
+        when the re-coded target no longer validates (an ``id_assignment``
+        sized for the old coded-cell count, for example).
+        """
+        spec_json = _target_with_code_period_json(self._spec_json_str(), int(code_period))
+        return type(self).from_dict(json.loads(spec_json))
 
     @classmethod
     def plain_hex(
@@ -681,7 +707,11 @@ class MarkerScalePrior:
 
 @dataclass(slots=True)
 class ScaleTier:
-    """One adaptive detection tier, parameterized by marker diameter range."""
+    """One detection tier, parameterized by marker diameter range.
+
+    Serializes as the native ``ScaleTier``: ``{"prior": {"diameter_min_px": ...,
+    "diameter_max_px": ...}}``.
+    """
 
     diameter_min_px: float
     diameter_max_px: float
@@ -696,29 +726,28 @@ class ScaleTier:
 
     @classmethod
     def from_dict(cls, data: Mapping[str, Any]) -> "ScaleTier":
-        data = _require_mapping(data, name="data")
-        return cls(
-            diameter_min_px=float(data["diameter_min_px"]),
-            diameter_max_px=float(data["diameter_max_px"]),
-        )
+        """Parse the native form ``{"prior": {...}}``."""
+        prior = MarkerScalePrior.from_dict(_require_mapping(data, name="data")["prior"])
+        return cls(diameter_min_px=prior.diameter_min_px, diameter_max_px=prior.diameter_max_px)
 
     def to_dict(self) -> dict[str, Any]:
-        return {
-            "diameter_min_px": float(self.diameter_min_px),
-            "diameter_max_px": float(self.diameter_max_px),
-        }
-
-    @classmethod
-    def _from_wire(cls, data: Mapping[str, Any]) -> "ScaleTier":
-        return cls.from_dict(data)
-
-    def _to_wire(self) -> dict[str, Any]:
-        return self.to_dict()
+        """The native form ``{"prior": {...}}``."""
+        prior = MarkerScalePrior(
+            diameter_min_px=float(self.diameter_min_px),
+            diameter_max_px=float(self.diameter_max_px),
+        )
+        return {"prior": prior.to_dict()}
 
 
 @dataclass(slots=True)
 class ScaleTiers:
-    """Ordered scale tiers for explicit multi-scale adaptive detection."""
+    """Ordered scale tiers for explicit multi-scale detection.
+
+    Serializes as the native ``ScaleTiers``: a list of tiers,
+    ``[{"prior": {...}}, ...]`` (:meth:`to_list` / :meth:`from_list`), the
+    ``tiers`` value of a ``{"mode": "tiers"}`` scale and the form the
+    WebAssembly and C presets return.
+    """
 
     tiers: list[ScaleTier]
 
@@ -733,25 +762,25 @@ class ScaleTiers:
         self.tiers = normalized
 
     @classmethod
-    def from_dict(cls, data: Mapping[str, Any]) -> "ScaleTiers":
-        data = _require_mapping(data, name="data")
-        raw_tiers = data.get("tiers")
-        if not isinstance(raw_tiers, list):
-            raise TypeError("data['tiers'] must be a list")
-        return cls(
-            tiers=[ScaleTier.from_dict(_require_mapping(tier, name="tier")) for tier in raw_tiers]
-        )
+    def from_list(cls, data: list[Mapping[str, Any]]) -> "ScaleTiers":
+        """Parse the native form ``[{"prior": {...}}, ...]``."""
+        if not isinstance(data, list):
+            raise TypeError("data must be a list of tiers")
+        return cls(tiers=[ScaleTier.from_dict(tier) for tier in data])
 
-    def to_dict(self) -> dict[str, Any]:
-        return {"tiers": [tier.to_dict() for tier in self.tiers]}
+    def to_list(self) -> list[dict[str, Any]]:
+        """The native form ``[{"prior": {...}}, ...]``."""
+        return [tier.to_dict() for tier in self.tiers]
 
     @classmethod
     def four_tier_wide(cls) -> "ScaleTiers":
-        return cls._from_wire(json.loads(_scale_tiers_four_tier_wide_json()))
+        """Four overlapping tiers covering 8-220 px."""
+        return cls._from_native(_scale_tiers_four_tier_wide_json())
 
     @classmethod
     def two_tier_standard(cls) -> "ScaleTiers":
-        return cls._from_wire(json.loads(_scale_tiers_two_tier_standard_json()))
+        """Two overlapping tiers covering 14-100 px."""
+        return cls._from_native(_scale_tiers_two_tier_standard_json())
 
     @classmethod
     def single(cls, prior: MarkerScalePrior) -> "ScaleTiers":
@@ -767,24 +796,24 @@ class ScaleTiers:
         )
 
     @classmethod
-    def _from_wire(cls, data: Mapping[str, Any]) -> "ScaleTiers":
-        return cls.from_dict(data)
-
-    def _to_wire(self) -> dict[str, Any]:
-        return self.to_dict()
+    def _from_native(cls, tiers_json: str) -> "ScaleTiers":
+        return cls.from_list(json.loads(tiers_json))
 
 
 @dataclass(slots=True)
 class FixedScale:
     """``ScaleMode`` ``fixed``: one detection pass for a marker-diameter range.
 
-    The default scale strategy (``MarkerScalePrior()`` defaults, 14-66 px);
-    every scale-dependent stage parameter is derived from ``prior``.
+    The default scale strategy; ``prior`` defaults to the native
+    ``MarkerScalePrior::default()`` (14-66 px). Every scale-dependent stage
+    parameter is derived from ``prior``.
     """
 
-    prior: MarkerScalePrior = field(
-        default_factory=lambda: MarkerScalePrior(diameter_min_px=14.0, diameter_max_px=66.0)
-    )
+    prior: MarkerScalePrior = field(default_factory=lambda: _default_marker_scale_prior())
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.prior, MarkerScalePrior):
+            raise TypeError("prior must be MarkerScalePrior")
 
     def to_dict(self) -> dict[str, Any]:
         return {"mode": "fixed", **self.prior.to_dict()}
@@ -800,6 +829,12 @@ class AdaptiveScale:
 
     hint_diameter_px: float | None = None
 
+    def __post_init__(self) -> None:
+        if self.hint_diameter_px is not None:
+            self.hint_diameter_px = _require_finite_positive_float(
+                self.hint_diameter_px, name="hint_diameter_px"
+            )
+
     def to_dict(self) -> dict[str, Any]:
         hint = None if self.hint_diameter_px is None else float(self.hint_diameter_px)
         return {"mode": "adaptive", "hint_diameter_px": hint}
@@ -811,11 +846,19 @@ class TiersScale:
 
     tiers: ScaleTiers
 
+    def __post_init__(self) -> None:
+        if not isinstance(self.tiers, ScaleTiers):
+            raise TypeError("tiers must be ScaleTiers")
+
     def to_dict(self) -> dict[str, Any]:
         return {
             "mode": "tiers",
-            "tiers": [{"prior": tier.to_dict()} for tier in self.tiers.tiers],
+            "tiers": self.tiers.to_list(),
         }
+
+
+def _default_marker_scale_prior() -> MarkerScalePrior:
+    return MarkerScalePrior.from_dict(json.loads(_default_marker_scale_prior_json()))
 
 
 #: Scale strategy of :attr:`DetectConfig.scale` (the native ``ScaleMode``).
@@ -831,14 +874,7 @@ def _scale_mode_from_dict(data: Mapping[str, Any]) -> ScaleMode:
         hint = data.get("hint_diameter_px")
         return AdaptiveScale(hint_diameter_px=None if hint is None else float(hint))
     if mode == "tiers":
-        return TiersScale(
-            tiers=ScaleTiers(
-                tiers=[
-                    ScaleTier.from_dict(_require_mapping(tier, name="tier")["prior"])
-                    for tier in data["tiers"]
-                ]
-            )
-        )
+        return TiersScale(tiers=ScaleTiers.from_list(data["tiers"]))
     raise ValueError(f"unknown scale mode: {mode!r}")
 
 
@@ -1491,10 +1527,6 @@ class ProposalResult:
             title=title,
             alpha=alpha,
         )
-
-
-# Backward-compatible alias for code using the old name.
-ProposalDiagnostics = ProposalResult
 
 
 @dataclass(slots=True)
@@ -2424,22 +2456,6 @@ class DetectConfig:
             else:
                 self._resolved_cache[key] = copy.deepcopy(value)
 
-    def _patch_cached_section_field(self, section_name: str, field_name: str, value: Any) -> None:
-        if self._resolved_cache is None:
-            return
-        container = self._resolved_cache
-        if section_name in _ADVANCED_KEYS:
-            advanced = self._resolved_cache.get("advanced")
-            if not isinstance(advanced, dict):
-                self._refresh_snapshot()
-                return
-            container = advanced
-        section = container.get(section_name)
-        if not isinstance(section, dict):
-            self._refresh_snapshot()
-            return
-        section[field_name] = copy.deepcopy(value)
-
     def _apply_overlay(self, overlay: dict[str, Any], *, refresh: bool = False) -> None:
         payload = dict(overlay)
         self._core.apply_overlay_json(json.dumps(self._nest_overlay(payload)))
@@ -2447,19 +2463,6 @@ class DetectConfig:
             self._refresh_snapshot()
         else:
             self._patch_cached_overlay(payload)
-        self._version += 1
-
-    def _apply_section_field_overlay(
-        self,
-        section_name: str,
-        section: Any,
-        field_name: str,
-        value: Any,
-    ) -> None:
-        self._core.apply_overlay_json(
-            json.dumps(self._nest_overlay({section_name: section.to_dict()}))
-        )
-        self._patch_cached_section_field(section_name, field_name, value)
         self._version += 1
 
     @property
@@ -2470,9 +2473,15 @@ class DetectConfig:
     @property
     def scale(self) -> ScaleMode:
         """Scale strategy: :class:`FixedScale` (default), :class:`AdaptiveScale`
-        or :class:`TiersScale`. Every ``Detector`` method honours it; the
-        adaptive and tiers modes cannot be combined with a mapper or
-        :attr:`self_undistort` (detection raises ``ValueError``)."""
+        or :class:`TiersScale`. Set it to choose how detection searches for
+        the marker size; every ``Detector`` method honours it. The adaptive
+        and tiers modes cannot be combined with a mapper or
+        :attr:`self_undistort` (detection raises ``ValueError``).
+
+        >>> cfg = DetectConfig(TargetLayout.default_hex())
+        >>> cfg.scale = FixedScale(MarkerScalePrior.from_nominal_diameter_px(32.0))
+        >>> cfg.scale = AdaptiveScale(hint_diameter_px=32.0)
+        """
         return _scale_mode_from_dict(self._resolved()["scale"])
 
     @scale.setter
@@ -2480,23 +2489,6 @@ class DetectConfig:
         if not isinstance(value, (FixedScale, AdaptiveScale, TiersScale)):
             raise TypeError("scale must be FixedScale, AdaptiveScale or TiersScale")
         self._apply_overlay({"scale": value.to_dict()}, refresh=True)
-
-    @property
-    def marker_scale(self) -> MarkerScalePrior:
-        """The fixed scale prior (``scale`` must be :class:`FixedScale`).
-
-        Setting it selects ``FixedScale(value)``.
-        """
-        scale = self.scale
-        if not isinstance(scale, FixedScale):
-            raise ValueError(f"marker_scale is defined for the fixed scale mode only, not {scale!r}")
-        return scale.prior
-
-    @marker_scale.setter
-    def marker_scale(self, value: MarkerScalePrior) -> None:
-        if not isinstance(value, MarkerScalePrior):
-            raise TypeError("marker_scale must be MarkerScalePrior")
-        self.scale = FixedScale(prior=value)
 
     @property
     def inner_fit(self) -> InnerFitConfig:
@@ -2686,44 +2678,6 @@ class DetectConfig:
         self._apply_overlay({"max_aspect_ratio": float(value)})
 
     @property
-    def inner_fit_required(self) -> bool:
-        return bool(self.inner_fit.require_inner_fit)
-
-    @inner_fit_required.setter
-    def inner_fit_required(self, value: bool) -> None:
-        section = self.inner_fit
-        parsed = bool(value)
-        section.require_inner_fit = parsed
-        self._apply_section_field_overlay("inner_fit", section, "require_inner_fit", parsed)
-
-    @property
-    def homography_inlier_threshold_px(self) -> float:
-        return float(self.ransac_homography.inlier_threshold)
-
-    @homography_inlier_threshold_px.setter
-    def homography_inlier_threshold_px(self, value: float) -> None:
-        section = self.ransac_homography
-        parsed = float(value)
-        section.inlier_threshold = parsed
-        self._apply_section_field_overlay(
-            "ransac_homography",
-            section,
-            "inlier_threshold",
-            parsed,
-        )
-
-    @property
-    def completion_enable(self) -> bool:
-        return bool(self.completion.enable)
-
-    @completion_enable.setter
-    def completion_enable(self, value: bool) -> None:
-        section = self.completion
-        parsed = bool(value)
-        section.enable = parsed
-        self._apply_section_field_overlay("completion", section, "enable", parsed)
-
-    @property
     def use_global_filter(self) -> bool:
         return bool(self._resolved_value("use_global_filter"))
 
@@ -2738,18 +2692,6 @@ class DetectConfig:
     @geometric_verify.setter
     def geometric_verify(self, value: bool) -> None:
         self._apply_overlay({"geometric_verify": bool(value)})
-
-    @property
-    def self_undistort_enable(self) -> bool:
-        """Whether :attr:`self_undistort` is set."""
-        return self.self_undistort is not None
-
-    @self_undistort_enable.setter
-    def self_undistort_enable(self, value: bool) -> None:
-        if not bool(value):
-            self.self_undistort = None
-        elif self.self_undistort is None:
-            self.self_undistort = SelfUndistortConfig()
 
 
 class Detector:
@@ -2806,10 +2748,10 @@ class Detector:
         Runs the strategy :attr:`DetectConfig.scale` selects, with
         :attr:`DetectConfig.self_undistort` when it is set. Self-undistort
         composes with :class:`FixedScale` only; other combinations raise
-        :class:`ValueError`.
+        :class:`ValueError`. The GIL is released while the native detector
+        runs, so detections on several threads run concurrently.
         """
-        result_json = self._detect_impl(image=image, mapper_payload=None)
-        return DetectionResult.from_dict(json.loads(result_json))
+        return DetectionResult.from_dict(json.loads(self._run("detect", image, None)))
 
     def detect_with_mapper(
         self,
@@ -2821,120 +2763,26 @@ class Detector:
         Raises :class:`ValueError` unless :attr:`DetectConfig.scale` is
         :class:`FixedScale` and :attr:`DetectConfig.self_undistort` is ``None``.
         """
-        payload = _coerce_mapper_payload(mapper)
-        result_json = self._detect_impl(image=image, mapper_payload=payload)
+        result_json = self._run("detect", image, _coerce_mapper_payload(mapper))
         return DetectionResult.from_dict(json.loads(result_json))
 
     def detect_with_diagnostics(
         self,
         image: np.ndarray | str | Path,
+        mapper: CameraModel | DivisionModel | None = None,
     ) -> tuple[DetectionResult, DetectionDiagnostics]:
         """Run detection and also return opt-in detection diagnostics.
 
-        Behaves exactly like :meth:`detect` — the returned
-        :class:`DetectionResult` is identical — but additionally yields a
-        :class:`DetectionDiagnostics` carrying per-marker fit/decode metrics,
-        raw edge sample points, stage provenance, and homography RANSAC
-        statistics. ``diagnostics.markers`` is aligned 1:1 with
-        ``result.detected_markers``.
-        """
-        combined_json = self._detect_with_diagnostics_impl(
-            image=image, mapper_payload=None
-        )
-        return _split_detection_with_diagnostics(combined_json)
-
-    def detect_with_mapper_diagnostics(
-        self,
-        image: np.ndarray | str | Path,
-        mapper: CameraModel | DivisionModel,
-    ) -> tuple[DetectionResult, DetectionDiagnostics]:
-        """Two-pass detection with a pixel mapper, returning diagnostics too.
-
-        Mapper-variant counterpart of :meth:`detect_with_diagnostics`.
-        """
-        payload = _coerce_mapper_payload(mapper)
-        combined_json = self._detect_with_diagnostics_impl(
-            image=image, mapper_payload=payload
-        )
-        return _split_detection_with_diagnostics(combined_json)
-
-    def detect_adaptive(
-        self,
-        image: np.ndarray | str | Path,
-        nominal_diameter_px: float | None = None,
-    ) -> DetectionResult:
-        """Run robust adaptive detection.
-
-        Parameters
-        ----------
-        image:
-            NumPy image array or image path.
-        nominal_diameter_px:
-            Optional expected marker diameter in pixels. When provided, adaptive
-            mode includes a focused two-tier bracket around the hint as its
-            primary candidate, while still keeping fallback candidates enabled.
-            Must be finite and > 0.
-
-        Runs the config with its scale replaced by
-        ``AdaptiveScale(nominal_diameter_px)``; the same as :meth:`detect`
-        with that scale set. Raises :class:`ValueError` when
-        :attr:`DetectConfig.self_undistort` is set.
-        """
-        parsed_hint = _parse_nominal_diameter_hint(nominal_diameter_px)
-        if parsed_hint is None:
-            result_json = self._detect_adaptive_impl(image=image)
-        else:
-            result_json = self._detect_adaptive_with_hint_impl(
-                image=image, nominal_diameter_px=parsed_hint
-            )
-        return DetectionResult.from_dict(json.loads(result_json))
-
-    def detect_adaptive_with_diagnostics(
-        self,
-        image: np.ndarray | str | Path,
-    ) -> tuple[DetectionResult, DetectionDiagnostics]:
-        """Run robust adaptive detection and also return diagnostics.
-
-        Adaptive counterpart of :meth:`detect_with_diagnostics`;
+        Behaves exactly like :meth:`detect` (or :meth:`detect_with_mapper`
+        when ``mapper`` is given) — the returned :class:`DetectionResult` is
+        identical — but additionally yields a :class:`DetectionDiagnostics`
+        carrying per-marker fit/decode metrics, raw edge sample points, stage
+        provenance, and homography RANSAC statistics.
         ``diagnostics.markers`` is aligned 1:1 with ``result.detected_markers``.
         """
-        self._refresh_core_if_needed()
-        if isinstance(image, np.ndarray):
-            _validate_image_array(image)
-            combined_json = self._core.detect_adaptive_with_diagnostics_array(image)
-        else:
-            combined_json = self._core.detect_adaptive_with_diagnostics_path(
-                _coerce_path(image)
-            )
+        payload = None if mapper is None else _coerce_mapper_payload(mapper)
+        combined_json = self._run("detect_with_diagnostics", image, payload)
         return _split_detection_with_diagnostics(combined_json)
-
-    def detect_adaptive_with_hint(
-        self,
-        image: np.ndarray | str | Path,
-        nominal_diameter_px: float | None = None,
-    ) -> DetectionResult:
-        """Compatibility alias for :meth:`detect_adaptive`.
-
-        Deprecated: prefer :meth:`detect_adaptive(image, nominal_diameter_px=...)`.
-        """
-        warnings.warn(
-            "Detector.detect_adaptive_with_hint is deprecated; "
-            "use Detector.detect_adaptive(image, nominal_diameter_px=...)",
-            DeprecationWarning,
-            stacklevel=2,
-        )
-        return self.detect_adaptive(image, nominal_diameter_px=nominal_diameter_px)
-
-    def detect_multiscale(
-        self,
-        image: np.ndarray | str | Path,
-        tiers: ScaleTiers,
-    ) -> DetectionResult:
-        """Run explicit multi-scale detection with caller-provided tiers."""
-        if not isinstance(tiers, ScaleTiers):
-            raise TypeError("tiers must be ScaleTiers")
-        result_json = self._detect_multiscale_impl(image=image, tiers_payload=tiers._to_wire())
-        return DetectionResult.from_dict(json.loads(result_json))
 
     def adaptive_tiers(
         self,
@@ -2944,11 +2792,17 @@ class Detector:
         """Return the tier set adaptive detection would use for `image`.
 
         Useful for debugging and reproducible experiments: inspect or persist
-        selected tiers, then run :meth:`detect_multiscale` with that exact set.
+        the selected tiers, then detect with exactly that set through
+        ``config.scale = TiersScale(tiers)``.
         """
         parsed_hint = _parse_nominal_diameter_hint(nominal_diameter_px)
-        tiers_json = self._adaptive_tiers_impl(image=image, nominal_diameter_px=parsed_hint)
-        return ScaleTiers._from_wire(json.loads(tiers_json))
+        self._refresh_core_if_needed()
+        if isinstance(image, np.ndarray):
+            _validate_image_array(image)
+            tiers_json = self._core.adaptive_tiers_array(image, parsed_hint)
+        else:
+            tiers_json = self._core.adaptive_tiers_path(_coerce_path(image), parsed_hint)
+        return ScaleTiers._from_native(tiers_json)
 
     def _propose_impl(
         self,
@@ -2978,100 +2832,19 @@ class Detector:
         proposals_json, accumulator = self._core.propose_with_heatmap_path(image_path)
         return proposals_json, np.asarray(accumulator, dtype=np.float32)
 
-    def _detect_impl(
+    def _run(
         self,
-        *,
+        method: str,
         image: np.ndarray | str | Path,
         mapper_payload: Mapping[str, Any] | None,
     ) -> str:
+        """Call the native ``<method>_array`` / ``<method>_path`` entry point."""
         self._refresh_core_if_needed()
+        mapper_json = None if mapper_payload is None else json.dumps(dict(mapper_payload))
         if isinstance(image, np.ndarray):
             _validate_image_array(image)
-            if mapper_payload is None:
-                return self._core.detect_array(image)
-            return self._core.detect_with_mapper_array(image, json.dumps(dict(mapper_payload)))
-
-        image_path = _coerce_path(image)
-        if mapper_payload is None:
-            return self._core.detect_path(image_path)
-        return self._core.detect_with_mapper_path(image_path, json.dumps(dict(mapper_payload)))
-
-    def _detect_with_diagnostics_impl(
-        self,
-        *,
-        image: np.ndarray | str | Path,
-        mapper_payload: Mapping[str, Any] | None,
-    ) -> str:
-        self._refresh_core_if_needed()
-        if isinstance(image, np.ndarray):
-            _validate_image_array(image)
-            if mapper_payload is None:
-                return self._core.detect_with_diagnostics_array(image)
-            return self._core.detect_with_mapper_diagnostics_array(
-                image, json.dumps(dict(mapper_payload))
-            )
-
-        image_path = _coerce_path(image)
-        if mapper_payload is None:
-            return self._core.detect_with_diagnostics_path(image_path)
-        return self._core.detect_with_mapper_diagnostics_path(
-            image_path, json.dumps(dict(mapper_payload))
-        )
-
-    def _detect_adaptive_impl(
-        self,
-        *,
-        image: np.ndarray | str | Path,
-    ) -> str:
-        self._refresh_core_if_needed()
-        if isinstance(image, np.ndarray):
-            _validate_image_array(image)
-            return self._core.detect_adaptive_array(image)
-
-        image_path = _coerce_path(image)
-        return self._core.detect_adaptive_path(image_path)
-
-    def _detect_adaptive_with_hint_impl(
-        self,
-        *,
-        image: np.ndarray | str | Path,
-        nominal_diameter_px: float | None,
-    ) -> str:
-        self._refresh_core_if_needed()
-        if isinstance(image, np.ndarray):
-            _validate_image_array(image)
-            return self._core.detect_adaptive_with_hint_array(image, nominal_diameter_px)
-
-        image_path = _coerce_path(image)
-        return self._core.detect_adaptive_with_hint_path(image_path, nominal_diameter_px)
-
-    def _detect_multiscale_impl(
-        self,
-        *,
-        image: np.ndarray | str | Path,
-        tiers_payload: Mapping[str, Any],
-    ) -> str:
-        self._refresh_core_if_needed()
-        if isinstance(image, np.ndarray):
-            _validate_image_array(image)
-            return self._core.detect_multiscale_array(image, json.dumps(dict(tiers_payload)))
-
-        image_path = _coerce_path(image)
-        return self._core.detect_multiscale_path(image_path, json.dumps(dict(tiers_payload)))
-
-    def _adaptive_tiers_impl(
-        self,
-        *,
-        image: np.ndarray | str | Path,
-        nominal_diameter_px: float | None,
-    ) -> str:
-        self._refresh_core_if_needed()
-        if isinstance(image, np.ndarray):
-            _validate_image_array(image)
-            return self._core.adaptive_tiers_array(image, nominal_diameter_px)
-
-        image_path = _coerce_path(image)
-        return self._core.adaptive_tiers_path(image_path, nominal_diameter_px)
+            return getattr(self._core, f"{method}_array")(image, mapper_json)
+        return getattr(self._core, f"{method}_path")(_coerce_path(image), mapper_json)
 
     def _refresh_core_if_needed(self) -> None:
         if self._core_config_version == self._config._version:
@@ -3244,7 +3017,9 @@ def _resolve_size_aware_proposal_inputs(
         raise ValueError("target is required when marker_diameter* is provided")
     target_layout = _coerce_target_layout(target)
     if marker_scale is None:
-        marker_scale = DetectConfig(target_layout).marker_scale
+        default_scale = DetectConfig(target_layout).scale
+        assert isinstance(default_scale, FixedScale)
+        marker_scale = default_scale.prior
     return target_layout, marker_scale
 
 
@@ -3423,7 +3198,6 @@ __all__ = [
     "DivisionModel",
     "Proposal",
     "ProposalResult",
-    "ProposalDiagnostics",
     "propose",
     "propose_with_heatmap",
     "DetectionResult",

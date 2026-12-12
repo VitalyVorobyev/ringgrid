@@ -20,6 +20,7 @@ import ringgrid
 
 def _compact_marker(marker: ringgrid.DetectedMarker) -> dict[str, object]:
     out: dict[str, object] = {
+        "id": marker.id,
         "confidence": marker.confidence,
         "center": marker.center,
     }
@@ -27,8 +28,6 @@ def _compact_marker(marker: ringgrid.DetectedMarker) -> dict[str, object]:
         out["ellipse_outer"] = marker.ellipse_outer.to_dict()
     if marker.ellipse_inner is not None:
         out["ellipse_inner"] = marker.ellipse_inner.to_dict()
-    if marker.decode is not None:
-        out["decode"] = marker.decode.to_dict()
     return out
 
 

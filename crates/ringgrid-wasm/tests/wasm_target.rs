@@ -46,7 +46,7 @@ fn bundle_crosses_the_boundary_with_every_format() {
 
 #[wasm_bindgen_test]
 fn a4_page_options_are_honoured() {
-    let target = coded_hex_target_json(8.0, 5, 5, 4.8, 3.2, 1.152).expect("target");
+    let target = coded_hex_target_json(8.0, 5, 5, 4.8, 3.2, 1.152, None).expect("target");
     let options = r#"{"page":{"size":{"kind":"a4"},"orientation":"landscape"}}"#;
 
     let size: Vec<f32> =

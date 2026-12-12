@@ -131,9 +131,3 @@ python tools/plot_proposal.py \
 
 A full `ProposalConfig` JSON can also be supplied via `--config`; individual
 flags override its fields.
-
-## Backward Compatibility
-
-The Python class `ProposalDiagnostics` is a deprecated alias for
-`ProposalResult`. Existing code using `ProposalDiagnostics` will continue to
-work.

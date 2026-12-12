@@ -21,19 +21,6 @@ enum MapperSpec {
     },
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct ScaleTierWire {
-    diameter_min_px: f32,
-    diameter_max_px: f32,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct ScaleTiersWire {
-    tiers: Vec<ScaleTierWire>,
-}
-
 #[derive(Serialize)]
 struct ProposalResultPayload {
     image_size: [u32; 2],
@@ -50,17 +37,6 @@ struct ProposalResultPayload {
 struct DetectionWithDiagnostics {
     result: ringgrid::DetectionResult,
     diagnostics: ringgrid::diagnostics::DetectionDiagnostics,
-}
-
-fn detection_with_diagnostics_json(
-    result: ringgrid::DetectionResult,
-    diagnostics: ringgrid::diagnostics::DetectionDiagnostics,
-) -> PyResult<String> {
-    serde_json::to_string(&DetectionWithDiagnostics {
-        result,
-        diagnostics,
-    })
-    .map_err(py_value_error)
 }
 
 fn py_value_error<E: std::fmt::Display>(err: E) -> PyErr {
@@ -132,24 +108,6 @@ fn detector_from_json(board_spec_json: &str, config_json: &str) -> PyResult<ring
     Ok(ringgrid::Detector::with_config(config))
 }
 
-/// A detector for `board_spec_json` + `config_json` with the config's scale
-/// mode replaced. The adaptive and multi-scale methods predate
-/// `DetectConfig::scale`; they keep their Python surface by running the
-/// config with the mode they name.
-fn detector_with_scale(
-    board_spec_json: &str,
-    config_json: &str,
-    scale: ringgrid::ScaleMode,
-) -> PyResult<ringgrid::Detector> {
-    let mut detector = detector_from_json(board_spec_json, config_json)?;
-    detector.update_config(|cfg| cfg.set_scale(scale));
-    Ok(detector)
-}
-
-fn adaptive_scale(hint_diameter_px: Option<f32>) -> ringgrid::ScaleMode {
-    ringgrid::ScaleMode::Adaptive { hint_diameter_px }
-}
-
 /// The mapper a `MapperSpec` describes.
 fn core_mapper(mapper_spec: &MapperSpec) -> Box<dyn ringgrid::PixelMapper> {
     match *mapper_spec {
@@ -166,27 +124,42 @@ fn core_mapper(mapper_spec: &MapperSpec) -> Box<dyn ringgrid::PixelMapper> {
     }
 }
 
-fn detect_with_core_mapper(
-    detector: &ringgrid::Detector,
-    gray: &GrayImage,
-    mapper_spec: &MapperSpec,
-) -> PyResult<ringgrid::DetectionResult> {
-    detector
-        .detect_with_mapper(gray, core_mapper(mapper_spec).as_ref())
-        .map_err(py_value_error)
+fn parse_mapper(mapper_json: Option<&str>) -> PyResult<Option<MapperSpec>> {
+    mapper_json
+        .map(|json| serde_json::from_str::<MapperSpec>(json).map_err(py_value_error))
+        .transpose()
 }
 
-fn detect_with_core_mapper_diagnostics(
+/// `Detector::detect` or, with a mapper, `Detector::detect_with_mapper`, as
+/// result JSON.
+fn detect_json(
     detector: &ringgrid::Detector,
     gray: &GrayImage,
-    mapper_spec: &MapperSpec,
-) -> PyResult<(
-    ringgrid::DetectionResult,
-    ringgrid::diagnostics::DetectionDiagnostics,
-)> {
-    detector
-        .detect_with_diagnostics(gray, Some(core_mapper(mapper_spec).as_ref()))
-        .map_err(py_value_error)
+    mapper: Option<&MapperSpec>,
+) -> PyResult<String> {
+    let result = match mapper {
+        None => detector.detect(gray),
+        Some(spec) => detector.detect_with_mapper(gray, core_mapper(spec).as_ref()),
+    }
+    .map_err(py_value_error)?;
+    serde_json::to_string(&result).map_err(py_value_error)
+}
+
+/// `Detector::detect_with_diagnostics` as `{"result": ..., "diagnostics": ...}` JSON.
+fn detect_with_diagnostics_json(
+    detector: &ringgrid::Detector,
+    gray: &GrayImage,
+    mapper: Option<&MapperSpec>,
+) -> PyResult<String> {
+    let mapper = mapper.map(core_mapper);
+    let (result, diagnostics) = detector
+        .detect_with_diagnostics(gray, mapper.as_deref())
+        .map_err(py_value_error)?;
+    serde_json::to_string(&DetectionWithDiagnostics {
+        result,
+        diagnostics,
+    })
+    .map_err(py_value_error)
 }
 
 fn validate_nominal_diameter_hint(nominal_diameter_px: Option<f32>) -> PyResult<Option<f32>> {
@@ -200,48 +173,31 @@ fn validate_nominal_diameter_hint(nominal_diameter_px: Option<f32>) -> PyResult<
     Ok(nominal_diameter_px)
 }
 
-fn scale_tiers_to_wire(tiers: &ringgrid::ScaleTiers) -> ScaleTiersWire {
-    ScaleTiersWire {
-        tiers: tiers
-            .tiers()
-            .iter()
-            .map(|tier| ScaleTierWire {
-                diameter_min_px: tier.prior.diameter_min_px,
-                diameter_max_px: tier.prior.diameter_max_px,
-            })
-            .collect(),
-    }
+/// Canonical serde JSON of a tier set (`[{"prior": {...}}, ...]`), the form
+/// `DetectConfig.scale` carries under `{"mode": "tiers", "tiers": ...}`.
+fn scale_tiers_json(tiers: &ringgrid::ScaleTiers) -> PyResult<String> {
+    serde_json::to_string(tiers).map_err(py_value_error)
 }
 
-fn scale_tiers_from_wire(wire: ScaleTiersWire) -> PyResult<ringgrid::ScaleTiers> {
-    if wire.tiers.is_empty() {
-        return Err(PyValueError::new_err(
-            "scale tiers cannot be empty; provide at least one tier",
-        ));
-    }
-
-    let mut tiers = Vec::with_capacity(wire.tiers.len());
-    for tier in wire.tiers {
-        if !tier.diameter_min_px.is_finite()
-            || !tier.diameter_max_px.is_finite()
-            || tier.diameter_min_px <= 0.0
-            || tier.diameter_max_px <= 0.0
-        {
-            return Err(PyValueError::new_err(
-                "tier diameters must be finite and > 0",
-            ));
-        }
-        tiers.push(ringgrid::ScaleTier::new(
-            tier.diameter_min_px,
-            tier.diameter_max_px,
-        ));
-    }
-    Ok(ringgrid::ScaleTiers::new(tiers))
+/// Run `op` on the image at `path`, decoding it and running `op` with the GIL
+/// released so other Python threads (and other detections) run meanwhile.
+fn on_path<T: Send>(
+    py: Python<'_>,
+    path: &str,
+    op: impl FnOnce(&GrayImage) -> PyResult<T> + Send,
+) -> PyResult<T> {
+    py.detach(|| op(&load_gray_image(path)?))
 }
 
-fn parse_scale_tiers(tiers_json: &str) -> PyResult<ringgrid::ScaleTiers> {
-    let wire = serde_json::from_str::<ScaleTiersWire>(tiers_json).map_err(py_value_error)?;
-    scale_tiers_from_wire(wire)
+/// Run `op` on a NumPy image: the pixels are copied while the GIL is held,
+/// then `op` runs with it released.
+fn on_array<T: Send>(
+    py: Python<'_>,
+    image: PyReadonlyArrayDyn<'_, u8>,
+    op: impl FnOnce(&GrayImage) -> PyResult<T> + Send,
+) -> PyResult<T> {
+    let gray = gray_image_from_array(image)?;
+    py.detach(|| op(&gray))
 }
 
 fn parse_proposal_config(
@@ -355,244 +311,132 @@ impl DetectConfigCore {
     }
 }
 
-#[pyclass(module = "ringgrid._ringgrid")]
+/// A native detector. Every method that runs detection or the proposal stage
+/// releases the GIL while it works.
+#[pyclass(module = "ringgrid._ringgrid", frozen)]
 struct DetectorCore {
-    board_spec_json: String,
-    config_json: String,
-}
-
-impl DetectorCore {
-    fn with_scale(&self, scale: ringgrid::ScaleMode) -> PyResult<ringgrid::Detector> {
-        detector_with_scale(&self.board_spec_json, &self.config_json, scale)
-    }
+    detector: ringgrid::Detector,
 }
 
 #[pymethods]
 impl DetectorCore {
     #[new]
-    fn new(board_spec_json: String, config_json: String) -> PyResult<Self> {
-        let _ = detector_from_json(&board_spec_json, &config_json)?;
+    fn new(board_spec_json: &str, config_json: &str) -> PyResult<Self> {
         Ok(Self {
-            board_spec_json,
-            config_json,
+            detector: detector_from_json(board_spec_json, config_json)?,
         })
     }
 
-    fn detect_path(&self, image_path: &str) -> PyResult<String> {
-        let detector = detector_from_json(&self.board_spec_json, &self.config_json)?;
-        let gray = load_gray_image(image_path)?;
-        let result = detector.detect(&gray).map_err(py_value_error)?;
-        serde_json::to_string(&result).map_err(py_value_error)
-    }
-
-    fn detect_array(&self, image: PyReadonlyArrayDyn<'_, u8>) -> PyResult<String> {
-        let detector = detector_from_json(&self.board_spec_json, &self.config_json)?;
-        let gray = gray_image_from_array(image)?;
-        let result = detector.detect(&gray).map_err(py_value_error)?;
-        serde_json::to_string(&result).map_err(py_value_error)
-    }
-
-    fn detect_with_diagnostics_path(&self, image_path: &str) -> PyResult<String> {
-        let detector = detector_from_json(&self.board_spec_json, &self.config_json)?;
-        let gray = load_gray_image(image_path)?;
-        let (result, diagnostics) = detector
-            .detect_with_diagnostics(&gray, None)
-            .map_err(py_value_error)?;
-        detection_with_diagnostics_json(result, diagnostics)
-    }
-
-    fn detect_with_diagnostics_array(&self, image: PyReadonlyArrayDyn<'_, u8>) -> PyResult<String> {
-        let detector = detector_from_json(&self.board_spec_json, &self.config_json)?;
-        let gray = gray_image_from_array(image)?;
-        let (result, diagnostics) = detector
-            .detect_with_diagnostics(&gray, None)
-            .map_err(py_value_error)?;
-        detection_with_diagnostics_json(result, diagnostics)
-    }
-
-    fn detect_with_mapper_diagnostics_path(
+    #[pyo3(signature = (image_path, mapper_json=None))]
+    fn detect_path(
         &self,
+        py: Python<'_>,
         image_path: &str,
-        mapper_json: &str,
+        mapper_json: Option<&str>,
     ) -> PyResult<String> {
-        let detector = detector_from_json(&self.board_spec_json, &self.config_json)?;
-        let gray = load_gray_image(image_path)?;
-        let mapper = serde_json::from_str::<MapperSpec>(mapper_json).map_err(py_value_error)?;
-        let (result, diagnostics) = detect_with_core_mapper_diagnostics(&detector, &gray, &mapper)?;
-        detection_with_diagnostics_json(result, diagnostics)
+        let mapper = parse_mapper(mapper_json)?;
+        on_path(py, image_path, |gray| {
+            detect_json(&self.detector, gray, mapper.as_ref())
+        })
     }
 
-    fn detect_with_mapper_diagnostics_array(
+    #[pyo3(signature = (image, mapper_json=None))]
+    fn detect_array(
         &self,
+        py: Python<'_>,
         image: PyReadonlyArrayDyn<'_, u8>,
-        mapper_json: &str,
+        mapper_json: Option<&str>,
     ) -> PyResult<String> {
-        let detector = detector_from_json(&self.board_spec_json, &self.config_json)?;
-        let gray = gray_image_from_array(image)?;
-        let mapper = serde_json::from_str::<MapperSpec>(mapper_json).map_err(py_value_error)?;
-        let (result, diagnostics) = detect_with_core_mapper_diagnostics(&detector, &gray, &mapper)?;
-        detection_with_diagnostics_json(result, diagnostics)
+        let mapper = parse_mapper(mapper_json)?;
+        on_array(py, image, |gray| {
+            detect_json(&self.detector, gray, mapper.as_ref())
+        })
     }
 
-    fn propose_path(&self, image_path: &str) -> PyResult<String> {
-        let detector = detector_from_json(&self.board_spec_json, &self.config_json)?;
-        let gray = load_gray_image(image_path)?;
-        let proposals = detector.propose(&gray);
-        proposal_json(&proposals)
-    }
-
-    fn propose_array(&self, image: PyReadonlyArrayDyn<'_, u8>) -> PyResult<String> {
-        let detector = detector_from_json(&self.board_spec_json, &self.config_json)?;
-        let gray = gray_image_from_array(image)?;
-        let proposals = detector.propose(&gray);
-        proposal_json(&proposals)
-    }
-
-    fn propose_with_heatmap_path<'py>(
+    #[pyo3(signature = (image_path, mapper_json=None))]
+    fn detect_with_diagnostics_path(
         &self,
-        py: Python<'py>,
+        py: Python<'_>,
+        image_path: &str,
+        mapper_json: Option<&str>,
+    ) -> PyResult<String> {
+        let mapper = parse_mapper(mapper_json)?;
+        on_path(py, image_path, |gray| {
+            detect_with_diagnostics_json(&self.detector, gray, mapper.as_ref())
+        })
+    }
+
+    #[pyo3(signature = (image, mapper_json=None))]
+    fn detect_with_diagnostics_array(
+        &self,
+        py: Python<'_>,
+        image: PyReadonlyArrayDyn<'_, u8>,
+        mapper_json: Option<&str>,
+    ) -> PyResult<String> {
+        let mapper = parse_mapper(mapper_json)?;
+        on_array(py, image, |gray| {
+            detect_with_diagnostics_json(&self.detector, gray, mapper.as_ref())
+        })
+    }
+
+    fn propose_path(&self, py: Python<'_>, image_path: &str) -> PyResult<String> {
+        on_path(py, image_path, |gray| {
+            proposal_json(&self.detector.propose(gray))
+        })
+    }
+
+    fn propose_array(&self, py: Python<'_>, image: PyReadonlyArrayDyn<'_, u8>) -> PyResult<String> {
+        on_array(py, image, |gray| {
+            proposal_json(&self.detector.propose(gray))
+        })
+    }
+
+    fn propose_with_heatmap_path(
+        &self,
+        py: Python<'_>,
         image_path: &str,
     ) -> PyResult<(String, Py<PyArray2<f32>>)> {
-        let detector = detector_from_json(&self.board_spec_json, &self.config_json)?;
-        let gray = load_gray_image(image_path)?;
-        proposal_result_payload(py, detector.propose_with_heatmap(&gray))
+        let result = on_path(py, image_path, |gray| {
+            Ok(self.detector.propose_with_heatmap(gray))
+        })?;
+        proposal_result_payload(py, result)
     }
 
-    fn propose_with_heatmap_array<'py>(
+    fn propose_with_heatmap_array(
         &self,
-        py: Python<'py>,
-        image: PyReadonlyArrayDyn<'py, u8>,
+        py: Python<'_>,
+        image: PyReadonlyArrayDyn<'_, u8>,
     ) -> PyResult<(String, Py<PyArray2<f32>>)> {
-        let detector = detector_from_json(&self.board_spec_json, &self.config_json)?;
-        let gray = gray_image_from_array(image)?;
-        proposal_result_payload(py, detector.propose_with_heatmap(&gray))
-    }
-
-    fn detect_with_mapper_path(&self, image_path: &str, mapper_json: &str) -> PyResult<String> {
-        let detector = detector_from_json(&self.board_spec_json, &self.config_json)?;
-        let gray = load_gray_image(image_path)?;
-        let mapper = serde_json::from_str::<MapperSpec>(mapper_json).map_err(py_value_error)?;
-        let result = detect_with_core_mapper(&detector, &gray, &mapper)?;
-        serde_json::to_string(&result).map_err(py_value_error)
-    }
-
-    fn detect_with_mapper_array(
-        &self,
-        image: PyReadonlyArrayDyn<'_, u8>,
-        mapper_json: &str,
-    ) -> PyResult<String> {
-        let detector = detector_from_json(&self.board_spec_json, &self.config_json)?;
-        let gray = gray_image_from_array(image)?;
-        let mapper = serde_json::from_str::<MapperSpec>(mapper_json).map_err(py_value_error)?;
-        let result = detect_with_core_mapper(&detector, &gray, &mapper)?;
-        serde_json::to_string(&result).map_err(py_value_error)
-    }
-
-    fn detect_adaptive_path(&self, image_path: &str) -> PyResult<String> {
-        let detector = self.with_scale(adaptive_scale(None))?;
-        let gray = load_gray_image(image_path)?;
-        let result = detector.detect(&gray).map_err(py_value_error)?;
-        serde_json::to_string(&result).map_err(py_value_error)
-    }
-
-    fn detect_adaptive_array(&self, image: PyReadonlyArrayDyn<'_, u8>) -> PyResult<String> {
-        let detector = self.with_scale(adaptive_scale(None))?;
-        let gray = gray_image_from_array(image)?;
-        let result = detector.detect(&gray).map_err(py_value_error)?;
-        serde_json::to_string(&result).map_err(py_value_error)
-    }
-
-    fn detect_adaptive_with_diagnostics_path(&self, image_path: &str) -> PyResult<String> {
-        let detector = self.with_scale(adaptive_scale(None))?;
-        let gray = load_gray_image(image_path)?;
-        let (result, diagnostics) = detector
-            .detect_with_diagnostics(&gray, None)
-            .map_err(py_value_error)?;
-        detection_with_diagnostics_json(result, diagnostics)
-    }
-
-    fn detect_adaptive_with_diagnostics_array(
-        &self,
-        image: PyReadonlyArrayDyn<'_, u8>,
-    ) -> PyResult<String> {
-        let detector = self.with_scale(adaptive_scale(None))?;
-        let gray = gray_image_from_array(image)?;
-        let (result, diagnostics) = detector
-            .detect_with_diagnostics(&gray, None)
-            .map_err(py_value_error)?;
-        detection_with_diagnostics_json(result, diagnostics)
-    }
-
-    #[pyo3(signature = (image_path, nominal_diameter_px=None))]
-    fn detect_adaptive_with_hint_path(
-        &self,
-        image_path: &str,
-        nominal_diameter_px: Option<f32>,
-    ) -> PyResult<String> {
-        let nominal_diameter_px = validate_nominal_diameter_hint(nominal_diameter_px)?;
-        let detector = self.with_scale(adaptive_scale(nominal_diameter_px))?;
-        let gray = load_gray_image(image_path)?;
-        let result = detector.detect(&gray).map_err(py_value_error)?;
-        serde_json::to_string(&result).map_err(py_value_error)
-    }
-
-    #[pyo3(signature = (image, nominal_diameter_px=None))]
-    fn detect_adaptive_with_hint_array(
-        &self,
-        image: PyReadonlyArrayDyn<'_, u8>,
-        nominal_diameter_px: Option<f32>,
-    ) -> PyResult<String> {
-        let nominal_diameter_px = validate_nominal_diameter_hint(nominal_diameter_px)?;
-        let detector = self.with_scale(adaptive_scale(nominal_diameter_px))?;
-        let gray = gray_image_from_array(image)?;
-        let result = detector.detect(&gray).map_err(py_value_error)?;
-        serde_json::to_string(&result).map_err(py_value_error)
-    }
-
-    fn detect_multiscale_path(&self, image_path: &str, tiers_json: &str) -> PyResult<String> {
-        let tiers = parse_scale_tiers(tiers_json)?;
-        let detector = self.with_scale(ringgrid::ScaleMode::Tiers { tiers })?;
-        let gray = load_gray_image(image_path)?;
-        let result = detector.detect(&gray).map_err(py_value_error)?;
-        serde_json::to_string(&result).map_err(py_value_error)
-    }
-
-    fn detect_multiscale_array(
-        &self,
-        image: PyReadonlyArrayDyn<'_, u8>,
-        tiers_json: &str,
-    ) -> PyResult<String> {
-        let tiers = parse_scale_tiers(tiers_json)?;
-        let detector = self.with_scale(ringgrid::ScaleMode::Tiers { tiers })?;
-        let gray = gray_image_from_array(image)?;
-        let result = detector.detect(&gray).map_err(py_value_error)?;
-        serde_json::to_string(&result).map_err(py_value_error)
+        let result = on_array(py, image, |gray| {
+            Ok(self.detector.propose_with_heatmap(gray))
+        })?;
+        proposal_result_payload(py, result)
     }
 
     #[pyo3(signature = (image_path, nominal_diameter_px=None))]
     fn adaptive_tiers_path(
         &self,
+        py: Python<'_>,
         image_path: &str,
         nominal_diameter_px: Option<f32>,
     ) -> PyResult<String> {
-        let detector = detector_from_json(&self.board_spec_json, &self.config_json)?;
-        let gray = load_gray_image(image_path)?;
-        let nominal_diameter_px = validate_nominal_diameter_hint(nominal_diameter_px)?;
-        let tiers = detector.adaptive_tiers(&gray, nominal_diameter_px);
-        serde_json::to_string(&scale_tiers_to_wire(&tiers)).map_err(py_value_error)
+        let hint = validate_nominal_diameter_hint(nominal_diameter_px)?;
+        on_path(py, image_path, |gray| {
+            scale_tiers_json(&self.detector.adaptive_tiers(gray, hint))
+        })
     }
 
     #[pyo3(signature = (image, nominal_diameter_px=None))]
     fn adaptive_tiers_array(
         &self,
+        py: Python<'_>,
         image: PyReadonlyArrayDyn<'_, u8>,
         nominal_diameter_px: Option<f32>,
     ) -> PyResult<String> {
-        let detector = detector_from_json(&self.board_spec_json, &self.config_json)?;
-        let gray = gray_image_from_array(image)?;
-        let nominal_diameter_px = validate_nominal_diameter_hint(nominal_diameter_px)?;
-        let tiers = detector.adaptive_tiers(&gray, nominal_diameter_px);
-        serde_json::to_string(&scale_tiers_to_wire(&tiers)).map_err(py_value_error)
+        let hint = validate_nominal_diameter_hint(nominal_diameter_px)?;
+        on_array(py, image, |gray| {
+            scale_tiers_json(&self.detector.adaptive_tiers(gray, hint))
+        })
     }
 }
 
@@ -619,8 +463,34 @@ fn target_preset_json(name: &str) -> PyResult<String> {
     Ok(target.to_json_string())
 }
 
+fn code_period(code_period: u32) -> PyResult<std::num::NonZeroU32> {
+    std::num::NonZeroU32::new(code_period)
+        .ok_or_else(|| PyValueError::new_err("code_period must be at least 1"))
+}
+
+/// A coded target built from a lattice, ring geometry and code period
+/// (mirrors [`ringgrid::TargetLayout::coded`]). The period applies before
+/// validation, so a board too large to code fully can be built sparse.
+fn coded_target_json(
+    lattice: ringgrid::LatticeGeometry,
+    outer_radius_mm: f32,
+    inner_radius_mm: f32,
+    ring_width_mm: f32,
+    period: u32,
+) -> PyResult<String> {
+    let ring = ringgrid::RingGeometry {
+        outer_radius_mm,
+        inner_radius_mm,
+    };
+    let spec = ringgrid::CodedRingSpec::new(ring_width_mm).with_code_period(code_period(period)?);
+    ringgrid::TargetLayout::coded(lattice, ring, spec)
+        .map(|target| target.to_json_string())
+        .map_err(py_value_error)
+}
+
 /// Canonical `ringgrid.target.v6` JSON for a 16-sector coded hex target built
-/// from direct geometry arguments (mirrors [`ringgrid::TargetLayout::coded_hex`]).
+/// from direct geometry arguments (mirrors [`ringgrid::TargetLayout::coded_hex`],
+/// with a code period).
 #[pyfunction]
 #[pyo3(signature = (
     pitch_mm,
@@ -628,7 +498,8 @@ fn target_preset_json(name: &str) -> PyResult<String> {
     long_row_cols,
     outer_radius_mm,
     inner_radius_mm,
-    ring_width_mm
+    ring_width_mm,
+    code_period=1
 ))]
 fn coded_hex_target_json(
     pitch_mm: f32,
@@ -637,23 +508,35 @@ fn coded_hex_target_json(
     outer_radius_mm: f32,
     inner_radius_mm: f32,
     ring_width_mm: f32,
+    code_period: u32,
 ) -> PyResult<String> {
-    let target = ringgrid::TargetLayout::coded_hex(
-        pitch_mm,
+    let lattice = ringgrid::LatticeGeometry::Hex(ringgrid::HexGeometry {
         rows,
         long_row_cols,
+        pitch_mm,
+    });
+    coded_target_json(
+        lattice,
         outer_radius_mm,
         inner_radius_mm,
         ring_width_mm,
+        code_period,
     )
-    .map_err(py_value_error)?;
-    Ok(target.to_json_string())
 }
 
 /// Canonical `ringgrid.target.v6` JSON for a 16-sector coded rect target built
-/// from direct geometry arguments (mirrors [`ringgrid::TargetLayout::coded_rect`]).
+/// from direct geometry arguments (mirrors [`ringgrid::TargetLayout::coded_rect`],
+/// with a code period).
 #[pyfunction]
-#[pyo3(signature = (pitch_mm, rows, cols, outer_radius_mm, inner_radius_mm, ring_width_mm))]
+#[pyo3(signature = (
+    pitch_mm,
+    rows,
+    cols,
+    outer_radius_mm,
+    inner_radius_mm,
+    ring_width_mm,
+    code_period=1
+))]
 fn coded_rect_target_json(
     pitch_mm: f32,
     rows: usize,
@@ -661,17 +544,31 @@ fn coded_rect_target_json(
     outer_radius_mm: f32,
     inner_radius_mm: f32,
     ring_width_mm: f32,
+    code_period: u32,
 ) -> PyResult<String> {
-    let target = ringgrid::TargetLayout::coded_rect(
-        pitch_mm,
+    let lattice = ringgrid::LatticeGeometry::Rect(ringgrid::RectGeometry {
         rows,
         cols,
+        pitch_mm,
+    });
+    coded_target_json(
+        lattice,
         outer_radius_mm,
         inner_radius_mm,
         ring_width_mm,
+        code_period,
     )
-    .map_err(py_value_error)?;
-    Ok(target.to_json_string())
+}
+
+/// A coded target spec re-coded with `code_period`, as canonical v6 JSON
+/// (mirrors [`ringgrid::TargetLayout::with_code_period`]). A plain target, or
+/// a re-coded target that no longer validates, is a `ValueError`.
+#[pyfunction]
+fn target_with_code_period_json(spec_json: &str, code_period: u32) -> PyResult<String> {
+    target_from_spec_json(spec_json)?
+        .with_code_period(self::code_period(code_period)?)
+        .map(|target| target.to_json_string())
+        .map_err(py_value_error)
 }
 
 /// Canonical `ringgrid.target.v6` JSON for a plain hex target built from direct
@@ -769,6 +666,7 @@ fn render_options(dpi: f32, margin_mm: f32, include_scale_bar: bool) -> TargetRe
 #[pyfunction]
 #[pyo3(signature = (spec_json, path, margin_mm=0.0, include_scale_bar=true))]
 fn write_target_svg(
+    py: Python<'_>,
     spec_json: &str,
     path: &str,
     margin_mm: f32,
@@ -780,14 +678,14 @@ fn write_target_svg(
         margin_mm,
         include_scale_bar,
     );
-    target
-        .write_target_svg(std::path::Path::new(path), &options)
+    py.detach(|| target.write_target_svg(std::path::Path::new(path), &options))
         .map_err(py_target_generation_error)
 }
 
 #[pyfunction]
 #[pyo3(signature = (spec_json, path, dpi=300.0, margin_mm=0.0, include_scale_bar=true))]
 fn write_target_png(
+    py: Python<'_>,
     spec_json: &str,
     path: &str,
     dpi: f32,
@@ -796,16 +694,14 @@ fn write_target_png(
 ) -> PyResult<()> {
     let target = target_from_spec_json(spec_json)?;
     let options = render_options(dpi, margin_mm, include_scale_bar);
-    target
-        .write_target_png(std::path::Path::new(path), &options)
+    py.detach(|| target.write_target_png(std::path::Path::new(path), &options))
         .map_err(py_target_generation_error)
 }
 
 #[pyfunction]
-fn write_target_dxf(spec_json: &str, path: &str) -> PyResult<()> {
+fn write_target_dxf(py: Python<'_>, spec_json: &str, path: &str) -> PyResult<()> {
     let target = target_from_spec_json(spec_json)?;
-    target
-        .write_target_dxf(std::path::Path::new(path))
+    py.detach(|| target.write_target_dxf(std::path::Path::new(path)))
         .map_err(py_target_generation_error)
 }
 
@@ -825,8 +721,8 @@ fn render_target_bundle<'py>(
     let target = target_from_spec_json(spec_json)?;
     let options: TargetRenderOptions = serde_json::from_str(options_json)
         .map_err(|e| PyValueError::new_err(format!("invalid render options: {e}")))?;
-    let bundle = target
-        .render_target_artifacts(&options)
+    let bundle = py
+        .detach(|| target.render_target_artifacts(&options))
         .map_err(py_target_generation_error)?;
 
     let dict = PyDict::new(py);
@@ -847,8 +743,8 @@ fn render_fitted_screen_target<'py>(
     let target = target_from_spec_json(spec_json)?;
     let options: ringgrid::ScreenTargetOptions =
         serde_json::from_str(options_json).map_err(|e| PyValueError::new_err(e.to_string()))?;
-    let bundle = target
-        .render_fitted_screen_target(&options)
+    let bundle = py
+        .detach(|| target.render_fitted_screen_target(&options))
         .map_err(|e| PyValueError::new_err(e.to_string()))?;
     let dict = PyDict::new(py);
     dict.set_item("json_text", bundle.json_text)?;
@@ -876,111 +772,134 @@ fn target_page_size_mm(spec_json: &str, options_json: &str) -> PyResult<(f32, f3
 
 #[pyfunction]
 #[pyo3(signature = (image_path, config_json=None))]
-fn proposal_json_path(image_path: &str, config_json: Option<&str>) -> PyResult<String> {
-    let gray = load_gray_image(image_path)?;
+fn proposal_json_path(
+    py: Python<'_>,
+    image_path: &str,
+    config_json: Option<&str>,
+) -> PyResult<String> {
     let config = parse_proposal_config(config_json)?;
-    let proposals = ringgrid::proposal::find_ellipse_centers(&gray, &config);
-    proposal_json(&proposals)
+    on_path(py, image_path, |gray| {
+        proposal_json(&ringgrid::proposal::find_ellipse_centers(gray, &config))
+    })
 }
 
 #[pyfunction]
 #[pyo3(signature = (image, config_json=None))]
 fn proposal_json_array(
+    py: Python<'_>,
     image: PyReadonlyArrayDyn<'_, u8>,
     config_json: Option<&str>,
 ) -> PyResult<String> {
-    let gray = gray_image_from_array(image)?;
     let config = parse_proposal_config(config_json)?;
-    let proposals = ringgrid::proposal::find_ellipse_centers(&gray, &config);
-    proposal_json(&proposals)
+    on_array(py, image, |gray| {
+        proposal_json(&ringgrid::proposal::find_ellipse_centers(gray, &config))
+    })
 }
 
 #[pyfunction]
 #[pyo3(signature = (image_path, config_json=None))]
-fn proposal_result_payload_path<'py>(
-    py: Python<'py>,
+fn proposal_result_payload_path(
+    py: Python<'_>,
     image_path: &str,
     config_json: Option<&str>,
 ) -> PyResult<(String, Py<PyArray2<f32>>)> {
-    let gray = load_gray_image(image_path)?;
     let config = parse_proposal_config(config_json)?;
-    proposal_result_payload(
-        py,
-        ringgrid::proposal::find_ellipse_centers_with_heatmap(&gray, &config),
-    )
+    let result = on_path(py, image_path, |gray| {
+        Ok(ringgrid::proposal::find_ellipse_centers_with_heatmap(
+            gray, &config,
+        ))
+    })?;
+    proposal_result_payload(py, result)
 }
 
 #[pyfunction]
 #[pyo3(signature = (image, config_json=None))]
-fn proposal_result_payload_array<'py>(
-    py: Python<'py>,
-    image: PyReadonlyArrayDyn<'py, u8>,
+fn proposal_result_payload_array(
+    py: Python<'_>,
+    image: PyReadonlyArrayDyn<'_, u8>,
     config_json: Option<&str>,
 ) -> PyResult<(String, Py<PyArray2<f32>>)> {
-    let gray = gray_image_from_array(image)?;
     let config = parse_proposal_config(config_json)?;
-    proposal_result_payload(
-        py,
-        ringgrid::proposal::find_ellipse_centers_with_heatmap(&gray, &config),
-    )
+    let result = on_array(py, image, |gray| {
+        Ok(ringgrid::proposal::find_ellipse_centers_with_heatmap(
+            gray, &config,
+        ))
+    })?;
+    proposal_result_payload(py, result)
 }
 
 #[pyfunction]
 fn proposal_with_scale_json_path(
+    py: Python<'_>,
     image_path: &str,
     board_spec_json: &str,
     marker_scale_json: &str,
 ) -> PyResult<String> {
-    let gray = load_gray_image(image_path)?;
     let target = target_from_spec_json(board_spec_json)?;
     let marker_scale = parse_marker_scale(marker_scale_json)?;
-    let proposals = ringgrid::proposal::propose_with_marker_scale(&gray, &target, marker_scale);
-    proposal_json(&proposals)
+    on_path(py, image_path, |gray| {
+        proposal_json(&ringgrid::proposal::propose_with_marker_scale(
+            gray,
+            &target,
+            marker_scale,
+        ))
+    })
 }
 
 #[pyfunction]
 fn proposal_with_scale_json_array(
+    py: Python<'_>,
     image: PyReadonlyArrayDyn<'_, u8>,
     board_spec_json: &str,
     marker_scale_json: &str,
 ) -> PyResult<String> {
-    let gray = gray_image_from_array(image)?;
     let target = target_from_spec_json(board_spec_json)?;
     let marker_scale = parse_marker_scale(marker_scale_json)?;
-    let proposals = ringgrid::proposal::propose_with_marker_scale(&gray, &target, marker_scale);
-    proposal_json(&proposals)
+    on_array(py, image, |gray| {
+        proposal_json(&ringgrid::proposal::propose_with_marker_scale(
+            gray,
+            &target,
+            marker_scale,
+        ))
+    })
 }
 
 #[pyfunction]
-fn proposal_result_with_scale_payload_path<'py>(
-    py: Python<'py>,
+fn proposal_result_with_scale_payload_path(
+    py: Python<'_>,
     image_path: &str,
     board_spec_json: &str,
     marker_scale_json: &str,
 ) -> PyResult<(String, Py<PyArray2<f32>>)> {
-    let gray = load_gray_image(image_path)?;
     let target = target_from_spec_json(board_spec_json)?;
     let marker_scale = parse_marker_scale(marker_scale_json)?;
-    proposal_result_payload(
-        py,
-        ringgrid::proposal::propose_with_heatmap_and_marker_scale(&gray, &target, marker_scale),
-    )
+    let result = on_path(py, image_path, |gray| {
+        Ok(ringgrid::proposal::propose_with_heatmap_and_marker_scale(
+            gray,
+            &target,
+            marker_scale,
+        ))
+    })?;
+    proposal_result_payload(py, result)
 }
 
 #[pyfunction]
-fn proposal_result_with_scale_payload_array<'py>(
-    py: Python<'py>,
-    image: PyReadonlyArrayDyn<'py, u8>,
+fn proposal_result_with_scale_payload_array(
+    py: Python<'_>,
+    image: PyReadonlyArrayDyn<'_, u8>,
     board_spec_json: &str,
     marker_scale_json: &str,
 ) -> PyResult<(String, Py<PyArray2<f32>>)> {
-    let gray = gray_image_from_array(image)?;
     let target = target_from_spec_json(board_spec_json)?;
     let marker_scale = parse_marker_scale(marker_scale_json)?;
-    proposal_result_payload(
-        py,
-        ringgrid::proposal::propose_with_heatmap_and_marker_scale(&gray, &target, marker_scale),
-    )
+    let result = on_array(py, image, |gray| {
+        Ok(ringgrid::proposal::propose_with_heatmap_and_marker_scale(
+            gray,
+            &target,
+            marker_scale,
+        ))
+    })?;
+    proposal_result_payload(py, result)
 }
 
 #[pyfunction]
@@ -1006,16 +925,21 @@ fn update_config_json(
     serde_json::to_string(&config).map_err(py_value_error)
 }
 
+/// `MarkerScalePrior::default()` as JSON: the one definition of the default
+/// fixed scale (`FixedScale()` on the Python side).
+#[pyfunction]
+fn default_marker_scale_prior_json() -> PyResult<String> {
+    serde_json::to_string(&ringgrid::MarkerScalePrior::default()).map_err(py_value_error)
+}
+
 #[pyfunction]
 fn scale_tiers_four_tier_wide_json() -> PyResult<String> {
-    let tiers = ringgrid::ScaleTiers::four_tier_wide();
-    serde_json::to_string(&scale_tiers_to_wire(&tiers)).map_err(py_value_error)
+    scale_tiers_json(&ringgrid::ScaleTiers::four_tier_wide())
 }
 
 #[pyfunction]
 fn scale_tiers_two_tier_standard_json() -> PyResult<String> {
-    let tiers = ringgrid::ScaleTiers::two_tier_standard();
-    serde_json::to_string(&scale_tiers_to_wire(&tiers)).map_err(py_value_error)
+    scale_tiers_json(&ringgrid::ScaleTiers::two_tier_standard())
 }
 
 #[pymodule]
@@ -1027,6 +951,7 @@ fn _ringgrid(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(target_preset_json, m)?)?;
     m.add_function(wrap_pyfunction!(coded_hex_target_json, m)?)?;
     m.add_function(wrap_pyfunction!(coded_rect_target_json, m)?)?;
+    m.add_function(wrap_pyfunction!(target_with_code_period_json, m)?)?;
     m.add_function(wrap_pyfunction!(plain_hex_target_json, m)?)?;
     m.add_function(wrap_pyfunction!(plain_rect_target_json, m)?)?;
     m.add_function(wrap_pyfunction!(target_fiducial_dots_mm, m)?)?;
@@ -1053,6 +978,7 @@ fn _ringgrid(m: &Bound<'_, PyModule>) -> PyResult<()> {
     )?)?;
     m.add_function(wrap_pyfunction!(resolve_config_json, m)?)?;
     m.add_function(wrap_pyfunction!(update_config_json, m)?)?;
+    m.add_function(wrap_pyfunction!(default_marker_scale_prior_json, m)?)?;
     m.add_function(wrap_pyfunction!(scale_tiers_four_tier_wide_json, m)?)?;
     m.add_function(wrap_pyfunction!(scale_tiers_two_tier_standard_json, m)?)?;
     Ok(())

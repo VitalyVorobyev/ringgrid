@@ -1,5 +1,4 @@
 use image::GrayImage;
-use serde::{Deserialize, Serialize};
 use wasm_bindgen::prelude::*;
 
 /// Install console_error_panic_hook for better WASM panic messages.
@@ -50,46 +49,10 @@ fn apply_config_overlay(
     Ok(())
 }
 
-// ── Scale tier wire types ──────────────────────────────────────────
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct ScaleTierWire {
-    diameter_min_px: f32,
-    diameter_max_px: f32,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct ScaleTiersWire {
-    tiers: Vec<ScaleTierWire>,
-}
-
-fn parse_scale_tiers(tiers_json: &str) -> Result<ringgrid::ScaleTiers, JsValue> {
-    let wire: ScaleTiersWire =
-        serde_json::from_str(tiers_json).map_err(|e| JsValue::from_str(&e.to_string()))?;
-    if wire.tiers.is_empty() {
-        return Err(JsValue::from_str("scale tiers must not be empty"));
-    }
-    Ok(ringgrid::ScaleTiers::new(
-        wire.tiers
-            .iter()
-            .map(|t| ringgrid::ScaleTier::new(t.diameter_min_px, t.diameter_max_px))
-            .collect(),
-    ))
-}
-
-fn scale_tiers_to_wire(tiers: &ringgrid::ScaleTiers) -> ScaleTiersWire {
-    ScaleTiersWire {
-        tiers: tiers
-            .tiers()
-            .iter()
-            .map(|t| ScaleTierWire {
-                diameter_min_px: t.prior.diameter_min_px,
-                diameter_max_px: t.prior.diameter_max_px,
-            })
-            .collect(),
-    }
+/// Canonical serde JSON of a tier set (`[{"prior": {...}}, ...]`): the value of
+/// `tiers` in a `{"scale": {"mode": "tiers", "tiers": ...}}` config.
+fn scale_tiers_json(tiers: &ringgrid::ScaleTiers) -> String {
+    serde_json::to_string(tiers).expect("scale tiers serialize")
 }
 
 // ── Pixel helpers ──────────────────────────────────────────────────
@@ -177,17 +140,15 @@ fn detect_err(e: ringgrid::DetectError) -> JsValue {
     JsValue::from_str(&e.to_string())
 }
 
-/// `ScaleMode::Adaptive` without a hint.
-const ADAPTIVE: ringgrid::ScaleMode = ringgrid::ScaleMode::Adaptive {
-    hint_diameter_px: None,
-};
-
 // ── Main class ──────────────────────────────────────────────────────
 
 /// Stateful ring marker detector for WebAssembly.
 ///
 /// Holds board layout and detection configuration. Create once,
-/// call detection methods on multiple images.
+/// call detection methods on multiple images. The configuration's `scale`
+/// selects the detection strategy (`fixed`, `adaptive` or `tiers`): set it
+/// through [`with_config`](Self::with_config) or
+/// [`update_config`](Self::update_config), then call `detect`.
 #[wasm_bindgen]
 pub struct RinggridDetector {
     detector: ringgrid::Detector,
@@ -205,23 +166,6 @@ impl Default for RinggridDetector {
     }
 }
 
-impl RinggridDetector {
-    /// Detect with this detector's config under another scale mode. The
-    /// adaptive and multi-scale methods predate `DetectConfig::scale`; they
-    /// keep their JS surface by running the config with the mode they name.
-    fn detect_with_scale(
-        &self,
-        gray: &GrayImage,
-        scale: ringgrid::ScaleMode,
-    ) -> Result<String, JsValue> {
-        let config = self.detector.config().clone().with_scale(scale);
-        let result = ringgrid::Detector::with_config(config)
-            .detect(gray)
-            .map_err(detect_err)?;
-        to_json(&result)
-    }
-}
-
 #[wasm_bindgen]
 impl RinggridDetector {
     /// Create a detector from a target layout JSON string (`ringgrid.target.v6`).
@@ -235,42 +179,12 @@ impl RinggridDetector {
         })
     }
 
-    /// Create a detector with explicit min/max marker scale in pixels.
-    pub fn with_marker_scale(
-        board_json: &str,
-        min_px: f32,
-        max_px: f32,
-    ) -> Result<RinggridDetector, JsValue> {
-        let target = parse_target(board_json)?;
-        let scale = ringgrid::ScaleMode::Fixed(ringgrid::MarkerScalePrior {
-            diameter_min_px: min_px,
-            diameter_max_px: max_px,
-        });
-        let config = ringgrid::DetectConfig::from_target(target).with_scale(scale);
-        Ok(Self {
-            detector: ringgrid::Detector::with_config(config),
-            last_heatmap: None,
-            last_heatmap_size: [0, 0],
-        })
-    }
-
-    /// Create a detector with a nominal marker diameter hint.
-    pub fn with_marker_diameter(
-        board_json: &str,
-        diameter_px: f32,
-    ) -> Result<RinggridDetector, JsValue> {
-        let target = parse_target(board_json)?;
-        let config = ringgrid::DetectConfig::from_target(target)
-            .with_scale(ringgrid::ScaleMode::fixed_diameter_px(diameter_px));
-        Ok(Self {
-            detector: ringgrid::Detector::with_config(config),
-            last_heatmap: None,
-            last_heatmap_size: [0, 0],
-        })
-    }
-
-    /// Create a detector with full config control.
-    /// `config_json` must be a complete config snapshot (as returned by `config_json()`).
+    /// Create a detector from a target layout and a `DetectConfig` JSON object.
+    ///
+    /// `config_json` may be partial: omitted fields keep their defaults for
+    /// this target, so `{"scale": {"mode": "adaptive", "hint_diameter_px": 32}}`
+    /// is a complete adaptive-detection config. A full snapshot from
+    /// `config_json()` works too.
     pub fn with_config(board_json: &str, config_json: &str) -> Result<RinggridDetector, JsValue> {
         let target = parse_target(board_json)?;
         let config_value: serde_json::Value =
@@ -301,7 +215,8 @@ impl RinggridDetector {
 
     // ── Detection: grayscale ────────────────────────────────────────
 
-    /// Detect markers from grayscale pixels. Returns JSON string (DetectionResult).
+    /// Detect markers from grayscale pixels with the configured scale
+    /// strategy. Returns JSON string (DetectionResult).
     pub fn detect(&self, pixels: &[u8], width: u32, height: u32) -> Result<String, JsValue> {
         validate_dimensions(width, height)?;
         let gray = validate_gray(pixels, width, height)?;
@@ -354,51 +269,6 @@ impl RinggridDetector {
         })
     }
 
-    /// Adaptive detection from grayscale pixels. Returns JSON string (DetectionResult).
-    pub fn detect_adaptive(
-        &self,
-        pixels: &[u8],
-        width: u32,
-        height: u32,
-    ) -> Result<String, JsValue> {
-        validate_dimensions(width, height)?;
-        let gray = validate_gray(pixels, width, height)?;
-        self.detect_with_scale(&gray, ADAPTIVE)
-    }
-
-    /// Adaptive detection with a nominal diameter hint (grayscale).
-    /// Returns JSON string (DetectionResult).
-    pub fn detect_adaptive_with_hint(
-        &self,
-        pixels: &[u8],
-        width: u32,
-        height: u32,
-        nominal_diameter_px: f32,
-    ) -> Result<String, JsValue> {
-        validate_dimensions(width, height)?;
-        let gray = validate_gray(pixels, width, height)?;
-        let scale = ringgrid::ScaleMode::Adaptive {
-            hint_diameter_px: Some(nominal_diameter_px),
-        };
-        self.detect_with_scale(&gray, scale)
-    }
-
-    /// Multi-scale detection with explicit scale tiers (grayscale).
-    /// `tiers_json`: `{"tiers": [{"diameter_min_px": 14, "diameter_max_px": 42}, ...]}`.
-    /// Returns JSON string (DetectionResult).
-    pub fn detect_multiscale(
-        &self,
-        pixels: &[u8],
-        width: u32,
-        height: u32,
-        tiers_json: &str,
-    ) -> Result<String, JsValue> {
-        validate_dimensions(width, height)?;
-        let gray = validate_gray(pixels, width, height)?;
-        let tiers = parse_scale_tiers(tiers_json)?;
-        self.detect_with_scale(&gray, ringgrid::ScaleMode::Tiers { tiers })
-    }
-
     // ── Detection: RGBA ─────────────────────────────────────────────
 
     /// Detect markers from RGBA pixels (e.g. canvas ImageData).
@@ -409,53 +279,6 @@ impl RinggridDetector {
         let gray = rgba_to_gray(pixels, width, height);
         let result = self.detector.detect(&gray).map_err(detect_err)?;
         to_json(&result)
-    }
-
-    /// Adaptive detection from RGBA pixels. Returns JSON string (DetectionResult).
-    pub fn detect_adaptive_rgba(
-        &self,
-        pixels: &[u8],
-        width: u32,
-        height: u32,
-    ) -> Result<String, JsValue> {
-        validate_dimensions(width, height)?;
-        validate_rgba(pixels, width, height)?;
-        let gray = rgba_to_gray(pixels, width, height);
-        self.detect_with_scale(&gray, ADAPTIVE)
-    }
-
-    /// Adaptive detection with diameter hint from RGBA pixels.
-    /// Returns JSON string (DetectionResult).
-    pub fn detect_adaptive_with_hint_rgba(
-        &self,
-        pixels: &[u8],
-        width: u32,
-        height: u32,
-        nominal_diameter_px: f32,
-    ) -> Result<String, JsValue> {
-        validate_dimensions(width, height)?;
-        validate_rgba(pixels, width, height)?;
-        let gray = rgba_to_gray(pixels, width, height);
-        let scale = ringgrid::ScaleMode::Adaptive {
-            hint_diameter_px: Some(nominal_diameter_px),
-        };
-        self.detect_with_scale(&gray, scale)
-    }
-
-    /// Multi-scale detection with explicit scale tiers from RGBA pixels.
-    /// Returns JSON string (DetectionResult).
-    pub fn detect_multiscale_rgba(
-        &self,
-        pixels: &[u8],
-        width: u32,
-        height: u32,
-        tiers_json: &str,
-    ) -> Result<String, JsValue> {
-        validate_dimensions(width, height)?;
-        validate_rgba(pixels, width, height)?;
-        let gray = rgba_to_gray(pixels, width, height);
-        let tiers = parse_scale_tiers(tiers_json)?;
-        self.detect_with_scale(&gray, ringgrid::ScaleMode::Tiers { tiers })
     }
 
     // ── Proposal + heatmap ──────────────────────────────────────────
@@ -569,22 +392,19 @@ pub fn default_config_json(board_json: &str) -> Result<String, JsValue> {
     to_json(&config)
 }
 
-/// Four-tier wide scale tiers preset as JSON.
-/// Covers 8-220 px marker diameter range.
+/// Four-tier wide scale tiers preset (8-220 px marker diameter) as JSON:
+/// `[{"prior": {"diameter_min_px": .., "diameter_max_px": ..}}, ...]`, the
+/// `tiers` value of a `{"scale": {"mode": "tiers", "tiers": ...}}` config.
 #[wasm_bindgen]
 pub fn scale_tiers_four_tier_wide_json() -> String {
-    serde_json::to_string(&scale_tiers_to_wire(&ringgrid::ScaleTiers::four_tier_wide()))
-        .expect("serialization cannot fail")
+    scale_tiers_json(&ringgrid::ScaleTiers::four_tier_wide())
 }
 
-/// Two-tier standard scale tiers preset as JSON.
-/// Covers 14-100 px marker diameter range.
+/// Two-tier standard scale tiers preset (14-100 px marker diameter) as JSON,
+/// in the same form as [`scale_tiers_four_tier_wide_json`].
 #[wasm_bindgen]
 pub fn scale_tiers_two_tier_standard_json() -> String {
-    serde_json::to_string(&scale_tiers_to_wire(
-        &ringgrid::ScaleTiers::two_tier_standard(),
-    ))
-    .expect("serialization cannot fail")
+    scale_tiers_json(&ringgrid::ScaleTiers::two_tier_standard())
 }
 
 // ── Target construction ─────────────────────────────────────────────
@@ -611,7 +431,30 @@ pub fn target_preset_json(preset: &str) -> Result<String, JsValue> {
         .map_err(|e| JsValue::from_str(&e))
 }
 
+/// A coded target (mirrors `TargetLayout::coded`). `code_period` (`k`,
+/// default 1) codes every `k`-th cell along both lattice axes; it applies
+/// before validation, so a board too large to code fully can be built
+/// sparse. Split out so the error path is reachable from a native test.
+fn coded_target(
+    lattice: ringgrid::LatticeGeometry,
+    outer_radius_mm: f32,
+    inner_radius_mm: f32,
+    ring_width_mm: f32,
+    code_period: Option<u32>,
+) -> Result<ringgrid::TargetLayout, String> {
+    let period = std::num::NonZeroU32::new(code_period.unwrap_or(1))
+        .ok_or_else(|| "code_period must be at least 1".to_string())?;
+    let ring = ringgrid::RingGeometry {
+        outer_radius_mm,
+        inner_radius_mm,
+    };
+    let spec = ringgrid::CodedRingSpec::new(ring_width_mm).with_code_period(period);
+    ringgrid::TargetLayout::coded(lattice, ring, spec).map_err(|e| e.to_string())
+}
+
 /// Coded hex target as a JSON string. All lengths in millimeters.
+/// `code_period` (optional, default 1) codes every `k`-th cell along both
+/// lattice axes; the rest are plain rings.
 #[wasm_bindgen]
 pub fn coded_hex_target_json(
     pitch_mm: f32,
@@ -620,20 +463,26 @@ pub fn coded_hex_target_json(
     outer_radius_mm: f32,
     inner_radius_mm: f32,
     ring_width_mm: f32,
+    code_period: Option<u32>,
 ) -> Result<String, JsValue> {
-    ringgrid::TargetLayout::coded_hex(
-        pitch_mm,
+    let lattice = ringgrid::LatticeGeometry::Hex(ringgrid::HexGeometry {
         rows,
         long_row_cols,
+        pitch_mm,
+    });
+    coded_target(
+        lattice,
         outer_radius_mm,
         inner_radius_mm,
         ring_width_mm,
+        code_period,
     )
     .map(|t| t.to_json_string())
-    .map_err(|e| JsValue::from_str(&e.to_string()))
+    .map_err(|e| JsValue::from_str(&e))
 }
 
 /// Coded rect target as a JSON string. All lengths in millimeters.
+/// `code_period` as in [`coded_hex_target_json`].
 #[wasm_bindgen]
 pub fn coded_rect_target_json(
     pitch_mm: f32,
@@ -642,17 +491,22 @@ pub fn coded_rect_target_json(
     outer_radius_mm: f32,
     inner_radius_mm: f32,
     ring_width_mm: f32,
+    code_period: Option<u32>,
 ) -> Result<String, JsValue> {
-    ringgrid::TargetLayout::coded_rect(
-        pitch_mm,
+    let lattice = ringgrid::LatticeGeometry::Rect(ringgrid::RectGeometry {
         rows,
         cols,
+        pitch_mm,
+    });
+    coded_target(
+        lattice,
         outer_radius_mm,
         inner_radius_mm,
         ring_width_mm,
+        code_period,
     )
     .map(|t| t.to_json_string())
-    .map_err(|e| JsValue::from_str(&e.to_string()))
+    .map_err(|e| JsValue::from_str(&e))
 }
 
 /// Plain hex target as a JSON string. `origin_dots` places the validated dot
@@ -1078,12 +932,17 @@ mod tests {
         let pixels = img.as_raw();
 
         let native_detector = ringgrid::Detector::with_config(
-            ringgrid::DetectConfig::from_target(target).with_scale(ADAPTIVE),
+            ringgrid::DetectConfig::from_target(target).with_scale(ringgrid::ScaleMode::Adaptive {
+                hint_diameter_px: None,
+            }),
         );
         let native_result = native_detector.detect(&img).unwrap();
 
-        let wasm_det = RinggridDetector::new(&board_json).unwrap();
-        let json_str = wasm_det.detect_adaptive(pixels, w, h).unwrap();
+        // A partial config selects the scale mode; `detect` runs it.
+        let wasm_det =
+            RinggridDetector::with_config(&board_json, r#"{"scale": {"mode": "adaptive"}}"#)
+                .unwrap();
+        let json_str = wasm_det.detect(pixels, w, h).unwrap();
         let wasm_result: ringgrid::DetectionResult = serde_json::from_str(&json_str).unwrap();
 
         assert_eq!(
@@ -1237,20 +1096,32 @@ mod tests {
     }
 
     #[test]
-    fn constructor_with_marker_scale_detects_markers() {
+    fn fixed_scale_config_detects_markers() {
         let img = load_fixture_image();
         let board_json = load_fixture_board_json();
-        let det = RinggridDetector::with_marker_scale(&board_json, 10.0, 50.0).unwrap();
+        let det = RinggridDetector::with_config(
+            &board_json,
+            r#"{"scale": {"mode": "fixed", "diameter_min_px": 10.0, "diameter_max_px": 50.0}}"#,
+        )
+        .unwrap();
         let json = det.detect(img.as_raw(), img.width(), img.height()).unwrap();
         let result: ringgrid::DetectionResult = serde_json::from_str(&json).unwrap();
         assert!(!result.detected_markers.is_empty());
     }
 
     #[test]
-    fn constructor_with_marker_diameter_detects_markers() {
+    fn partial_config_keeps_the_target_defaults() {
         let img = load_fixture_image();
         let board_json = load_fixture_board_json();
-        let det = RinggridDetector::with_marker_diameter(&board_json, 30.0).unwrap();
+        let det = RinggridDetector::with_config(
+            &board_json,
+            r#"{"scale": {"mode": "fixed", "diameter_min_px": 30.0, "diameter_max_px": 30.0}}"#,
+        )
+        .unwrap();
+        let target = parse_target(&board_json).unwrap();
+        let expected = ringgrid::DetectConfig::from_target(target)
+            .with_scale(ringgrid::ScaleMode::fixed_diameter_px(30.0));
+        assert_eq!(det.config_json().unwrap(), to_json(&expected).unwrap());
         let json = det.detect(img.as_raw(), img.width(), img.height()).unwrap();
         let result: ringgrid::DetectionResult = serde_json::from_str(&json).unwrap();
         assert!(!result.detected_markers.is_empty());
@@ -1342,6 +1213,7 @@ mod tests {
 
         let tiers = ringgrid::ScaleTiers::two_tier_standard();
         let tiers_json = scale_tiers_two_tier_standard_json();
+        let overlay = format!(r#"{{"scale": {{"mode": "tiers", "tiers": {tiers_json}}}}}"#);
 
         // Native
         let native_detector = ringgrid::Detector::with_config(
@@ -1350,11 +1222,10 @@ mod tests {
         );
         let native_result = native_detector.detect(&img).unwrap();
 
-        // WASM wrapper
-        let wasm_det = RinggridDetector::new(&board_json).unwrap();
-        let json_str = wasm_det
-            .detect_multiscale(pixels, w, h, &tiers_json)
-            .unwrap();
+        // WASM wrapper: the preset JSON plugs into the config's tiers mode.
+        let mut wasm_det = RinggridDetector::new(&board_json).unwrap();
+        wasm_det.update_config(&overlay).unwrap();
+        let json_str = wasm_det.detect(pixels, w, h).unwrap();
         let wasm_result: ringgrid::DetectionResult = serde_json::from_str(&json_str).unwrap();
 
         assert_eq!(
@@ -1395,10 +1266,12 @@ mod tests {
         );
         let native_result = native_detector.detect(&img).unwrap();
 
-        let wasm_det = RinggridDetector::new(&board_json).unwrap();
-        let json_str = wasm_det
-            .detect_adaptive_with_hint(pixels, w, h, 30.0)
-            .unwrap();
+        let wasm_det = RinggridDetector::with_config(
+            &board_json,
+            r#"{"scale": {"mode": "adaptive", "hint_diameter_px": 30.0}}"#,
+        )
+        .unwrap();
+        let json_str = wasm_det.detect(pixels, w, h).unwrap();
         let wasm_result: ringgrid::DetectionResult = serde_json::from_str(&json_str).unwrap();
 
         assert_eq!(
@@ -1429,11 +1302,11 @@ mod tests {
         let four = scale_tiers_four_tier_wide_json();
         let two = scale_tiers_two_tier_standard_json();
 
-        let four_parsed = parse_scale_tiers(&four).unwrap();
-        let two_parsed = parse_scale_tiers(&two).unwrap();
+        let four_parsed: ringgrid::ScaleTiers = serde_json::from_str(&four).unwrap();
+        let two_parsed: ringgrid::ScaleTiers = serde_json::from_str(&two).unwrap();
 
-        assert_eq!(four_parsed.tiers().len(), 4);
-        assert_eq!(two_parsed.tiers().len(), 2);
+        assert_eq!(four_parsed, ringgrid::ScaleTiers::four_tier_wide());
+        assert_eq!(two_parsed, ringgrid::ScaleTiers::two_tier_standard());
     }
 
     // ── Group 14: Diagnostics-returning detection ──────────────────
@@ -1524,14 +1397,40 @@ mod target_render_tests {
             super::preset_target("default_hex")
                 .expect("preset")
                 .to_json_string(),
-            super::coded_hex_target_json(8.0, 5, 5, 4.8, 3.2, 1.152).expect("coded hex"),
-            super::coded_rect_target_json(14.0, 5, 5, 4.8, 3.2, 1.152).expect("coded rect"),
+            super::coded_hex_target_json(8.0, 5, 5, 4.8, 3.2, 1.152, None).expect("coded hex"),
+            super::coded_rect_target_json(14.0, 5, 5, 4.8, 3.2, 1.152, None).expect("coded rect"),
+            super::coded_rect_target_json(14.0, 40, 40, 4.8, 3.2, 1.152, Some(2))
+                .expect("sparse coded rect"),
             super::plain_hex_target_json(8.0, 5, 5, 4.8, 3.2, true).expect("plain hex"),
             super::plain_rect_target_json(14.0, 5, 5, 5.6, 2.8, false).expect("plain rect"),
         ] {
             let target = TargetLayout::from_json_str(&json).expect("spec loads");
             assert!(target.n_cells() > 0);
         }
+    }
+
+    #[test]
+    fn coded_constructors_apply_the_code_period_before_validation() {
+        let rect = |rows, period| {
+            let lattice = ringgrid::LatticeGeometry::Rect(ringgrid::RectGeometry {
+                rows,
+                cols: rows,
+                pitch_mm: 14.0,
+            });
+            super::coded_target(lattice, 4.8, 3.2, 1.152, period)
+        };
+        // 40 x 40 = 1600 cells exceed the 893-word codebook; period 2 codes 400.
+        assert!(rect(40, None).unwrap_err().contains("1600 coded cells"));
+        let sparse = rect(40, Some(2)).expect("sparse");
+        assert_eq!(sparse.n_coded_cells(), 400);
+        assert!(rect(20, Some(0)).unwrap_err().contains("at least 1"));
+        // `None` and `Some(1)` are the fully coded target of the scalar constructor.
+        assert_eq!(
+            rect(20, Some(1)).unwrap().to_json_string(),
+            TargetLayout::coded_rect(14.0, 20, 20, 4.8, 3.2, 1.152)
+                .unwrap()
+                .to_json_string()
+        );
     }
 
     #[test]

@@ -15,7 +15,8 @@ here. Notes for releases older than 0.15 live in git history.
   predicted centre error, shape-checked grid labels.
 - [0.19 → 0.20](0.19-to-0.20.md) — one detection entry model: `DetectConfig::scale`
   (`ScaleMode`) and `self_undistort: Option<_>` replace the adaptive/multi-scale
-  methods, `marker_scale` and `enable`; `require_complete_board` removed.
+  methods, `marker_scale` and `enable`; `require_complete_board` removed; the
+  Python, WebAssembly and C bindings follow (C ABI 2).
 
 Target files older than v6 (`board_spec.json` / `target_spec.json` v4 and v5)
 must be converted first: load them with 0.15 and re-save (see the 0.15 → 0.16

@@ -4,12 +4,11 @@
 
 use super::*;
 use crate::detect::{
-    ringgrid_detect, ringgrid_detect_adaptive, ringgrid_detect_multiscale,
-    ringgrid_detect_with_diagnostics, ringgrid_detect_with_mapper,
+    ringgrid_detect, ringgrid_detect_with_diagnostics, ringgrid_detect_with_mapper,
 };
 use crate::detector::{
     ringgrid_detector_config_json, ringgrid_detector_free, ringgrid_detector_new,
-    ringgrid_detector_update_config,
+    ringgrid_detector_update_config, ringgrid_detector_with_config,
 };
 use crate::introspect::{
     ringgrid_abi_version, ringgrid_default_target_json, ringgrid_rect_24x24_target_json,
@@ -82,9 +81,9 @@ fn version_matches_crate() {
 }
 
 #[test]
-fn abi_version_is_one() {
+fn abi_version_is_two() {
     assert_eq!(ringgrid_abi_version(), RINGGRID_ABI_VERSION);
-    assert_eq!(RINGGRID_ABI_VERSION, 1);
+    assert_eq!(RINGGRID_ABI_VERSION, 2);
 }
 
 #[test]
@@ -118,8 +117,9 @@ fn scale_tier_preset_parses() {
         unsafe { ringgrid_scale_tiers_two_tier_standard_json(&mut out) },
         out,
     );
-    let value: serde_json::Value = serde_json::from_str(&json).unwrap();
-    assert_eq!(value["tiers"].as_array().unwrap().len(), 2);
+    // The canonical `ScaleTiers` form: the `tiers` value of a tiers-mode config.
+    let tiers: ringgrid::ScaleTiers = serde_json::from_str(&json).unwrap();
+    assert_eq!(tiers, ringgrid::ScaleTiers::two_tier_standard());
 }
 
 // ── Error / ownership behavior ─────────────────────────────────────
@@ -275,73 +275,67 @@ fn detect_parity() {
     assert_marker_parity(&c_result, &native);
 }
 
-#[test]
-fn detect_adaptive_parity() {
-    let img = load_fixture_image();
-    let target_json = load_fixture_target_json();
-    let target = ringgrid::TargetLayout::from_json_str(&target_json).unwrap();
-    let config =
-        ringgrid::DetectConfig::from_target(target).with_scale(ringgrid::ScaleMode::Adaptive {
-            hint_diameter_px: None,
-        });
-    let native = ringgrid::Detector::with_config(config)
-        .detect(&img)
-        .unwrap();
-
-    let handle = new_handle(&target_json);
-    let mut out: *mut c_char = std::ptr::null_mut();
-    let st = unsafe {
-        ringgrid_detect_adaptive(
-            handle,
-            img.as_raw().as_ptr(),
-            img.width(),
-            img.height(),
-            &mut out,
-        )
-    };
-    let json = take_string(st, out);
-    let c_result: ringgrid::DetectionResult = serde_json::from_str(&json).unwrap();
-    unsafe { ringgrid_detector_free(handle) };
-
-    assert_marker_parity(&c_result, &native);
+fn handle_with_config(target_json: &str, config_json: &str) -> *mut RinggridDetector {
+    let target = CString::new(target_json).unwrap();
+    let config = CString::new(config_json).unwrap();
+    let mut handle: *mut RinggridDetector = std::ptr::null_mut();
+    let st =
+        unsafe { ringgrid_detector_with_config(target.as_ptr(), config.as_ptr(), &mut handle) };
+    assert_eq!(st, RinggridStatus::Ok);
+    handle
 }
 
+/// Every scale mode runs through `ringgrid_detect`, selected by a partial
+/// config, and matches the Rust detector with the same mode.
 #[test]
-fn detect_multiscale_parity() {
+fn scale_modes_through_config_parity() {
     let img = load_fixture_image();
     let target_json = load_fixture_target_json();
     let target = ringgrid::TargetLayout::from_json_str(&target_json).unwrap();
-    let tiers = ringgrid::ScaleTiers::two_tier_standard();
-    let config = ringgrid::DetectConfig::from_target(target)
-        .with_scale(ringgrid::ScaleMode::Tiers { tiers });
-    let native = ringgrid::Detector::with_config(config)
-        .detect(&img)
-        .unwrap();
 
     let mut tiers_out: *mut c_char = std::ptr::null_mut();
     let tiers_json = take_string(
         unsafe { ringgrid_scale_tiers_two_tier_standard_json(&mut tiers_out) },
         tiers_out,
     );
-    let tiers_c = CString::new(tiers_json).unwrap();
-
-    let handle = new_handle(&target_json);
-    let mut out: *mut c_char = std::ptr::null_mut();
-    let st = unsafe {
-        ringgrid_detect_multiscale(
-            handle,
-            img.as_raw().as_ptr(),
-            img.width(),
-            img.height(),
-            tiers_c.as_ptr(),
-            &mut out,
+    let cases = [
+        (
+            r#"{"scale": {"mode": "adaptive"}}"#.to_string(),
+            ringgrid::ScaleMode::Adaptive {
+                hint_diameter_px: None,
+            },
+        ),
+        (
+            r#"{"scale": {"mode": "adaptive", "hint_diameter_px": 30.0}}"#.to_string(),
+            ringgrid::ScaleMode::Adaptive {
+                hint_diameter_px: Some(30.0),
+            },
+        ),
+        (
+            format!(r#"{{"scale": {{"mode": "tiers", "tiers": {tiers_json}}}}}"#),
+            ringgrid::ScaleMode::Tiers {
+                tiers: ringgrid::ScaleTiers::two_tier_standard(),
+            },
+        ),
+        (
+            r#"{"scale": {"mode": "fixed", "diameter_min_px": 30.0, "diameter_max_px": 30.0}}"#
+                .to_string(),
+            ringgrid::ScaleMode::fixed_diameter_px(30.0),
+        ),
+    ];
+    for (config_json, scale) in cases {
+        let native = ringgrid::Detector::with_config(
+            ringgrid::DetectConfig::from_target(target.clone()).with_scale(scale),
         )
-    };
-    let json = take_string(st, out);
-    let c_result: ringgrid::DetectionResult = serde_json::from_str(&json).unwrap();
-    unsafe { ringgrid_detector_free(handle) };
-
-    assert_marker_parity(&c_result, &native);
+        .detect(&img)
+        .unwrap();
+        let handle = handle_with_config(&target_json, &config_json);
+        let c_result: ringgrid::DetectionResult =
+            serde_json::from_str(&detect_json(handle, &img)).unwrap();
+        unsafe { ringgrid_detector_free(handle) };
+        assert!(!native.detected_markers.is_empty(), "{config_json}");
+        assert_marker_parity(&c_result, &native);
+    }
 }
 
 #[test]
@@ -389,6 +383,54 @@ fn detect_with_diagnostics_is_aligned() {
     let target_json = load_fixture_target_json();
 
     let handle = new_handle(&target_json);
+    let (w, h) = (img.width() as f64, img.height() as f64);
+    let mapper_json = format!(
+        r#"{{"kind": "division", "lambda": 0.0, "cx": {}, "cy": {}}}"#,
+        w / 2.0,
+        h / 2.0
+    );
+    let mapper = CString::new(mapper_json).unwrap();
+    // NULL mapper: `ringgrid_detect` semantics; a mapper: `_with_mapper`.
+    for (mapper_ptr, plain) in [
+        (std::ptr::null(), detect_json(handle, &img)),
+        (mapper.as_ptr(), {
+            let mut out: *mut c_char = std::ptr::null_mut();
+            let st = unsafe {
+                ringgrid_detect_with_mapper(
+                    handle,
+                    img.as_raw().as_ptr(),
+                    img.width(),
+                    img.height(),
+                    mapper.as_ptr(),
+                    &mut out,
+                )
+            };
+            take_string(st, out)
+        }),
+    ] {
+        let mut out: *mut c_char = std::ptr::null_mut();
+        let st = unsafe {
+            ringgrid_detect_with_diagnostics(
+                handle,
+                img.as_raw().as_ptr(),
+                img.width(),
+                img.height(),
+                mapper_ptr,
+                &mut out,
+            )
+        };
+        let json = take_string(st, out);
+        let combined: serde_json::Value = serde_json::from_str(&json).unwrap();
+        let result: ringgrid::DetectionResult =
+            serde_json::from_value(combined["result"].clone()).unwrap();
+        let diagnostics: ringgrid::diagnostics::DetectionDiagnostics =
+            serde_json::from_value(combined["diagnostics"].clone()).unwrap();
+        assert_eq!(diagnostics.markers.len(), result.detected_markers.len());
+        let plain: ringgrid::DetectionResult = serde_json::from_str(&plain).unwrap();
+        assert_marker_parity(&result, &plain);
+    }
+
+    let bad = CString::new("not json").unwrap();
     let mut out: *mut c_char = std::ptr::null_mut();
     let st = unsafe {
         ringgrid_detect_with_diagnostics(
@@ -396,16 +438,12 @@ fn detect_with_diagnostics_is_aligned() {
             img.as_raw().as_ptr(),
             img.width(),
             img.height(),
+            bad.as_ptr(),
             &mut out,
         )
     };
-    let json = take_string(st, out);
-    let combined: serde_json::Value = serde_json::from_str(&json).unwrap();
-    let result: ringgrid::DetectionResult =
-        serde_json::from_value(combined["result"].clone()).unwrap();
-    let diagnostics: ringgrid::diagnostics::DetectionDiagnostics =
-        serde_json::from_value(combined["diagnostics"].clone()).unwrap();
-    assert_eq!(diagnostics.markers.len(), result.detected_markers.len());
+    assert_eq!(st, RinggridStatus::ErrBadJson);
+    assert!(out.is_null());
     unsafe { ringgrid_detector_free(handle) };
 }
 

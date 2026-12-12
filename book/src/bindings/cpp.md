@@ -52,9 +52,11 @@ std::string result_json = detector.detect(pixels, width, height);
 // result_json is a DetectionResult; parse it with your JSON library of choice.
 ```
 
-Adaptive, multi-scale, diagnostics, external-mapper, and proposal entry points
-mirror the Rust `Detector` (`detect_adaptive`, `detect_multiscale`,
-`detect_with_diagnostics`, `detect_with_mapper`, `propose_with_heatmap`, …).
+The detection methods mirror the Rust `Detector` (`detect`,
+`detect_with_mapper`, `detect_with_diagnostics`, `propose_with_heatmap`, …).
+The scale strategy is configuration, as in Rust: pass a (possibly partial)
+config JSON such as `{"scale": {"mode": "adaptive"}}` to
+`Detector::with_config` or `update_config`.
 
 ## C
 

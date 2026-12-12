@@ -96,9 +96,13 @@ function registerTargets() {
   }
 }
 
+// The scale strategy is configuration: every detector runs the `adaptive` mode,
+// so markers are found without a known pixel size.
+const ADAPTIVE_CONFIG = JSON.stringify({ scale: { mode: 'adaptive', hint_diameter_px: null } });
+
 function getDetector(name) {
   if (!detectors[name]) {
-    detectors[name] = new RinggridDetector(targetJson[name]);
+    detectors[name] = RinggridDetector.with_config(targetJson[name], ADAPTIVE_CONFIG);
   }
   return detectors[name];
 }
@@ -226,7 +230,7 @@ function run() {
   try {
     const det = getDetector(targetKey);
     const t0 = performance.now();
-    const json = det.detect_adaptive_rgba(img.rgba, img.w, img.h);
+    const json = det.detect_rgba(img.rgba, img.w, img.h);
     const ms = performance.now() - t0;
     result = JSON.parse(json);
     els.timing.textContent = `adaptive · ${ms.toFixed(0)} ms`;

@@ -2,7 +2,6 @@
 //! crosses the boundary as JSON with the same `MapperSpec` schema the Python
 //! binding uses.
 
-use image::GrayImage;
 use serde::Deserialize;
 
 use crate::status::RinggridStatus;
@@ -45,30 +44,4 @@ impl MapperSpec {
             }
         }
     }
-}
-
-pub(crate) fn detect_with_mapper(
-    detector: &ringgrid::Detector,
-    gray: &GrayImage,
-    spec: &MapperSpec,
-) -> Result<ringgrid::DetectionResult, RinggridStatus> {
-    detector
-        .detect_with_mapper(gray, spec.to_mapper().as_ref())
-        .map_err(|_| RinggridStatus::ErrDetect)
-}
-
-pub(crate) fn detect_with_mapper_diagnostics(
-    detector: &ringgrid::Detector,
-    gray: &GrayImage,
-    spec: &MapperSpec,
-) -> Result<
-    (
-        ringgrid::DetectionResult,
-        ringgrid::diagnostics::DetectionDiagnostics,
-    ),
-    RinggridStatus,
-> {
-    detector
-        .detect_with_diagnostics(gray, Some(spec.to_mapper().as_ref()))
-        .map_err(|_| RinggridStatus::ErrDetect)
 }

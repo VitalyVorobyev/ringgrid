@@ -110,10 +110,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - `DetectConfig` JSON rejects unknown top-level keys, so `marker_scale`,
     `require_complete_board` and `self_undistort.enable` fail to load instead
     of being ignored.
-  - The Python, WebAssembly and C bindings keep their methods, mapped onto
-    `scale` internally. Python `DetectConfig.scale` takes `FixedScale`,
-    `AdaptiveScale` or `TiersScale`, and `DetectConfig.self_undistort` may be
-    `None`.
+  - The bindings follow in the bindings-parity entry below. Python
+    `DetectConfig.scale` takes `FixedScale`, `AdaptiveScale` or `TiersScale`,
+    and `DetectConfig.self_undistort` may be `None`.
   - Results are unchanged: the golden snapshots match byte for byte under the
     new entry points.
 - **Breaking: config hygiene and module tiering** (migration table in
@@ -215,6 +214,48 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     `DetectedMarker.photometric` is a read-only shorthand;
     `DetectionResult.center_frame` removed. WebAssembly and C
     return the new JSON.
+- **Breaking: bindings parity** (old → new per language in
+  `docs/migrations/0.19-to-0.20.md#bindings-parity`). Every binding has the Rust
+  detection model: the scale strategy is config (`scale`), and the detect
+  methods differ only in a pixel mapper and diagnostics.
+  - Python: `Detector.detect_adaptive`, `detect_adaptive_with_hint`,
+    `detect_adaptive_with_diagnostics`, `detect_multiscale` and
+    `detect_with_mapper_diagnostics` are removed; set `cfg.scale` to
+    `AdaptiveScale(hint)` / `TiersScale(tiers)` and call `detect`, and use
+    `detect_with_diagnostics(image, mapper=None)`. `DetectConfig.marker_scale`
+    is removed (`cfg.scale = FixedScale(prior)`). `AdaptiveScale` validates its
+    hint and `FixedScale` / `TiersScale` their argument types.
+    `TargetLayout.coded_hex` / `coded_rect` take `code_period=` and
+    `TargetLayout.with_code_period(k)` re-codes a target. Detection, proposals
+    and target rendering release the GIL, so detections on several Python
+    threads run concurrently. The examples `detect_adaptive.py` and
+    `detect_multiscale.py` become `detect_scale_modes.py`.
+  - WebAssembly: `RinggridDetector.with_marker_scale`, `with_marker_diameter`,
+    `detect_adaptive(_rgba)`, `detect_adaptive_with_hint(_rgba)` and
+    `detect_multiscale(_rgba)` are removed; select the mode with
+    `with_config(board, '{"scale": {...}}')` (a partial config) or
+    `update_config`, then `detect` / `detect_rgba`.
+    `coded_hex_target_json` / `coded_rect_target_json` take an optional
+    `code_period`.
+  - C ABI version 2: `ringgrid_detector_with_marker_scale`,
+    `ringgrid_detector_with_marker_diameter`, `ringgrid_detect_adaptive*`,
+    `ringgrid_detect_multiscale*` and `ringgrid_detect_with_mapper_diagnostics*`
+    are removed; `ringgrid_detector_with_config` takes a partial config and
+    `ringgrid_detect_with_diagnostics(_rgba)` a nullable `mapper_json`. The C++
+    wrapper follows (`Detector::detect_with_diagnostics(pixels, w, h[,
+    mapper_json])`).
+  - The scale-tier presets of all three bindings
+    (`scale_tiers_{four_tier_wide,two_tier_standard}_json`) return the
+    canonical `ScaleTiers` JSON (`[{"prior": {...}}, ...]`), the `tiers` value
+    of a tiers-mode config, instead of the `{"tiers": [{"diameter_min_px":
+    ...}]}` form only `detect_multiscale` took.
+  - New `TargetLayout::coded(lattice, ring, CodedRingSpec)`: a coded target
+    with the generated name of `coded_hex` / `coded_rect`, validated with its
+    full spec. A board too large to code fully is built sparse with it;
+    `coded_rect(..)?.with_code_period(k)` fails on the fully coded
+    intermediate. The bindings' `code_period` arguments use it.
+  - Each binding README documents `RAYON_NUM_THREADS` (the `parallel` feature
+    is on in Python and C, off in WebAssembly) and shows the 0.20 result JSON.
 - **Breaking:** `TargetValidationError::CodebookCapacityExceeded` reports
   `n_coded_cells` (was `n_cells`), and `IdAssignmentLength::expected` is the
   coded-cell count. Both equal the cell count when every cell is coded.

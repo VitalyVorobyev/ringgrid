@@ -60,6 +60,27 @@ int main(void) {
     printf("detect: %zu bytes, detected_markers present: %s\n", strlen(result),
            ok ? "yes" : "no");
     ringgrid_string_free(result);
+
+    /* The scale strategy is config: switch to adaptive, then detect with
+     * diagnostics (NULL mapper). */
+    st = ringgrid_detector_update_config(det, "{\"scale\": {\"mode\": \"adaptive\"}}");
+    if (st == RINGGRID_STATUS_OK) {
+        uint8_t *blank = (uint8_t *)calloc((size_t)w * (size_t)h, 1);
+        if (blank == NULL) {
+            ringgrid_detector_free(det);
+            return 1;
+        }
+        st = ringgrid_detect_with_diagnostics(det, blank, w, h, NULL, &result);
+        free(blank);
+    }
+    if (st != RINGGRID_STATUS_OK) {
+        fprintf(stderr, "adaptive detect_with_diagnostics: %s\n", ringgrid_status_str(st));
+        ringgrid_detector_free(det);
+        return 1;
+    }
+    ok = ok && strstr(result, "\"diagnostics\"") != NULL;
+    printf("adaptive detect_with_diagnostics: %zu bytes\n", strlen(result));
+    ringgrid_string_free(result);
     ringgrid_detector_free(det);
 
     return ok ? 0 : 1;

@@ -223,11 +223,55 @@ impl TargetLayout {
         Self::new(name, lattice, marker, coding, Some(fiducials))
     }
 
+    /// Construct a 16-sector coded target with the geometry-derived name the
+    /// scalar constructors assign: the general form of
+    /// [`coded_hex`](Self::coded_hex) / [`coded_rect`](Self::coded_rect),
+    /// taking the whole [`CodedRingSpec`] (codebook profile, code period, ID
+    /// assignment).
+    ///
+    /// The spec is validated as given, so this is how to build a sparse
+    /// target whose fully coded counterpart would not fit the codebook:
+    ///
+    /// ```
+    /// # use ringgrid::{CodedRingSpec, LatticeGeometry, RectGeometry, RingGeometry, TargetLayout};
+    /// use std::num::NonZeroU32;
+    ///
+    /// let lattice = LatticeGeometry::Rect(RectGeometry { rows: 40, cols: 40, pitch_mm: 14.0 });
+    /// let ring = RingGeometry { outer_radius_mm: 4.8, inner_radius_mm: 3.2 };
+    /// // 1600 cells: too many to code them all, 400 at period 2.
+    /// assert!(TargetLayout::coded(lattice, ring, CodedRingSpec::new(1.152)).is_err());
+    /// let spec = CodedRingSpec::new(1.152).with_code_period(NonZeroU32::new(2).unwrap());
+    /// let target = TargetLayout::coded(lattice, ring, spec)?;
+    /// assert_eq!(target.n_coded_cells(), 400);
+    /// # Ok::<(), ringgrid::TargetValidationError>(())
+    /// ```
+    pub fn coded(
+        lattice: LatticeGeometry,
+        ring: RingGeometry,
+        spec: CodedRingSpec,
+    ) -> Result<Self, TargetValidationError> {
+        let name = match lattice {
+            LatticeGeometry::Hex(hex) => hex_generated_name(
+                hex.pitch_mm,
+                hex.rows,
+                hex.long_row_cols,
+                ring.outer_radius_mm,
+                ring.inner_radius_mm,
+                spec.ring_width_mm,
+            ),
+            LatticeGeometry::Rect(_) => {
+                generated_name(&lattice, ring, &MarkerCoding::Coded16(spec.clone()), None)
+            }
+        };
+        Self::new(name, lattice, ring, MarkerCoding::Coded16(spec), None)
+    }
+
     /// Construct a 16-sector coded hex target from direct geometry arguments.
     ///
     /// Uses a deterministic geometry-derived name (the same scheme legacy v4
     /// boards used) so the layout round-trips through JSON without the caller
-    /// supplying a name up front.
+    /// supplying a name up front. [`coded`](Self::coded) takes a full
+    /// [`CodedRingSpec`] (a sparse code period, for example).
     pub fn coded_hex(
         pitch_mm: f32,
         rows: usize,
@@ -236,15 +280,7 @@ impl TargetLayout {
         inner_radius_mm: f32,
         ring_width_mm: f32,
     ) -> Result<Self, TargetValidationError> {
-        Self::new(
-            hex_generated_name(
-                pitch_mm,
-                rows,
-                long_row_cols,
-                outer_radius_mm,
-                inner_radius_mm,
-                ring_width_mm,
-            ),
+        Self::coded(
             LatticeGeometry::Hex(HexGeometry {
                 rows,
                 long_row_cols,
@@ -254,8 +290,7 @@ impl TargetLayout {
                 outer_radius_mm,
                 inner_radius_mm,
             },
-            MarkerCoding::Coded16(CodedRingSpec::new(ring_width_mm)),
-            None,
+            CodedRingSpec::new(ring_width_mm),
         )
     }
 
@@ -278,22 +313,17 @@ impl TargetLayout {
         inner_radius_mm: f32,
         ring_width_mm: f32,
     ) -> Result<Self, TargetValidationError> {
-        let lattice = LatticeGeometry::Rect(RectGeometry {
-            rows,
-            cols,
-            pitch_mm,
-        });
-        let marker = RingGeometry {
-            outer_radius_mm,
-            inner_radius_mm,
-        };
-        let coding = MarkerCoding::Coded16(CodedRingSpec::new(ring_width_mm));
-        Self::new(
-            generated_name(&lattice, marker, &coding, None),
-            lattice,
-            marker,
-            coding,
-            None,
+        Self::coded(
+            LatticeGeometry::Rect(RectGeometry {
+                rows,
+                cols,
+                pitch_mm,
+            }),
+            RingGeometry {
+                outer_radius_mm,
+                inner_radius_mm,
+            },
+            CodedRingSpec::new(ring_width_mm),
         )
     }
 
@@ -417,8 +447,10 @@ impl TargetLayout {
     }
 
     /// Code only every `k`-th cell along both lattice axes
-    /// ([`CodedRingSpec::code_period`]), re-validating the target: the
-    /// sparse counterpart of the scalar constructors.
+    /// ([`CodedRingSpec::code_period`]), re-validating the target. Re-codes a
+    /// target that is valid as built; a board whose fully coded form exceeds
+    /// the codebook is built sparse from the start with
+    /// [`coded`](Self::coded).
     ///
     /// ```
     /// # use ringgrid::TargetLayout;

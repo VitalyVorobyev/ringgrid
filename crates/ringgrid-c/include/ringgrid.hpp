@@ -84,7 +84,8 @@ inline std::string default_config_json(const std::string& target_json) {
         [&](char** out) { return ringgrid_default_config_json(target_json.c_str(), out); });
 }
 
-/// The four-tier-wide scale-tier preset as JSON.
+/// The four-tier-wide scale-tier preset as JSON (`[{"prior": {...}}, ...]`),
+/// the `tiers` value of a `{"scale": {"mode": "tiers", "tiers": ...}}` config.
 inline std::string scale_tiers_four_tier_wide_json() {
     return detail::owned_string(
         [](char** out) { return ringgrid_scale_tiers_four_tier_wide_json(out); });
@@ -102,7 +103,9 @@ inline std::string scale_tiers_two_tier_standard_json() {
 ///
 /// Detection methods take a raw grayscale/RGBA pixel pointer plus dimensions
 /// (`std::vector<uint8_t>` users pass `data.data(), width, height`) and return
-/// the JSON result as a `std::string`, throwing [`Error`] on failure.
+/// the JSON result as a `std::string`, throwing [`Error`] on failure. The
+/// detection strategy is the config's `scale` (`fixed`, `adaptive` or
+/// `tiers`): pick it with `with_config` or `update_config`.
 class Detector {
 public:
     /// Construct from a target layout JSON string (`ringgrid.target.v6`).
@@ -111,23 +114,8 @@ public:
         detail::check(ringgrid_detector_new(target_json.c_str(), &handle_));
     }
 
-    static Detector with_marker_scale(const std::string& target_json, float min_px,
-                                      float max_px) {
-        check_abi();
-        RinggridDetector* h = nullptr;
-        detail::check(
-            ringgrid_detector_with_marker_scale(target_json.c_str(), min_px, max_px, &h));
-        return Detector(h);
-    }
-
-    static Detector with_marker_diameter(const std::string& target_json, float diameter_px) {
-        check_abi();
-        RinggridDetector* h = nullptr;
-        detail::check(
-            ringgrid_detector_with_marker_diameter(target_json.c_str(), diameter_px, &h));
-        return Detector(h);
-    }
-
+    /// Construct from a target and a (possibly partial) `DetectConfig` JSON,
+    /// e.g. `{"scale": {"mode": "adaptive"}}`.
     static Detector with_config(const std::string& target_json, const std::string& config_json) {
         check_abi();
         RinggridDetector* h = nullptr;
@@ -181,36 +169,8 @@ public:
             [&](char** out) { return ringgrid_detect_rgba(handle_, pixels, width, height, out); });
     }
 
-    std::string detect_with_diagnostics(const std::uint8_t* pixels, std::uint32_t width,
-                                        std::uint32_t height) const {
-        return detail::owned_string([&](char** out) {
-            return ringgrid_detect_with_diagnostics(handle_, pixels, width, height, out);
-        });
-    }
-
-    std::string detect_adaptive(const std::uint8_t* pixels, std::uint32_t width,
-                                std::uint32_t height) const {
-        return detail::owned_string([&](char** out) {
-            return ringgrid_detect_adaptive(handle_, pixels, width, height, out);
-        });
-    }
-
-    std::string detect_adaptive_with_hint(const std::uint8_t* pixels, std::uint32_t width,
-                                          std::uint32_t height, float nominal_diameter_px) const {
-        return detail::owned_string([&](char** out) {
-            return ringgrid_detect_adaptive_with_hint(handle_, pixels, width, height,
-                                                      nominal_diameter_px, out);
-        });
-    }
-
-    std::string detect_multiscale(const std::uint8_t* pixels, std::uint32_t width,
-                                  std::uint32_t height, const std::string& tiers_json) const {
-        return detail::owned_string([&](char** out) {
-            return ringgrid_detect_multiscale(handle_, pixels, width, height, tiers_json.c_str(),
-                                              out);
-        });
-    }
-
+    /// Two-pass detection through a pixel mapper (`MapperSpec` JSON). Needs
+    /// the `fixed` scale mode and no `self_undistort`.
     std::string detect_with_mapper(const std::uint8_t* pixels, std::uint32_t width,
                                    std::uint32_t height, const std::string& mapper_json) const {
         return detail::owned_string([&](char** out) {
@@ -219,12 +179,21 @@ public:
         });
     }
 
-    std::string detect_with_mapper_diagnostics(const std::uint8_t* pixels, std::uint32_t width,
-                                               std::uint32_t height,
-                                               const std::string& mapper_json) const {
+    /// `detect` plus diagnostics: `{"result": ..., "diagnostics": ...}`.
+    std::string detect_with_diagnostics(const std::uint8_t* pixels, std::uint32_t width,
+                                        std::uint32_t height) const {
         return detail::owned_string([&](char** out) {
-            return ringgrid_detect_with_mapper_diagnostics(handle_, pixels, width, height,
-                                                           mapper_json.c_str(), out);
+            return ringgrid_detect_with_diagnostics(handle_, pixels, width, height, nullptr, out);
+        });
+    }
+
+    /// `detect_with_mapper` plus diagnostics.
+    std::string detect_with_diagnostics(const std::uint8_t* pixels, std::uint32_t width,
+                                        std::uint32_t height,
+                                        const std::string& mapper_json) const {
+        return detail::owned_string([&](char** out) {
+            return ringgrid_detect_with_diagnostics(handle_, pixels, width, height,
+                                                    mapper_json.c_str(), out);
         });
     }
 

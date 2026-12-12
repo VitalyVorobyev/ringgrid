@@ -145,6 +145,12 @@ coded_hex = ringgrid.TargetLayout.coded_hex(
 )
 coded_rect = ringgrid.TargetLayout.coded_rect(14.0, 20, 20, 4.8, 3.2, 1.152)
 
+# Sparse coded targets: `code_period=k` codes every k-th cell along both
+# lattice axes (the rest are plain rings), so large boards stay within the
+# codebook. `with_code_period(k)` re-codes an existing coded target.
+sparse = ringgrid.TargetLayout.coded_rect(14.0, 40, 40, 4.8, 3.2, 1.152, code_period=2)
+sparse_hex = ringgrid.TargetLayout.default_hex().with_code_period(2)
+
 # Plain targets take `dots=`: True auto-places a rotation-asymmetric origin-dot
 # triad in the lattice gaps (absolute board frame); False omits it (the board is
 # then labeled up to lattice symmetry and must be detected completely).
@@ -184,7 +190,8 @@ assert ringgrid.TargetLayout.from_dict(restored.to_dict()) == restored
 - Typed `TargetLayout` (`ringgrid.target.v6`) — hex/rect lattices, coded/plain markers, origin fiducials
 - Native `TargetLayout` target generation for canonical spec JSON + printable SVG/PNG/DXF
 - Screen targets: `TargetLayout.render_fitted_screen_target` fits a grid to a display and renders a native grayscale PNG
-- Native `Detector` API with NumPy input support
+- Native `Detector` API with NumPy input support; detection releases the GIL,
+  so detections on several Python threads run concurrently
 - Slim `DetectionResult` model objects with JSON round-trips
 - Opt-in `DetectionDiagnostics` channel (`detector.detect_with_diagnostics(...)`)
   for per-marker fit/decode internals, edge points, and homography RANSAC stats
@@ -197,6 +204,14 @@ assert ringgrid.TargetLayout.from_dict(restored.to_dict()) == restored
   - `np.ndarray` with `dtype=uint8` and shape `(H, W, 3|4)` (RGB/RGBA, auto-converted to grayscale)
   - image file path (`str` or `pathlib.Path`)
 - Other dtypes/shapes raise `TypeError`.
+
+## Threads
+
+Detection, proposals and target rendering release the GIL while the native
+code runs, so a `Detector` can be shared by several Python threads. The wheel
+is built with the `parallel` feature: one detection also uses a Rayon thread
+pool, sized by the `RAYON_NUM_THREADS` environment variable (default: one
+thread per core; set it before the first detection).
 
 ## Proposal-Only Diagnostics
 
@@ -240,8 +255,9 @@ Full tutorial and repo tool workflow:
 
 ## DetectConfig Field Guide
 
-`DetectConfig` is the full Python tuning surface for `Detector.detect(...)`,
-`detect_adaptive(...)`, and `detect_multiscale(...)`.
+`DetectConfig` is the full Python tuning surface for every `Detector` method
+(`detect`, `detect_with_mapper`, `detect_with_diagnostics`); its `scale`
+selects the detection strategy.
 
 ```python
 import ringgrid
@@ -280,8 +296,7 @@ How Python `DetectConfig` behaves:
 - `cfg.scale` selects the scale strategy every `Detector` method runs:
   `FixedScale(MarkerScalePrior)` (the default, `14-66` px outer diameter),
   `AdaptiveScale(hint_diameter_px=None)` or `TiersScale(tiers)`. Setting it
-  re-derives the scale-coupled search windows. `cfg.marker_scale` reads or sets
-  the fixed prior (setting it selects `FixedScale`).
+  re-derives the scale-coupled search windows.
 - `cfg.self_undistort` is `None` (off) by default; set a `SelfUndistortConfig`
   to turn it on.
 - Target geometry derives `cfg.marker_spec.r_inner_expected` and
@@ -348,8 +363,7 @@ Deeper theory and Rust-side derivation details:
 
 ### `scale`
 
-This is the highest-leverage tuning section. Replacing `cfg.scale` (or the
-fixed prior through `cfg.marker_scale`) recomputes the scale-coupled defaults in `proposal`, `edge_sample`,
+This is the highest-leverage tuning section. Replacing `cfg.scale` recomputes the scale-coupled defaults in `proposal`, `edge_sample`,
 and `outer_estimation.search_halfwidth_px`; the
 `projective_center.max_correction_shift_px` "auto" fallback also tracks it.
 
@@ -611,33 +625,25 @@ inner ring.
 
 Typical tuning sequence:
 
-- Known scale: tighten `cfg.marker_scale` (the `FixedScale` prior) before touching low-level proposal thresholds.
+- Known scale: tighten the `FixedScale` prior (`cfg.scale = ringgrid.FixedScale(prior)`) before touching low-level proposal thresholds.
 - Good local fits but unstable global cleanup: tighten `cfg.homography_inlier_threshold_px`.
 - Distorted scenes without calibration: try `cfg.self_undistort_enable = True`.
 - Want direct detections only: set `cfg.completion_enable = False`.
 
-## Adaptive Detection
+## Choosing the Scale Strategy
 
-Use adaptive detection when marker diameter varies substantially across the
-image (near/far perspective, zoom changes, mixed target scales).
+The scale strategy is configuration: set `cfg.scale`, then call
+`detector.detect(image)`. Use the adaptive or tiers mode when the marker
+diameter is unknown or varies substantially across the image (near/far
+perspective, zoom changes, mixed target scales).
 
-### Which Method Should I Use?
-
-| Situation | Recommended call | Why |
+| Situation | `cfg.scale` | Why |
 |---|---|---|
-| You do not know marker size in advance | `detector.detect_adaptive(image)` | Probes scale and auto-selects tiers |
-| You know approximate marker diameter (px) | `detector.detect_adaptive(image, nominal_diameter_px=d)` | Skips probe and uses focused two-tier bracket around `d` |
-| You need fixed/reproducible tier policy | `detector.detect_multiscale(image, tiers)` | Full explicit control over tiers |
-| Marker size range is tight and runtime is priority | `detector.detect(image)` | Single-pass (fastest) |
-
-Each method above is the same as `detector.detect(image)` on a config whose
-`cfg.scale` is `AdaptiveScale(nominal_diameter_px)` or `TiersScale(tiers)`.
-
-Canonical adaptive entry point is:
-- `Detector.detect_adaptive(image, nominal_diameter_px: float | None = None)`
-
-Compatibility alias (deprecated, still supported):
-- `Detector.detect_adaptive_with_hint(image, nominal_diameter_px=...)`
+| Marker size range is tight and runtime is priority | `FixedScale(MarkerScalePrior(d_min, d_max))` (default `14-66` px) | Single pass (fastest) |
+| You know the marker diameter (px) | `FixedScale(MarkerScalePrior.from_nominal_diameter_px(d))` | Single pass tuned to `d` |
+| You do not know marker size in advance | `AdaptiveScale()` | Probes scale and auto-selects tiers |
+| You know an approximate marker diameter (px) | `AdaptiveScale(hint_diameter_px=d)` | Skips the probe and uses a focused two-tier bracket around `d` |
+| You need a fixed, reproducible tier policy | `TiersScale(tiers)` | Full explicit control over tiers |
 
 Tier objects:
 - `ScaleTier(diameter_min_px, diameter_max_px)`
@@ -653,17 +659,19 @@ Unknown scene scale:
 from pathlib import Path
 import ringgrid
 
-target = ringgrid.TargetLayout.default_hex()
-detector = ringgrid.Detector.from_target(target)
+cfg = ringgrid.DetectConfig(ringgrid.TargetLayout.default_hex())
+cfg.scale = ringgrid.AdaptiveScale()
+detector = ringgrid.Detector(cfg)
 image = Path("testdata/target_3_split_00.png")
 
-result = detector.detect_adaptive(image)
+result = detector.detect(image)
 ```
 
 Known nominal diameter (for example, ~32 px):
 
 ```python
-result = detector.detect_adaptive(image, nominal_diameter_px=32.0)
+cfg.scale = ringgrid.AdaptiveScale(hint_diameter_px=32.0)
+result = ringgrid.Detector(cfg).detect(image)
 ```
 
 Inspect tiers used by adaptive logic (debug/repro):
@@ -674,8 +682,14 @@ for tier in tiers.tiers:
     print(tier.diameter_min_px, tier.diameter_max_px)
 
 # Re-run exactly those tiers
-result = detector.detect_multiscale(image, tiers)
+cfg.scale = ringgrid.TiersScale(tiers)
+result = ringgrid.Detector(cfg).detect(image)
 ```
+
+Diagnostics and distortion take the same config: `detect_with_diagnostics(image)`
+(or `detect_with_diagnostics(image, mapper)`) runs the configured scale mode.
+A pixel mapper or `self_undistort` needs `FixedScale`; other combinations raise
+`ValueError`.
 
 ## Examples
 
@@ -690,13 +704,12 @@ python crates/ringgrid-py/examples/detect_with_camera.py \
   --image testdata/target_3_split_00.png \
   --out testdata/target_3_split_00_det_cam_py.json
 
-python crates/ringgrid-py/examples/detect_adaptive.py \
-  --image testdata/target_3_split_00.png \
+python crates/ringgrid-py/examples/detect_scale_modes.py \
+  --image testdata/target_3_split_00.png --scale adaptive \
   --out testdata/target_3_split_00_det_adaptive_py.json
 
-python crates/ringgrid-py/examples/detect_multiscale.py \
-  --image testdata/target_3_split_00.png \
-  --tiers four_tier_wide \
+python crates/ringgrid-py/examples/detect_scale_modes.py \
+  --image testdata/target_3_split_00.png --scale tiers --tiers four_tier_wide \
   --out testdata/target_3_split_00_det_multiscale_py.json
 ```
 

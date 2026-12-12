@@ -68,18 +68,31 @@ fn wasm_detect_rgba() {
 }
 
 #[wasm_bindgen_test]
-fn wasm_detect_adaptive() {
+fn wasm_detect_adaptive_scale() {
     ringgrid_wasm::init_panic_hook();
     let (pixels, w, h) = decode_fixture_gray();
     let board_json = ringgrid_wasm::default_board_json();
-    let detector = ringgrid_wasm::RinggridDetector::new(&board_json).unwrap();
-    let result_json = detector.detect_adaptive(&pixels, w, h).unwrap();
+    let detector = ringgrid_wasm::RinggridDetector::with_config(
+        &board_json,
+        r#"{"scale": {"mode": "adaptive"}}"#,
+    )
+    .unwrap();
+    let result_json = detector.detect(&pixels, w, h).unwrap();
     let result: serde_json::Value = serde_json::from_str(&result_json).unwrap();
     let markers = result["detected_markers"].as_array().unwrap();
     assert!(
         !markers.is_empty(),
-        "WASM detect_adaptive should find markers on fixture image"
+        "WASM adaptive-scale detect should find markers on fixture image"
     );
+}
+
+#[wasm_bindgen_test]
+fn wasm_sparse_coded_target() {
+    let json = ringgrid_wasm::coded_rect_target_json(14.0, 40, 40, 4.8, 3.2, 1.152, Some(2))
+        .expect("sparse target");
+    let value: serde_json::Value = serde_json::from_str(&json).unwrap();
+    assert_eq!(value["coding"]["code_period"], 2);
+    assert!(ringgrid_wasm::coded_rect_target_json(14.0, 40, 40, 4.8, 3.2, 1.152, None).is_err());
 }
 
 #[wasm_bindgen_test]

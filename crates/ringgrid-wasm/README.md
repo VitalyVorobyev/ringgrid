@@ -44,8 +44,8 @@ The demo supports:
 - **All six target combinations** — one bundled sample per `{hex, rect}` ×
   `{coded, plain}` × `{origin dots, no dots}` layout, each carrying its own
   inline target spec; plus your own uploads via the file picker
-- **Adaptive multi-scale detection** — runs `detect_adaptive`, so markers are
-  found without a known pixel size
+- **Adaptive multi-scale detection** — the detector runs the `adaptive` scale
+  mode, so markers are found without a known pixel size
 - **Visualization** — confidence-colored outer ellipses, center crosshairs, ID
   or grid-coordinate labels, and the resolved origin (dots + origin cell)
 - **Result chips** — marker count, decoded IDs / labeled cells, homography,
@@ -83,20 +83,62 @@ for (const m of result.detected_markers) {
 }
 ```
 
+### Choosing the scale strategy
+
+The detection strategy is configuration, as in the Rust `DetectConfig`: the
+config's `scale` selects `fixed` (one pass for a marker-diameter range, the
+default 14-66 px), `adaptive` (a search for an unknown size, optionally around a
+hint) or `tiers` (an explicit multi-scale tier set). `detect` runs whichever is
+configured.
+
+```js
+// A partial config: omitted fields keep their defaults for this target.
+const adaptive = RinggridDetector.with_config(targetJson, JSON.stringify({
+  scale: { mode: "adaptive", hint_diameter_px: null },
+}));
+const result = JSON.parse(adaptive.detect_rgba(imageData.data, w, h));
+
+// Switch an existing detector to a known marker size...
+detector.update_config(JSON.stringify({
+  scale: { mode: "fixed", diameter_min_px: 30, diameter_max_px: 34 },
+}));
+// ...or to an explicit tier set (the presets return the `tiers` array).
+detector.update_config(JSON.stringify({
+  scale: { mode: "tiers", tiers: JSON.parse(scale_tiers_two_tier_standard_json()) },
+}));
+```
+
 ### Custom config
 
 ```js
 // Get the default config, modify it, create detector with full config control
-const configJson = default_config_json(boardJson);
-const config = JSON.parse(configJson);
+const config = JSON.parse(default_config_json(targetJson));
 // Stage tuning nests under `advanced`; top-level keys are the headline knobs.
 config.advanced.completion.enable = false;
-config.marker_scale = { diameter_min_px: 20, diameter_max_px: 80 };
-const detector = RinggridDetector.with_config(boardJson, JSON.stringify(config));
+config.scale = { mode: "fixed", diameter_min_px: 20, diameter_max_px: 80 };
+const tuned = RinggridDetector.with_config(targetJson, JSON.stringify(config));
 
 // Or apply a partial overlay to an existing detector
-detector.update_config(JSON.stringify({ advanced: { completion: { enable: true } } }));
+tuned.update_config(JSON.stringify({ advanced: { completion: { enable: true } } }));
 ```
+
+### Sparse coded targets
+
+`coded_hex_target_json` and `coded_rect_target_json` take an optional last
+argument, `code_period` (`k`, default 1): only every `k`-th cell along both
+lattice axes carries a code, the rest are plain rings, so large boards stay
+within the codebook.
+
+```js
+// 40 × 40 = 1600 cells would exceed the 893-word codebook; k = 2 codes 400.
+const sparse = coded_rect_target_json(14.0, 40, 40, 4.8, 3.2, 1.152, 2);
+```
+
+### Threads
+
+The WebAssembly build is single-threaded (the `parallel` feature, and with it
+`RAYON_NUM_THREADS`, applies to the Python and C bindings only); run detection
+in a Web Worker to keep the page responsive.
 
 ### JSON Schemas
 
@@ -114,7 +156,7 @@ so a schema-driven form can edit it. Each field carries its description, unit
 import detectConfigSchema from "@vitavision/ringgrid/schemas/detect_config.json" with { type: "json" };
 ```
 
-Fields derived from `marker_scale` and the target (proposal radii, edge-sampling
+Fields derived from `scale` and the target (proposal radii, edge-sampling
 radii, code-band ratio, ...) are marked `readOnly`: the library
 overwrites them whenever a config is loaded, so a form should not offer them as
 inputs.
@@ -136,9 +178,7 @@ the `ringgrid.target.v6` form, the only schema the loaders accept.
 | Method | Input | Output |
 |--------|-------|--------|
 | `new(board_json)` | Board layout JSON string | `RinggridDetector` |
-| `with_marker_scale(board_json, min_px, max_px)` | Board + scale range | `RinggridDetector` |
-| `with_marker_diameter(board_json, diameter_px)` | Board + diameter hint | `RinggridDetector` |
-| `with_config(board_json, config_json)` | Board + full config JSON | `RinggridDetector` |
+| `with_config(board_json, config_json)` | Board + config JSON (partial or full) | `RinggridDetector` |
 
 #### Config access
 
@@ -152,9 +192,6 @@ the `ringgrid.target.v6` form, the only schema the loaders accept.
 | Method | Input | Output |
 |--------|-------|--------|
 | `detect(pixels, w, h)` | Grayscale `Uint8Array` | JSON `DetectionResult` |
-| `detect_adaptive(pixels, w, h)` | Grayscale `Uint8Array` | JSON `DetectionResult` |
-| `detect_adaptive_with_hint(pixels, w, h, diameter_px)` | Grayscale + hint | JSON `DetectionResult` |
-| `detect_multiscale(pixels, w, h, tiers_json)` | Grayscale + tiers | JSON `DetectionResult` |
 | `detect_with_diagnostics(pixels, w, h)` | Grayscale `Uint8Array` | JSON `{ result, diagnostics }` |
 
 #### Detection (RGBA)
@@ -162,10 +199,10 @@ the `ringgrid.target.v6` form, the only schema the loaders accept.
 | Method | Input | Output |
 |--------|-------|--------|
 | `detect_rgba(pixels, w, h)` | RGBA `Uint8Array` | JSON `DetectionResult` |
-| `detect_adaptive_rgba(pixels, w, h)` | RGBA `Uint8Array` | JSON `DetectionResult` |
-| `detect_adaptive_with_hint_rgba(pixels, w, h, diameter_px)` | RGBA + hint | JSON `DetectionResult` |
-| `detect_multiscale_rgba(pixels, w, h, tiers_json)` | RGBA + tiers | JSON `DetectionResult` |
 | `detect_with_diagnostics_rgba(pixels, w, h)` | RGBA `Uint8Array` | JSON `{ result, diagnostics }` |
+
+Every detection method runs the configured `scale` mode; there is no pixel
+mapper or self-undistort-specific method.
 
 #### Proposals
 
@@ -183,8 +220,8 @@ the `ringgrid.target.v6` form, the only schema the loaders accept.
 | `default_board_json()` | Classic coded hex target JSON string |
 | `rect_24x24_target_json()` | 24×24 plain rect target JSON string (with origin dots) |
 | `target_preset_json(name)` | Built-in preset: `"default_hex"` or `"rect_24x24"` |
-| `coded_hex_target_json(pitch_mm, rows, long_row_cols, outer_mm, inner_mm, ring_mm)` | Coded hex target JSON |
-| `coded_rect_target_json(pitch_mm, rows, cols, outer_mm, inner_mm, ring_mm)` | Coded rect target JSON |
+| `coded_hex_target_json(pitch_mm, rows, long_row_cols, outer_mm, inner_mm, ring_mm, code_period?)` | Coded hex target JSON |
+| `coded_rect_target_json(pitch_mm, rows, cols, outer_mm, inner_mm, ring_mm, code_period?)` | Coded rect target JSON |
 | `plain_hex_target_json(pitch_mm, rows, long_row_cols, outer_mm, inner_mm, origin_dots)` | Plain hex target JSON |
 | `plain_rect_target_json(pitch_mm, rows, cols, outer_mm, inner_mm, origin_dots)` | Plain rect target JSON |
 | `canonical_target_spec_json(target_json)` | Validate a v6 spec and re-serialize it in canonical form |
@@ -193,8 +230,8 @@ the `ringgrid.target.v6` form, the only schema the loaders accept.
 | `render_fitted_screen_target_json(target_json, options_json)` | Native grayscale PNG, fitted target spec and screen placement |
 | `target_page_size_mm(target_json, options_json)` | JSON `[width_mm, height_mm]` of the printed page |
 | `default_config_json(board_json)` | Default detection config for a target |
-| `scale_tiers_four_tier_wide_json()` | Four-tier preset (8-220 px) |
-| `scale_tiers_two_tier_standard_json()` | Two-tier preset (14-100 px) |
+| `scale_tiers_four_tier_wide_json()` | Four-tier preset (8-220 px): the `tiers` array of a `tiers` scale |
+| `scale_tiers_two_tier_standard_json()` | Two-tier preset (14-100 px), same form |
 | `init_panic_hook()` | Route Rust panics to `console.error` (call once, before anything else) |
 | `version()` | Package version string |
 
@@ -244,19 +281,40 @@ detector and use `metadata` for the fit and board-to-screen placement.
 
 ## Output format
 
-Detection results are returned as JSON strings matching the Rust `DetectionResult` type.
+Detection results are returned as JSON strings matching the Rust `DetectionResult` type
+(homography and ellipses omitted here):
+
+```json
+{
+  "homography_frame": "image",
+  "image_size": [720, 540],
+  "board_frame": { "kind": "absolute", "complete": false },
+  "detected_markers": [
+    {
+      "id": 56,
+      "grid_coord": [-3, -3],
+      "confidence": 0.46359202,
+      "center": [633.761320148059, 334.343746998266],
+      "board_xy_mm": [27.712814331054688, 48.0],
+      "center_source": { "kind": "projective_center" }
+    }
+  ]
+}
+```
+
 Key fields:
-- `detected_markers[].id` — codebook index (0-892) on coded targets; `null` on plain targets
+- `detected_markers[].id` — codebook index on coded targets; `null` on plain targets
 - `detected_markers[].grid_coord` — lattice coordinate (`[q, r]` hex, `[col, row]` rect), centered on cell `(0, 0)`; the marker key on plain targets
 - `board_frame` — present when markers were labeled: `kind` is `absolute` (origin-anchored) or `relative_canonical` (plain target with no resolved origin), `complete` whether every target cell was found
 - `detected_markers[].center` — `[x, y]` pixel coordinates
 - `detected_markers[].confidence` — detection confidence (0-1)
+- `detected_markers[].center_source` — the centre estimator, tagged by `kind` (`outer_ellipse`, `projective_center`, `photometric`); a photometric centre also carries `cov`, `systematic_px` (when determined) and `blur`
 - `detected_markers[].ellipse_outer` / `ellipse_inner` — fitted ellipse parameters (`{cx, cy, a, b, angle}`)
-- `detected_markers[].edge_points_outer` / `edge_points_inner` — sampled edge points as `[[x, y], ...]`
-- `detected_markers[].fit` — fit quality metrics (inlier ratios, RMS residuals, angular gaps)
-- `detected_markers[].decode` — decode metrics (observed word, best ID, distance, margin)
 - `homography` — 3x3 board-to-image homography matrix (if available)
-- `ransac` — RANSAC stats (inlier count, threshold, mean/p95 error)
+
+Fit and decode metrics, edge points and RANSAC statistics are diagnostics:
+`detect_with_diagnostics` returns them as `{ result, diagnostics }`, with
+`diagnostics.markers` aligned 1:1 with `result.detected_markers`.
 
 Heatmap is a row-major `Float32Array` of size `width * height`, representing the RSD vote accumulator.
 
@@ -266,10 +324,9 @@ The config JSON contains all tunable detection parameters. Key fields for common
 
 ```json
 {
-  "marker_scale": { "diameter_min_px": 14.0, "diameter_max_px": 66.0 },
+  "scale": { "mode": "fixed", "diameter_min_px": 14.0, "diameter_max_px": 66.0 },
   "circle_refinement": "ProjectiveCenter",
-  "require_complete_board": false,
-  "self_undistort": { "enable": false },
+  "self_undistort": null,
   "advanced": {
     "completion": { "enable": true, "reproj_gate_px": 3.0 },
     "proposal_downscale": "off",
@@ -278,19 +335,6 @@ The config JSON contains all tunable detection parameters. Key fields for common
 }
 ```
 
-Use `default_config_json(board_json)` to get the full config with all defaults, then modify the fields you need. Pass partial JSON to `update_config()` to change only specific fields.
-
-## Scale tiers format
-
-For `detect_multiscale`, pass a JSON object with a `tiers` array:
-
-```json
-{
-  "tiers": [
-    { "diameter_min_px": 14.0, "diameter_max_px": 42.0 },
-    { "diameter_min_px": 36.0, "diameter_max_px": 100.0 }
-  ]
-}
-```
-
-Use `scale_tiers_two_tier_standard_json()` or `scale_tiers_four_tier_wide_json()` for presets.
+`scale` also takes `{"mode": "adaptive", "hint_diameter_px": null}` or
+`{"mode": "tiers", "tiers": [{"prior": {"diameter_min_px": 14.0, "diameter_max_px": 42.0}}, ...]}`.
+Use `default_config_json(board_json)` to get the full config with all defaults, then modify the fields you need. Pass partial JSON to `with_config()` or `update_config()` to change only specific fields.

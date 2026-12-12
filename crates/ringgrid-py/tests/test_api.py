@@ -304,10 +304,9 @@ def test_detect_config_typed_sections_are_settable_without_mapping_overlays() ->
     board = ringgrid.TargetLayout.default_hex()
     cfg = ringgrid.DetectConfig(board)
 
-    marker_scale = cfg.marker_scale
-    marker_scale.diameter_min_px = 12.0
-    marker_scale.diameter_max_px = 96.0
-    cfg.marker_scale = marker_scale
+    cfg.scale = ringgrid.FixedScale(
+        ringgrid.MarkerScalePrior(diameter_min_px=12.0, diameter_max_px=96.0)
+    )
 
     inner_fit = cfg.inner_fit
     inner_fit.require_inner_fit = True
@@ -472,7 +471,7 @@ def test_detect_config_to_dict_matches_native_dump_after_mixed_overlays() -> Non
     assert cfg.to_dict() == json.loads(native.dump_json())
 
 
-def test_detect_config_marker_scale_refreshes_cache_from_native() -> None:
+def test_detect_config_scale_refreshes_cache_from_native() -> None:
     from ringgrid._ringgrid import DetectConfigCore as NativeDetectConfigCore
 
     target = ringgrid.TargetLayout.default_hex()
@@ -481,7 +480,7 @@ def test_detect_config_marker_scale_refreshes_cache_from_native() -> None:
 
     baseline = cfg.to_dict()
     prior = ringgrid.MarkerScalePrior(diameter_min_px=24.0, diameter_max_px=80.0)
-    cfg.marker_scale = prior
+    cfg.scale = ringgrid.FixedScale(prior)
     native.apply_overlay_json(json.dumps({"scale": {"mode": "fixed", **prior.to_dict()}}))
 
     expected = json.loads(native.dump_json())
@@ -686,6 +685,73 @@ def test_detect_with_diagnostics_matches_detect_and_is_aligned() -> None:
         assert not hasattr(marker, "edge_points_outer")
 
 
+def test_detect_with_diagnostics_takes_an_optional_mapper() -> None:
+    detector = _make_detector()
+    image = _sample_image_array()
+    h, w = image.shape
+    division = ringgrid.DivisionModel(lambda_=0.0, cx=w / 2.0, cy=h / 2.0)
+
+    mapped = detector.detect_with_mapper(image, division)
+    result, diagnostics = detector.detect_with_diagnostics(image, division)
+    assert result.to_dict() == mapped.to_dict()
+    assert len(diagnostics.markers) == len(result.detected_markers)
+    with pytest.raises(TypeError):
+        detector.detect_with_diagnostics(image, "not a mapper")  # type: ignore[arg-type]
+
+
+def test_detection_releases_the_gil_and_runs_on_threads() -> None:
+    import threading
+    import time
+
+    detector = _make_detector()
+    image = _sample_image_array()
+    expected = detector.detect(image).to_dict()
+
+    # Two threads detect concurrently and agree with the sequential result.
+    results: list[dict] = []
+    errors: list[BaseException] = []
+
+    def work() -> None:
+        try:
+            results.append(detector.detect(image).to_dict())
+        except BaseException as exc:  # pragma: no cover - surfaced below
+            errors.append(exc)
+
+    threads = [threading.Thread(target=work) for _ in range(2)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert not errors
+    assert results == [expected, expected]
+
+    # Overlap: while one thread is inside the native call, the main thread
+    # keeps running Python code. With the GIL held for the call, the main
+    # thread stalls for (nearly) all of it: the longest tick-free gap inside
+    # the [start, end] window is the call minus at most one GIL switch
+    # interval (5 ms). Released, the gaps stay well under a millisecond.
+    window: dict[str, float] = {}
+    done = threading.Event()
+
+    def native_call() -> None:
+        window["start"] = time.perf_counter()
+        detector._core.detect_array(image, None)
+        window["end"] = time.perf_counter()
+        done.set()
+
+    ticks: list[float] = []
+    worker = threading.Thread(target=native_call)
+    worker.start()
+    while not done.is_set():
+        ticks.append(time.perf_counter())
+    worker.join()
+    edges = [window["start"], *(t for t in ticks if window["start"] < t < window["end"])]
+    edges.append(window["end"])
+    longest_gap = max(b - a for a, b in zip(edges, edges[1:]))
+    duration = window["end"] - window["start"]
+    assert longest_gap < 0.5 * duration, (longest_gap, duration)
+
+
 def test_detection_diagnostics_roundtrips() -> None:
     detector = _make_detector()
     _, diagnostics = detector.detect_with_diagnostics(SAMPLE_IMAGE)
@@ -750,7 +816,7 @@ def test_raw_module_default_matches_explicit_proposal_config() -> None:
 def test_size_aware_module_proposals_match_detector_with_marker_hint() -> None:
     board = ringgrid.TargetLayout.default_hex()
     cfg = ringgrid.DetectConfig(board)
-    cfg.marker_scale = ringgrid.MarkerScalePrior.from_nominal_diameter_px(32.0)
+    cfg.scale = ringgrid.FixedScale(ringgrid.MarkerScalePrior.from_nominal_diameter_px(32.0))
     detector = ringgrid.Detector(cfg)
 
     module_proposals = ringgrid.propose(
@@ -896,12 +962,14 @@ def test_scale_modes_round_trip_through_the_native_config() -> None:
         assert cfg.scale == mode
         assert cfg.to_dict()["scale"] == mode.to_dict()
 
-    with pytest.raises(ValueError):
-        _ = cfg.marker_scale
-    cfg.marker_scale = ringgrid.MarkerScalePrior.from_nominal_diameter_px(32.0)
-    assert cfg.scale == ringgrid.FixedScale(
-        ringgrid.MarkerScalePrior(diameter_min_px=32.0, diameter_max_px=32.0)
-    )
+    assert not hasattr(cfg, "marker_scale")
+    with pytest.raises(TypeError):
+        cfg.scale = ringgrid.MarkerScalePrior(diameter_min_px=20.0, diameter_max_px=48.0)  # type: ignore[assignment]
+    with pytest.raises(TypeError):
+        ringgrid.TiersScale(tiers="bad_tiers")  # type: ignore[arg-type]
+    for bad_hint in (float("nan"), float("inf"), 0.0, -1.0):
+        with pytest.raises(ValueError):
+            ringgrid.AdaptiveScale(hint_diameter_px=bad_hint)
 
 
 def test_self_undistort_is_off_until_set() -> None:
@@ -922,21 +990,29 @@ def _detect_with_scale(scale: ringgrid.ScaleMode) -> ringgrid.DetectionResult:
     return ringgrid.Detector(cfg).detect(SAMPLE_IMAGE)
 
 
-def test_config_scale_matches_the_adaptive_and_multiscale_methods() -> None:
-    detector = ringgrid.Detector(ringgrid.DetectConfig(ringgrid.TargetLayout.default_hex()))
-    tiers = ringgrid.ScaleTiers.two_tier_standard()
-
-    adaptive = detector.detect_adaptive(SAMPLE_IMAGE)
+def test_detect_runs_every_scale_mode() -> None:
+    adaptive = _detect_with_scale(ringgrid.AdaptiveScale())
     assert adaptive.detected_markers
-    assert _detect_with_scale(ringgrid.AdaptiveScale()).to_dict() == adaptive.to_dict()
-    assert (
-        _detect_with_scale(ringgrid.AdaptiveScale(hint_diameter_px=32.0)).to_dict()
-        == detector.detect_adaptive(SAMPLE_IMAGE, 32.0).to_dict()
+    hinted = _detect_with_scale(ringgrid.AdaptiveScale(hint_diameter_px=32.0))
+    assert hinted.detected_markers
+    tiers = _detect_with_scale(ringgrid.TiersScale(ringgrid.ScaleTiers.two_tier_standard()))
+    assert tiers.detected_markers
+    fixed = _detect_with_scale(
+        ringgrid.FixedScale(ringgrid.MarkerScalePrior.from_nominal_diameter_px(32.0))
     )
-    assert (
-        _detect_with_scale(ringgrid.TiersScale(tiers=tiers)).to_dict()
-        == detector.detect_multiscale(SAMPLE_IMAGE, tiers).to_dict()
-    )
+    assert fixed.detected_markers
+
+
+def test_removed_mode_methods_are_gone() -> None:
+    detector = _make_detector()
+    for name in (
+        "detect_adaptive",
+        "detect_adaptive_with_hint",
+        "detect_adaptive_with_diagnostics",
+        "detect_multiscale",
+        "detect_with_mapper_diagnostics",
+    ):
+        assert not hasattr(detector, name), name
 
 
 def test_unsupported_mode_combinations_raise() -> None:
@@ -947,56 +1023,56 @@ def test_unsupported_mode_combinations_raise() -> None:
     cfg.scale = ringgrid.AdaptiveScale()
     with pytest.raises(ValueError, match="unsupported detection mode"):
         ringgrid.Detector(cfg).detect_with_mapper(gray, division)
+    with pytest.raises(ValueError, match="unsupported detection mode"):
+        ringgrid.Detector(cfg).detect_with_diagnostics(gray, division)
+
+    for scale in (
+        ringgrid.AdaptiveScale(),
+        ringgrid.TiersScale(ringgrid.ScaleTiers.two_tier_standard()),
+    ):
+        cfg = ringgrid.DetectConfig(ringgrid.TargetLayout.default_hex())
+        cfg.self_undistort = ringgrid.SelfUndistortConfig()
+        cfg.scale = scale
+        with pytest.raises(ValueError, match="unsupported detection mode"):
+            ringgrid.Detector(cfg).detect(gray)
 
     cfg = ringgrid.DetectConfig(ringgrid.TargetLayout.default_hex())
     cfg.self_undistort = ringgrid.SelfUndistortConfig()
-    detector = ringgrid.Detector(cfg)
-    with pytest.raises(ValueError, match="unsupported detection mode"):
-        detector.detect_adaptive(gray)
-    with pytest.raises(ValueError, match="unsupported detection mode"):
-        detector.detect_multiscale(gray, ringgrid.ScaleTiers.two_tier_standard())
     with pytest.raises(ValueError):
-        detector.detect_with_mapper(gray, division)
+        ringgrid.Detector(cfg).detect_with_mapper(gray, division)
 
 
-def test_detect_adaptive_smoke_array_and_path() -> None:
-    detector = _make_detector()
+def test_scale_modes_smoke_array_and_path() -> None:
     gray = np.zeros((96, 128), dtype=np.uint8)
-
-    result_array = detector.detect_adaptive(gray)
-    assert isinstance(result_array, ringgrid.DetectionResult)
-
-    result_path = detector.detect_adaptive(SAMPLE_IMAGE)
-    assert isinstance(result_path, ringgrid.DetectionResult)
-
-
-def test_detect_adaptive_with_optional_hint() -> None:
-    detector = _make_detector()
-    gray = np.zeros((96, 128), dtype=np.uint8)
-
-    result_no_hint = detector.detect_adaptive(gray, None)
-    assert isinstance(result_no_hint, ringgrid.DetectionResult)
-
-    result_with_hint = detector.detect_adaptive(gray, 32.0)
-    assert isinstance(result_with_hint, ringgrid.DetectionResult)
-
-
-def test_detect_adaptive_with_hint_rejects_invalid_values() -> None:
-    detector = _make_detector()
-    gray = np.zeros((96, 128), dtype=np.uint8)
-
-    for value in (float("nan"), float("inf"), 0.0, -1.0):
-        with pytest.raises(ValueError):
-            detector.detect_adaptive(gray, value)
+    for scale in (
+        ringgrid.AdaptiveScale(),
+        ringgrid.AdaptiveScale(hint_diameter_px=32.0),
+        ringgrid.TiersScale(ringgrid.ScaleTiers.four_tier_wide()),
+        ringgrid.TiersScale(
+            ringgrid.ScaleTiers(
+                tiers=[
+                    ringgrid.ScaleTier(diameter_min_px=12.0, diameter_max_px=40.0),
+                    ringgrid.ScaleTier(diameter_min_px=36.0, diameter_max_px=90.0),
+                ]
+            )
+        ),
+    ):
+        cfg = ringgrid.DetectConfig(ringgrid.TargetLayout.default_hex())
+        cfg.scale = scale
+        detector = ringgrid.Detector(cfg)
+        assert isinstance(detector.detect(gray), ringgrid.DetectionResult)
+        assert isinstance(detector.detect(SAMPLE_IMAGE), ringgrid.DetectionResult)
 
 
-def test_detect_adaptive_with_hint_alias_warns_and_works() -> None:
-    detector = _make_detector()
-    gray = np.zeros((96, 128), dtype=np.uint8)
+def test_scale_tier_validation() -> None:
+    with pytest.raises(ValueError):
+        ringgrid.ScaleTier(diameter_min_px=0.0, diameter_max_px=40.0)
 
-    with pytest.warns(DeprecationWarning):
-        result = detector.detect_adaptive_with_hint(gray, 32.0)
-    assert isinstance(result, ringgrid.DetectionResult)
+    with pytest.raises(ValueError):
+        ringgrid.ScaleTiers(tiers=[])
+
+    with pytest.raises(TypeError):
+        ringgrid.ScaleTiers(tiers=[{"diameter_min_px": 12.0, "diameter_max_px": 40.0}])
 
 
 def test_adaptive_tiers_helper_smoke_and_validation() -> None:
@@ -1010,49 +1086,14 @@ def test_adaptive_tiers_helper_smoke_and_validation() -> None:
     tiers_hint = detector.adaptive_tiers(gray, 32.0)
     assert isinstance(tiers_hint, ringgrid.ScaleTiers)
     assert len(tiers_hint.tiers) == 2
+    # The tiers plug straight into the config's tiers mode.
+    cfg = ringgrid.DetectConfig(ringgrid.TargetLayout.default_hex())
+    cfg.scale = ringgrid.TiersScale(tiers_hint)
+    assert cfg.scale == ringgrid.TiersScale(tiers_hint)
 
     for bad_value in (float("nan"), float("inf"), 0.0, -1.0):
         with pytest.raises(ValueError):
             detector.adaptive_tiers(gray, bad_value)
-
-
-def test_detect_multiscale_presets_and_custom_tiers() -> None:
-    detector = _make_detector()
-    gray = np.zeros((96, 128), dtype=np.uint8)
-
-    wide = ringgrid.ScaleTiers.four_tier_wide()
-    result_wide = detector.detect_multiscale(gray, wide)
-    assert isinstance(result_wide, ringgrid.DetectionResult)
-
-    standard = ringgrid.ScaleTiers.two_tier_standard()
-    result_standard = detector.detect_multiscale(gray, standard)
-    assert isinstance(result_standard, ringgrid.DetectionResult)
-
-    custom = ringgrid.ScaleTiers(
-        tiers=[
-            ringgrid.ScaleTier(diameter_min_px=12.0, diameter_max_px=40.0),
-            ringgrid.ScaleTier(diameter_min_px=36.0, diameter_max_px=90.0),
-        ]
-    )
-    result_custom = detector.detect_multiscale(gray, custom)
-    assert isinstance(result_custom, ringgrid.DetectionResult)
-
-
-def test_detect_multiscale_rejects_invalid_tiers() -> None:
-    detector = _make_detector()
-    gray = np.zeros((96, 128), dtype=np.uint8)
-
-    with pytest.raises(ValueError):
-        ringgrid.ScaleTier(diameter_min_px=0.0, diameter_max_px=40.0)
-
-    with pytest.raises(ValueError):
-        ringgrid.ScaleTiers(tiers=[])
-
-    with pytest.raises(TypeError):
-        ringgrid.ScaleTiers(tiers=[{"diameter_min_px": 12.0, "diameter_max_px": 40.0}])
-
-    with pytest.raises(TypeError):
-        detector.detect_multiscale(gray, "bad_tiers")
 
 
 def test_detection_result_roundtrips() -> None:
@@ -1178,6 +1219,39 @@ def test_invalid_render_options_raise_value_error() -> None:
         ringgrid.TargetLayout.rect_24x24().render_artifacts({"nonsense": True})
 
 
+def test_coded_constructors_take_a_code_period() -> None:
+    full = ringgrid.TargetLayout.coded_rect(14.0, 20, 20, 4.8, 3.2, 1.152)
+    sparse = ringgrid.TargetLayout.coded_rect(14.0, 20, 20, 4.8, 3.2, 1.152, code_period=2)
+    assert isinstance(sparse.coding, ringgrid.Coded16)
+    assert sparse.coding.code_period == 2
+    assert sparse.lattice == full.lattice
+    assert full.with_code_period(2) == sparse
+    assert full.coding.code_period == 1  # with_code_period returns a new layout
+
+    hex_sparse = ringgrid.TargetLayout.coded_hex(8.0, 5, 5, 4.8, 3.2, 1.152, code_period=2)
+    assert hex_sparse.coding.code_period == 2
+    assert ringgrid.TargetLayout.from_json(hex_sparse.to_spec_json()) == hex_sparse
+    assert hex_sparse.with_code_period(1).coding.code_period == 1
+
+    # The period applies before validation: a board too large to code fully
+    # builds sparse.
+    with pytest.raises(ValueError, match="1600 coded cells"):
+        ringgrid.TargetLayout.coded_rect(14.0, 40, 40, 4.8, 3.2, 1.152)
+    big = ringgrid.TargetLayout.coded_rect(14.0, 40, 40, 4.8, 3.2, 1.152, code_period=2)
+    assert big.coding.code_period == 2
+    assert big.name == full.name.replace("_r20_c20_", "_r40_c40_")
+
+    with pytest.raises(ValueError):
+        ringgrid.TargetLayout.coded_rect(14.0, 20, 20, 4.8, 3.2, 1.152, code_period=0)
+    with pytest.raises(ValueError):
+        full.with_code_period(0)
+    with pytest.raises(ValueError, match="plain"):
+        ringgrid.TargetLayout.plain_rect(14.0, 20, 20, 4.8, 3.2).with_code_period(2)
+
+    # A sparse target detects like any other: build a detector from it.
+    assert isinstance(ringgrid.Detector(ringgrid.DetectConfig(sparse)), ringgrid.Detector)
+
+
 def test_extended_codebook_profile_round_trips_through_the_target_spec() -> None:
     spec = ringgrid.TargetLayout.coded_hex(8.0, 5, 5, 4.8, 3.2, 1.152).to_dict()
     spec["coding"]["codebook_profile"] = "extended"
@@ -1249,11 +1323,14 @@ def test_detect_with_photometric_refinement_reports_center_source() -> None:
     cfg = ringgrid.DetectConfig(ringgrid.TargetLayout.default_hex())
     cfg.circle_refinement = ringgrid.CircleRefinementMethod.PHOTOMETRIC
     detector = ringgrid.Detector(cfg)
+    adaptive_cfg = ringgrid.DetectConfig(ringgrid.TargetLayout.default_hex())
+    adaptive_cfg.circle_refinement = ringgrid.CircleRefinementMethod.PHOTOMETRIC
+    adaptive_cfg.scale = ringgrid.AdaptiveScale()
 
     allowed = {"outer_ellipse", "projective_center", "photometric"}
     for result, diagnostics in (
         detector.detect_with_diagnostics(SAMPLE_IMAGE),
-        detector.detect_adaptive_with_diagnostics(SAMPLE_IMAGE),
+        ringgrid.Detector(adaptive_cfg).detect_with_diagnostics(SAMPLE_IMAGE),
     ):
         assert len(diagnostics.markers) == len(result.detected_markers)
         for marker, diag in zip(result.detected_markers, diagnostics.markers):

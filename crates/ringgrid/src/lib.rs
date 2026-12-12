@@ -1,12 +1,16 @@
 //! # ringgrid
 //!
-//! Pure-Rust detector for dense coded ring calibration targets on a hex lattice.
+//! Pure-Rust detector for ring calibration targets on a hex or rectangular
+//! lattice: coded (a 16-sector ID on every cell), sparse coded (IDs on every
+//! k-th cell, plain rings between) or plain (anchored by origin dots or by the
+//! complete board).
 //!
-//! ringgrid detects ring markers in grayscale images, decodes their 16-sector
-//! binary IDs from the shipped baseline 893-codeword profile (with an opt-in
-//! extended profile available for advanced use), fits subpixel ellipses via
-//! Fitzgibbon's direct method with RANSAC, and estimates a board-to-image
-//! homography. No OpenCV dependency — all image processing is in Rust.
+//! ringgrid finds ring markers in grayscale images, fits subpixel ellipses
+//! (Fitzgibbon's direct method with RANSAC), decodes IDs against the target's
+//! own codewords, labels every ring with its lattice cell and estimates the
+//! board-to-image homography. An optional photometric stage refines each
+//! centre against a model of the blurred print. No OpenCV dependency — all
+//! image processing is in Rust.
 //!
 //! ## Detection Modes
 //!
@@ -71,8 +75,9 @@
 //! coordinates, regardless of mapper usage. When a [`PixelMapper`] is active,
 //! [`DetectedMarker::center_mapped`] provides the working-frame (undistorted)
 //! coordinates, and the homography maps board coordinates to the working frame.
-//! [`DetectedMarker::board_xy_mm`] provides board-space marker coordinates in
-//! millimeters when a valid decoded ID is available on the active board.
+//! [`DetectedMarker::grid_coord`] and [`DetectedMarker::board_xy_mm`] give
+//! each labelled marker's lattice cell and board position in millimetres; on
+//! cells that carry a code, [`DetectedMarker::id`] gives its ID.
 //!
 //! See [`DetectionResult::homography_frame`] for the frame of the homography.
 

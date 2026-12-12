@@ -18,7 +18,7 @@ use std::sync::Mutex;
 
 use image::GrayImage;
 use rand::{RngExt, SeedableRng};
-use ringgrid::{Detector, OriginDots, TargetLayout, TargetRenderOptions};
+use ringgrid::{DetectConfig, Detector, OriginDots, ScaleMode, TargetLayout, TargetRenderOptions};
 
 const PITCH_MM: f32 = 20.0;
 const OUTER_MM: f32 = 6.0;
@@ -110,9 +110,10 @@ fn run(v: &View, seed: u64) -> Outcome {
         sharp
     };
     photometry(&mut img, v.variant, seed);
-    let result = Detector::new(target.clone())
-        .detect_adaptive(&img)
-        .expect("detect");
+    let config = DetectConfig::from_target(target.clone()).with_scale(ScaleMode::Adaptive {
+        hint_diameter_px: None,
+    });
+    let result = Detector::with_config(config).detect(&img).expect("detect");
 
     // The render centres the markers' extent on a square page and samples
     // pixel `i` at `i`.

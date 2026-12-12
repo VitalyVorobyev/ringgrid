@@ -1,7 +1,7 @@
 {
   "$defs": {
     "AdvancedDetectConfig": {
-      "description": "Per-stage tuning parameters of the detection pipeline (proposals, edge sampling, ellipse fitting, decoding, ID correction, completion). Most users never need to change them; several defaults are derived from the target layout and `marker_scale`, see the top-level description.",
+      "description": "Per-stage tuning parameters of the detection pipeline (proposals, edge sampling, ellipse fitting, decoding, ID correction, completion). Most users never need to change them; several defaults are derived from the target layout and `scale`, see the top-level description.",
       "properties": {
         "completion": {
           "$ref": "#/$defs/CompletionConfig",
@@ -147,7 +147,7 @@
             "search_halfwidth_px": 4.0,
             "second_peak_min_rel": 0.85
           },
-          "description": "Outer edge estimation configuration (anchored on `marker_scale`)."
+          "description": "Outer edge estimation configuration (anchored on the scale prior)."
         },
         "outer_fit": {
           "$ref": "#/$defs/OuterFitConfig",
@@ -400,14 +400,14 @@
         },
         "r_max": {
           "default": 14.0,
-          "description": "Maximum sampling radius (pixels).\nDerived from `marker_scale` and the target layout; a value supplied in JSON is overwritten when the config is loaded.",
+          "description": "Maximum sampling radius (pixels).\nDerived from the `scale` prior and the target layout; a value supplied in JSON is overwritten when the config is loaded.",
           "readOnly": true,
           "type": "number",
           "x-unit": "px"
         },
         "r_min": {
           "default": 1.5,
-          "description": "Minimum sampling radius (pixels).\nDerived from `marker_scale` and the target layout; a value supplied in JSON is overwritten when the config is loaded.",
+          "description": "Minimum sampling radius (pixels).\nDerived from the `scale` prior and the target layout; a value supplied in JSON is overwritten when the config is loaded.",
           "readOnly": true,
           "type": "number",
           "x-unit": "px"
@@ -659,7 +659,8 @@
       "type": "object"
     },
     "MarkerScalePrior": {
-      "description": "Scale prior for marker diameter in detector working pixels.\n\nThe detector uses this range to derive proposal radii, outer-edge search\nwindows, ellipse validation bounds, and completion ROI. When the marker\nscale prior is set via `DetectConfig::set_marker_scale_prior` or a\nconstructor, all scale-dependent parameters are auto-derived.\n\nA single known size can be expressed with\n`MarkerScalePrior::from_nominal_diameter_px`. For scenes where markers\nvary in apparent size, use `MarkerScalePrior::new` with a range.\n\n`DetectConfig::set_marker_scale_prior`: super::DetectConfig::set_marker_scale_prior",
+      "additionalProperties": false,
+      "description": "Scale prior for marker diameter in detector working pixels.\n\nThe detector uses this range to derive proposal radii, outer-edge search\nwindows, ellipse validation bounds, and completion ROI. Select it with\n`ScaleMode::Fixed` through\n`DetectConfig::set_scale`, which\nre-derives every scale-dependent parameter.\n\nA single known size can be expressed with\n`MarkerScalePrior::from_nominal_diameter_px`. For scenes where markers\nvary in apparent size, use `MarkerScalePrior::new` with a range.",
       "properties": {
         "diameter_max_px": {
           "default": 66.0,
@@ -769,7 +770,7 @@
         },
         "search_halfwidth_px": {
           "default": 4.0,
-          "description": "Search half-width around the expected outer radius, in pixels (at least 0.5).\nDerived from `marker_scale` and the target layout; a value supplied in JSON is overwritten when the config is loaded.",
+          "description": "Search half-width around the expected outer radius, in pixels (at least 0.5).\nDerived from the `scale` prior and the target layout; a value supplied in JSON is overwritten when the config is loaded.",
           "minimum": 0.5,
           "readOnly": true,
           "type": "number",
@@ -926,7 +927,7 @@
         },
         "min_distance": {
           "default": 7.0,
-          "description": "Minimum distance between output proposals (pixels).\nDerived from `marker_scale` and the target layout; a value supplied in JSON is overwritten when the config is loaded.\n\nInternally the module uses a two-step strategy:\n1. NMS peak extraction with a capped radius for efficiency.\n2. Greedy distance suppression at the full `min_distance`.",
+          "description": "Minimum distance between output proposals (pixels).\nDerived from the `scale` prior and the target layout; a value supplied in JSON is overwritten when the config is loaded.\n\nInternally the module uses a two-step strategy:\n1. NMS peak extraction with a capped radius for efficiency.\n2. Greedy distance suppression at the full `min_distance`.",
           "readOnly": true,
           "type": "number",
           "x-unit": "px"
@@ -938,14 +939,14 @@
         },
         "r_max": {
           "default": 12.0,
-          "description": "Maximum voting radius (pixels).\nDerived from `marker_scale` and the target layout; a value supplied in JSON is overwritten when the config is loaded.",
+          "description": "Maximum voting radius (pixels).\nDerived from the `scale` prior and the target layout; a value supplied in JSON is overwritten when the config is loaded.",
           "readOnly": true,
           "type": "number",
           "x-unit": "px"
         },
         "r_min": {
           "default": 3.0,
-          "description": "Minimum voting radius (pixels).\nDerived from `marker_scale` and the target layout; a value supplied in JSON is overwritten when the config is loaded.",
+          "description": "Minimum voting radius (pixels).\nDerived from the `scale` prior and the target layout; a value supplied in JSON is overwritten when the config is loaded.",
           "readOnly": true,
           "type": "number",
           "x-unit": "px"
@@ -965,7 +966,7 @@
       "oneOf": [
         {
           "const": "auto",
-          "description": "Auto-select downscale factor from `marker_scale.diameter_min_px`.\n\n`factor = clamp(floor(d_min / 14.0), 1, 4)`. Ensures markers remain\nat least ~7 px diameter after downscaling, which is sufficient for\nRSD center detection.",
+          "description": "Auto-select downscale factor from the scale prior's `diameter_min_px`.\n\n`factor = clamp(floor(d_min / 14.0), 1, 4)`. Ensures markers remain\nat least ~7 px diameter after downscaling, which is sufficient for\nRSD center detection.",
           "type": "string"
         },
         {
@@ -1020,6 +1021,102 @@
       },
       "type": "object"
     },
+    "ScaleMode": {
+      "description": "How the detector searches for the markers' apparent size: the scale\nstrategy of every detection call, selected by\n`DetectConfig::set_scale` and serialized\nas the config's `scale` field.\n\nEvery `Detector` entry point honours it. Lens handling\ncomposes with `Fixed` only: a pixel mapper\n(`Detector::detect_with_mapper`) or\n`DetectConfig::self_undistort`\ncombined with\n`Adaptive` or `Tiers` is rejected with\n`DetectError::UnsupportedMode`\nrather than ignored.\n\nJSON form (internally tagged by `mode`):\n\n```json\n{\"mode\": \"fixed\", \"diameter_min_px\": 14, \"diameter_max_px\": 66}\n{\"mode\": \"adaptive\", \"hint_diameter_px\": 32}\n{\"mode\": \"tiers\", \"tiers\": [{\"prior\": {\"diameter_min_px\": 14, \"diameter_max_px\": 42}}]}\n```",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "One detection pass for markers whose outer diameter lies in the given\nrange. Every scale-dependent stage parameter (proposal radii, edge\nsearch window, ellipse bounds) is derived from it. The default, with\n`MarkerScalePrior::default`.",
+          "properties": {
+            "diameter_max_px": {
+              "default": 66.0,
+              "description": "Maximum expected marker outer diameter in pixels. Raised to `diameter_min_px` when smaller.",
+              "minimum": 4.0,
+              "type": "number",
+              "x-unit": "px"
+            },
+            "diameter_min_px": {
+              "default": 14.0,
+              "description": "Minimum expected marker outer diameter in pixels. Values below 4 px are raised to 4.",
+              "minimum": 4.0,
+              "type": "number",
+              "x-unit": "px"
+            },
+            "mode": {
+              "const": "fixed",
+              "type": "string"
+            }
+          },
+          "required": [
+            "mode"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Robust scale search for an unknown marker size: several tier sets\n(probe-selected, fixed presets, curated single-pass priors) are run,\nthe best-scoring result is kept, and the markers other candidates\nlabeled at cells it lacks in the same board placement are joined in.\n\nRanking is deterministic: mapped markers, then homography support,\nthen decoded markers, then geometric quality.",
+          "properties": {
+            "hint_diameter_px": {
+              "description": "Approximate marker outer diameter in pixels. When set, a two-tier\nbracket around `[0.5×, 1.5×]` the hint replaces the image scale\nprobe as the primary candidate; the fallback candidates still run.",
+              "minimum": 0.0,
+              "type": [
+                "number",
+                "null"
+              ],
+              "x-unit": "px"
+            },
+            "mode": {
+              "const": "adaptive",
+              "type": "string"
+            }
+          },
+          "required": [
+            "mode"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "An explicit set of scale tiers: one fit/decode pass per tier, a\nsize-consistency-aware merge, then labeling, completion and the final\nhomography once on the merged pool.",
+          "properties": {
+            "mode": {
+              "const": "tiers",
+              "type": "string"
+            },
+            "tiers": {
+              "$ref": "#/$defs/ScaleTiers",
+              "description": "The ordered tier list."
+            }
+          },
+          "required": [
+            "mode",
+            "tiers"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "ScaleTier": {
+      "additionalProperties": false,
+      "description": "One scale band for multi-scale adaptive detection.\n\nEach tier covers a diameter range with a ratio of at most 3:1. Combine\nmultiple tiers with `ScaleTiers` to cover scenes where markers span a\nwide range of apparent sizes.",
+      "properties": {
+        "prior": {
+          "$ref": "#/$defs/MarkerScalePrior",
+          "description": "Marker outer diameter range for this tier (pixels)."
+        }
+      },
+      "required": [
+        "prior"
+      ],
+      "type": "object"
+    },
+    "ScaleTiers": {
+      "description": "An ordered set of scale tiers for multi-scale adaptive detection.\n\nEach tier runs one full detection pass (fit + decode + projective centers).\nResults from all tiers are merged with size-consistency-aware dedup, then\nglobal filter, completion, and final H refit run once on the merged pool.\n\nUse the preset constructors for common scenarios:\n\n- `ScaleTiers::four_tier_wide` — 8–220 px, full range (27:1 ratio)\n- `ScaleTiers::two_tier_standard` — 14–100 px, moderate variation (7:1)\n- `ScaleTiers::single` — single-pass equivalent, no merge overhead\n- `ScaleTiers::from_detected_radii` — built from a scale-probe result\n\nRun a tier set with `ScaleMode::Tiers`;\n`Detector::adaptive_tiers` returns the\ntiers adaptive detection would pick for an image.",
+      "items": {
+        "$ref": "#/$defs/ScaleTier"
+      },
+      "type": "array"
+    },
     "SeedProposalConfig": {
       "description": "Seed-injection controls for proposal generation.",
       "properties": {
@@ -1036,13 +1133,9 @@
       "type": "object"
     },
     "SelfUndistortConfig": {
-      "description": "Configuration for self-undistort estimation.",
+      "additionalProperties": false,
+      "description": "Configuration for self-undistort estimation.\n\nSelf-undistort is on when\n`DetectConfig::self_undistort` is\n`Some`; there is no separate enable flag.",
       "properties": {
-        "enable": {
-          "default": false,
-          "description": "Enable self-undistort refinement.",
-          "type": "boolean"
-        },
         "improvement_threshold": {
           "default": 0.01,
           "description": "Relative improvement threshold: accept only if\n`(baseline - optimum) / baseline > improvement_threshold`.",
@@ -1126,7 +1219,8 @@
     }
   },
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "description": "Detector configuration: marker scale prior, center refinement, self-undistort controls and per-stage tuning under `advanced`. Every field is optional; omitted fields keep their defaults. The target layout is not part of this object. Defaults are board-dependent: scale- and geometry-coupled values (proposal radii, edge search windows, ellipse bounds, completion ROI, code-band ratio, expected inner radius, codebook profile) are derived from the target layout and `marker_scale`, and the defaults embedded in this schema are those of the default hex target. Use `DetectConfig::from_target` (or `default_config_json(board_json)` in the WebAssembly package) to obtain the defaults for a specific board.",
+  "additionalProperties": false,
+  "description": "Detector configuration: scale strategy, center refinement, self-undistort controls and per-stage tuning under `advanced`. Every field is optional; omitted fields keep their defaults. The target layout is not part of this object. Defaults are board-dependent: scale- and geometry-coupled values (proposal radii, edge search windows, ellipse bounds, completion ROI, code-band ratio, expected inner radius, codebook profile) are derived from the target layout and the `fixed` scale prior (the default prior for the `adaptive` and `tiers` modes, whose tiers derive their own), and the defaults embedded in this schema are those of the default hex target. Use `DetectConfig::from_target` (or `default_config_json(board_json)` in the WebAssembly package) to obtain the defaults for a specific board.",
   "properties": {
     "advanced": {
       "$ref": "#/$defs/AdvancedDetectConfig",
@@ -1286,45 +1380,31 @@
       "default": "ProjectiveCenter",
       "description": "Center-correction strategy applied after local fits are accepted: `None` keeps the outer-ellipse centers; `ProjectiveCenter` (the default) recovers unbiased centers from the inner/outer conics; `Photometric` runs on top of projective-center correction and fits each marker's pixels with a model of the blurred printed pattern, which is opt-in because it costs milliseconds per marker. With `Photometric` the returned homography and its RANSAC statistics are refit from the refined centers."
     },
-    "marker_scale": {
-      "$ref": "#/$defs/MarkerScalePrior",
-      "default": {
-        "diameter_max_px": 66.0,
-        "diameter_min_px": 14.0
-      },
-      "description": "Expected marker outer-diameter range `[diameter_min_px, diameter_max_px]` in working-frame pixels; scale-dependent stage parameters are derived from it."
-    },
     "min_confidence": {
       "default": 0.03,
       "description": "Minimum `DetectedMarker::confidence` (0 to 1) of a reported marker: the one knob trading recall for centre accuracy. Applied once, to the finished result (after any refinement); markers below it are not reported and the homography is refit from those kept. `0` reports every marker that passed the detector's gates. Rings below it still serve as lattice evidence (labeling, anchoring, homography support).",
       "type": "number"
     },
-    "require_complete_board": {
-      "default": false,
-      "description": "Require the full board for detection success.\n\nWhen `true`, `Detector::detect` returns\n`DetectError::IncompleteBoard` if\ngrid assignment ran but not every target cell was labeled. Default\n`false`: an incomplete board is reported non-fatally via\n`DetectionResult::board_complete`,\nwith the partial marker set still returned. Most meaningful for plain\n(uncoded) targets without origin dots, whose only success criterion is\nfull-board detection.",
-      "type": "boolean"
+    "scale": {
+      "$ref": "#/$defs/ScaleMode",
+      "default": {
+        "diameter_max_px": 66.0,
+        "diameter_min_px": 14.0,
+        "mode": "fixed"
+      },
+      "description": "Scale strategy: `fixed` (one pass for a marker outer-diameter range in working-frame pixels, from which the scale-dependent stage parameters are derived; the default, 14-66 px), `adaptive` (robust search for an unknown size, optionally around `hint_diameter_px`) or `tiers` (an explicit multi-scale tier set). `adaptive` and `tiers` cannot be combined with `self_undistort` or a pixel mapper."
     },
     "self_undistort": {
-      "$ref": "#/$defs/SelfUndistortConfig",
-      "default": {
-        "enable": false,
-        "improvement_threshold": 0.01,
-        "lambda_range": [
-          -8e-7,
-          8e-7
-        ],
-        "max_evals": 40,
-        "min_abs_improvement": 0.0001,
-        "min_lambda_abs": 5e-9,
-        "min_markers": 6,
-        "range_edge_margin_frac": 0.02,
-        "reject_range_edge": true,
-        "trim_fraction": 0.1,
-        "validation_abs_improvement_px": 0.05,
-        "validation_min_markers": 24,
-        "validation_rel_improvement": 0.03
-      },
-      "description": "Self-undistort (division-model lens distortion) estimation controls; disabled by default."
+      "anyOf": [
+        {
+          "$ref": "#/$defs/SelfUndistortConfig"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "description": "Self-undistort: when set, a division-model lens distortion is estimated from a baseline pass and, if it helps, detection re-runs with it. `null` (the default) turns it off. Requires the `fixed` scale mode and no pixel mapper."
     }
   },
   "title": "ringgrid detector configuration",

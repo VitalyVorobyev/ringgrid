@@ -10,14 +10,24 @@
 //!
 //! ## Detection Modes
 //!
-//! - **Simple** — [`Detector::detect`]: single-pass detection in image coordinates.
-//!   Use when the camera has negligible distortion.
+//! Every mode is configuration ([`DetectConfig`]); the entry points differ
+//! only in an optional [`PixelMapper`] input and an optional diagnostics
+//! output.
+//!
+//! - **Scale strategy** — [`DetectConfig::scale`]: [`ScaleMode::Fixed`] (the
+//!   default, one pass for a marker-diameter range), [`ScaleMode::Adaptive`]
+//!   (robust search for an unknown marker size) or [`ScaleMode::Tiers`] (an
+//!   explicit multi-scale tier set).
 //! - **External mapper** — [`Detector::detect_with_mapper`]: two-pass pipeline
 //!   with a [`PixelMapper`] (e.g. [`CameraModel`]) for distortion-aware detection.
-//! - **Self-undistort** — [`Detector::detect`] with
-//!   [`SelfUndistortConfig::enable`] set to `true`: estimates a 1-parameter
-//!   division-model distortion from detected markers and optionally re-runs
-//!   detection with the estimated correction.
+//! - **Self-undistort** — [`DetectConfig::self_undistort`] set to
+//!   `Some(SelfUndistortConfig)`: estimates a 1-parameter division-model
+//!   distortion from detected markers and optionally re-runs detection with
+//!   the estimated correction.
+//!
+//! Lens handling composes with the fixed scale mode only; any combination the
+//! pipeline does not implement is a [`DetectError`], never a silently ignored
+//! setting.
 //!
 //! ## Quick Start
 //!
@@ -149,8 +159,8 @@ pub use conic::RansacConfig;
 pub use detector::{
     AdvancedDetectConfig, CircleRefinementMethod, CompletionConfig, DetectConfig,
     IdCorrectionConfig, InnerAsOuterRecoveryConfig, InnerFitConfig, MarkerScalePrior,
-    OuterFitConfig, PhotometricConfig, ProjectiveCenterConfig, ProposalDownscale, ScaleTier,
-    ScaleTiers, SeedProposalConfig,
+    OuterFitConfig, PhotometricConfig, ProjectiveCenterConfig, ProposalDownscale, ScaleMode,
+    ScaleTier, ScaleTiers, SeedProposalConfig,
 };
 
 // Sub-configs

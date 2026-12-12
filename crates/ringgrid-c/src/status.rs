@@ -17,7 +17,9 @@ pub enum RinggridStatus {
     ErrBadJson = 2,
     /// Image dimensions were zero, overflowed, or the buffer did not match.
     ErrBadImage = 3,
-    /// Detection failed (the strict `require_complete_board` gate).
+    /// Detection failed: the config asks for a mode combination the detector
+    /// does not implement (an `adaptive`/`tiers` scale mode with a mapper or
+    /// `self_undistort`, or a mapper with `self_undistort`).
     ErrDetect = 4,
     /// Serializing the result to JSON failed (should not happen in practice).
     ErrSerialize = 5,

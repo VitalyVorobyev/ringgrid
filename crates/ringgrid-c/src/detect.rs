@@ -61,7 +61,7 @@ fn op_detect(d: &ringgrid::Detector, g: &GrayImage) -> Result<String, RinggridSt
 
 fn op_detect_diagnostics(d: &ringgrid::Detector, g: &GrayImage) -> Result<String, RinggridStatus> {
     let (result, diagnostics) = d
-        .detect_with_diagnostics(g)
+        .detect_with_diagnostics(g, None)
         .map_err(|_| RinggridStatus::ErrDetect)?;
     to_json(&DetectionWithDiagnostics {
         result,
@@ -69,11 +69,23 @@ fn op_detect_diagnostics(d: &ringgrid::Detector, g: &GrayImage) -> Result<String
     })
 }
 
+/// Detect with the handle's config under another scale mode. The adaptive and
+/// multi-scale entry points predate `DetectConfig::scale`; they keep their
+/// ABI by running the handle's config with the mode they name.
+fn detect_with_scale(
+    d: &ringgrid::Detector,
+    g: &GrayImage,
+    scale: ringgrid::ScaleMode,
+) -> Result<String, RinggridStatus> {
+    let detector = ringgrid::Detector::with_config(d.config().clone().with_scale(scale));
+    to_json(&detector.detect(g).map_err(|_| RinggridStatus::ErrDetect)?)
+}
+
 fn op_detect_adaptive(d: &ringgrid::Detector, g: &GrayImage) -> Result<String, RinggridStatus> {
-    to_json(
-        &d.detect_adaptive(g)
-            .map_err(|_| RinggridStatus::ErrDetect)?,
-    )
+    let scale = ringgrid::ScaleMode::Adaptive {
+        hint_diameter_px: None,
+    };
+    detect_with_scale(d, g, scale)
 }
 
 fn op_detect_adaptive_hint(
@@ -81,10 +93,10 @@ fn op_detect_adaptive_hint(
     g: &GrayImage,
     hint: f32,
 ) -> Result<String, RinggridStatus> {
-    to_json(
-        &d.detect_adaptive_with_hint(g, Some(hint))
-            .map_err(|_| RinggridStatus::ErrDetect)?,
-    )
+    let scale = ringgrid::ScaleMode::Adaptive {
+        hint_diameter_px: Some(hint),
+    };
+    detect_with_scale(d, g, scale)
 }
 
 fn op_detect_multiscale(
@@ -93,10 +105,7 @@ fn op_detect_multiscale(
     tiers_json: &str,
 ) -> Result<String, RinggridStatus> {
     let tiers = parse_scale_tiers(tiers_json)?;
-    to_json(
-        &d.detect_multiscale(g, &tiers)
-            .map_err(|_| RinggridStatus::ErrDetect)?,
-    )
+    detect_with_scale(d, g, ringgrid::ScaleMode::Tiers { tiers })
 }
 
 fn op_detect_mapper(

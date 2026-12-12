@@ -4,11 +4,9 @@
 
 use std::path::{Path, PathBuf};
 
-use image::GrayImage;
-
 use crate::DetectionResult;
 use crate::api::{DetectError, Detector};
-use crate::detector::{CircleRefinementMethod, DetectConfig};
+use crate::detector::{CircleRefinementMethod, DetectConfig, ScaleMode};
 use crate::target::TargetLayout;
 
 use super::recipe::TargetRecipe;
@@ -39,7 +37,7 @@ pub enum DetectRunError {
     },
     /// Failed to parse a detection-config overlay.
     Config(String),
-    /// Detection itself failed (e.g. the strict complete-board gate).
+    /// Detection itself failed (an unsupported mode combination).
     Detect(DetectError),
 }
 
@@ -101,55 +99,39 @@ pub fn load_target(path: &Path) -> Result<TargetLayout, DetectRunError> {
 
 /// Build a detector from a target and CLI options.
 ///
-/// Precedence for the strict complete-board gate: `--strict` (`strict = true`)
-/// OR a `require_complete_board: true` in the config overlay enables it.
+/// The scale strategy is [`ScaleMode::fixed_diameter_px`] when a diameter
+/// hint is given and [`ScaleMode::Adaptive`] (robust to an unknown marker
+/// size) otherwise; a `scale` in the config overlay overrides either.
 /// `refine` (`--refine`), when given, overrides the overlay's
 /// `circle_refinement`; otherwise the overlay or the default applies.
 pub fn build_detector(
     target: TargetLayout,
     marker_diameter_px: Option<f32>,
-    strict: bool,
     refine: Option<CircleRefinementMethod>,
     overlay: Option<serde_json::Value>,
 ) -> Result<Detector, DetectRunError> {
-    let mut config = match marker_diameter_px {
-        Some(d) => DetectConfig::from_target_and_marker_diameter(target, d),
-        None => DetectConfig::from_target(target),
+    let scale = match marker_diameter_px {
+        Some(d) => ScaleMode::fixed_diameter_px(d),
+        None => ScaleMode::Adaptive {
+            hint_diameter_px: None,
+        },
     };
+    let mut config = DetectConfig::from_target(target).with_scale(scale);
     if let Some(overlay) = overlay {
         config = config
             .with_json_overlay(overlay)
             .map_err(|e| DetectRunError::Config(e.to_string()))?;
     }
-    config.require_complete_board = config.require_complete_board || strict;
     if let Some(refine) = refine {
         config.circle_refinement = refine;
     }
     Ok(Detector::with_config(config))
 }
 
-/// Detect markers in a single already-loaded grayscale image.
-///
-/// Uses single-pass detection when a diameter hint is supplied (fast, focused
-/// scale) and adaptive multi-scale detection otherwise (robust to unknown
-/// marker size).
-pub fn detect_image(
-    detector: &Detector,
-    image: &GrayImage,
-    has_diameter_hint: bool,
-) -> Result<DetectionResult, DetectError> {
-    if has_diameter_hint {
-        detector.detect(image)
-    } else {
-        detector.detect_adaptive(image)
-    }
-}
-
-/// Load and detect a single image file.
+/// Load and detect a single image file with the detector's configured mode.
 pub fn detect_file(
     detector: &Detector,
     image_path: &Path,
-    has_diameter_hint: bool,
 ) -> Result<DetectionResult, DetectRunError> {
     let image = image::open(image_path)
         .map_err(|e| DetectRunError::Image {
@@ -157,7 +139,7 @@ pub fn detect_file(
             message: e.to_string(),
         })?
         .to_luma8();
-    detect_image(detector, &image, has_diameter_hint).map_err(DetectRunError::Detect)
+    detector.detect(&image).map_err(DetectRunError::Detect)
 }
 
 /// Outcome for one image in a batch run.
@@ -198,27 +180,21 @@ pub fn image_files_in_dir(dir: &Path) -> Result<Vec<PathBuf>, DetectRunError> {
 }
 
 /// Detect every image with a shared detector, collecting per-image outcomes.
-pub fn run_batch(
-    detector: &Detector,
-    images: &[PathBuf],
-    has_diameter_hint: bool,
-) -> Vec<BatchOutcome> {
+pub fn run_batch(detector: &Detector, images: &[PathBuf]) -> Vec<BatchOutcome> {
     images
         .iter()
-        .map(
-            |path| match detect_file(detector, path, has_diameter_hint) {
-                Ok(result) => BatchOutcome {
-                    image: path.clone(),
-                    result: Some(result),
-                    error: None,
-                },
-                Err(e) => BatchOutcome {
-                    image: path.clone(),
-                    result: None,
-                    error: Some(e.to_string()),
-                },
+        .map(|path| match detect_file(detector, path) {
+            Ok(result) => BatchOutcome {
+                image: path.clone(),
+                result: Some(result),
+                error: None,
             },
-        )
+            Err(e) => BatchOutcome {
+                image: path.clone(),
+                result: None,
+                error: Some(e.to_string()),
+            },
+        })
         .collect()
 }
 
@@ -241,7 +217,7 @@ mod tests {
     fn refine_overrides_the_overlay_and_defaults_otherwise() {
         let overlay = || Some(serde_json::json!({ "circle_refinement": "None" }));
         let method = |refine, overlay| {
-            build_detector(TargetLayout::default_hex(), None, false, refine, overlay)
+            build_detector(TargetLayout::default_hex(), None, refine, overlay)
                 .expect("detector")
                 .config()
                 .circle_refinement

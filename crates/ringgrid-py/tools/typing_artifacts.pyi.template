@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from enum import Enum
 from pathlib import Path
-from typing import Any, ClassVar, Mapping
+from typing import Any, ClassVar, Mapping, TypeAlias
 import numpy as np
 
 class DetectionFrame(str, Enum):
@@ -218,6 +218,23 @@ class ScaleTiers:
     def two_tier_standard(cls) -> ScaleTiers: ...
     @classmethod
     def single(cls, prior: MarkerScalePrior) -> ScaleTiers: ...
+
+class FixedScale:
+    prior: MarkerScalePrior
+    def __init__(self, prior: MarkerScalePrior = ...) -> None: ...
+    def to_dict(self) -> dict[str, Any]: ...
+
+class AdaptiveScale:
+    hint_diameter_px: float | None
+    def __init__(self, hint_diameter_px: float | None = ...) -> None: ...
+    def to_dict(self) -> dict[str, Any]: ...
+
+class TiersScale:
+    tiers: ScaleTiers
+    def __init__(self, tiers: ScaleTiers) -> None: ...
+    def to_dict(self) -> dict[str, Any]: ...
+
+ScaleMode: TypeAlias = FixedScale | AdaptiveScale | TiersScale
 
 class CameraIntrinsics:
     fx: float
@@ -757,7 +774,6 @@ class RansacConfig:
     def to_dict(self) -> dict[str, Any]: ...
 
 class SelfUndistortConfig:
-    enable: bool
     lambda_range: list[float]
     max_evals: int
     min_markers: int
@@ -772,7 +788,6 @@ class SelfUndistortConfig:
     validation_rel_improvement: float
     def __init__(
         self,
-        enable: bool = ...,
         lambda_range: list[float] = ...,
         max_evals: int = ...,
         min_markers: int = ...,
@@ -860,6 +875,10 @@ class DetectConfig:
     @property
     def target(self) -> TargetLayout: ...
     @property
+    def scale(self) -> ScaleMode: ...
+    @scale.setter
+    def scale(self, value: ScaleMode) -> None: ...
+    @property
     def marker_scale(self) -> MarkerScalePrior: ...
     @marker_scale.setter
     def marker_scale(self, value: MarkerScalePrior) -> None: ...
@@ -912,9 +931,9 @@ class DetectConfig:
     @ransac_homography.setter
     def ransac_homography(self, value: RansacConfig) -> None: ...
     @property
-    def self_undistort(self) -> SelfUndistortConfig: ...
+    def self_undistort(self) -> SelfUndistortConfig | None: ...
     @self_undistort.setter
-    def self_undistort(self, value: SelfUndistortConfig) -> None: ...
+    def self_undistort(self, value: SelfUndistortConfig | None) -> None: ...
     @property
     def id_correction(self) -> IdCorrectionConfig: ...
     @id_correction.setter

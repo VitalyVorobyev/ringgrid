@@ -1,6 +1,6 @@
 use criterion::{Criterion, criterion_group, criterion_main};
 use image::ImageReader;
-use ringgrid::{CircleRefinementMethod, Detector, TargetLayout};
+use ringgrid::{CircleRefinementMethod, DetectConfig, Detector, ScaleMode, TargetLayout};
 use std::hint::black_box;
 use std::path::{Path, PathBuf};
 
@@ -76,7 +76,11 @@ fn bench_detect_fixture_photometric(c: &mut Criterion) {
 /// a single pass: fewer samples.
 fn bench_detect_adaptive_fixture(c: &mut Criterion) {
     let image = load_fixture_image();
-    let mut detector = Detector::new(load_fixture_target());
+    let mut detector = Detector::with_config(
+        DetectConfig::from_target(load_fixture_target()).with_scale(ScaleMode::Adaptive {
+            hint_diameter_px: None,
+        }),
+    );
     let mut group = c.benchmark_group("detect_adaptive_target_3_split_00");
     group.sample_size(10);
 
@@ -88,7 +92,7 @@ fn bench_detect_adaptive_fixture(c: &mut Criterion) {
         group.bench_function(name, |b| {
             b.iter(|| {
                 let result = detector
-                    .detect_adaptive(black_box(&image))
+                    .detect(black_box(&image))
                     .expect("supported target");
                 black_box(result.detected_markers.len())
             })

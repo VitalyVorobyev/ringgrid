@@ -23,7 +23,7 @@ use ringgrid::diagnostics::MarkerDiagnostics;
 use ringgrid::photometric_residuals::{PhotometricResidualMarker, PhotometricStudyOptions};
 use ringgrid::{
     BoardFrame, CenterSource, CircleRefinementMethod, DetectConfig, DetectionResult, Detector,
-    MarkerCoding, OriginDots, TargetLayout,
+    MarkerCoding, OriginDots, ScaleMode, TargetLayout,
 };
 use serde_json::{Value, json};
 
@@ -414,8 +414,8 @@ fn render_capture(
 }
 
 fn detector(target: &TargetLayout, method: CircleRefinementMethod, estimate: bool) -> Detector {
-    let mut config =
-        DetectConfig::from_target_and_marker_diameter(target.clone(), 2.0 * RADIUS as f32);
+    let mut config = DetectConfig::from_target(target.clone())
+        .with_scale(ScaleMode::fixed_diameter_px(2.0 * RADIUS as f32));
     config.circle_refinement = method;
     config.advanced.photometric.estimate_print_radii = estimate;
     Detector::with_config(config)
@@ -633,7 +633,7 @@ fn evaluate(e: &Evaluation<'_>, pooled: Option<[f64; 4]>) -> (Vec<Value>, Option
 
     let start = Instant::now();
     let (per_image, diagnostics) = detector(e.layout, photometric, true)
-        .detect_with_diagnostics(&e.scene.image)
+        .detect_with_diagnostics(&e.scene.image, None)
         .expect("per-image detection");
     let elapsed = time_ms(start);
     let estimated = diagnostics.photometric_print_radii_mm;

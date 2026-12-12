@@ -17,7 +17,6 @@ SAMPLE_IMAGE = REPO_ROOT / "testdata" / "target_3_split_00.png"
 README_PATH = REPO_ROOT / "crates" / "ringgrid-py" / "README.md"
 
 README_SECTION_TYPES: dict[str, type[object]] = {
-    "marker_scale": ringgrid.MarkerScalePrior,
     "proposal": ringgrid.ProposalConfig,
     "edge_sample": ringgrid.EdgeSampleConfig,
     "outer_estimation": ringgrid.OuterEstimationConfig,
@@ -354,8 +353,9 @@ def test_detect_config_typed_sections_are_settable_without_mapping_overlays() ->
     ransac_homography.inlier_threshold = 5.5
     cfg.ransac_homography = ransac_homography
 
-    self_undistort = cfg.self_undistort
-    self_undistort.enable = True
+    assert cfg.self_undistort is None
+    self_undistort = ringgrid.SelfUndistortConfig()
+    self_undistort.min_markers = 9
     cfg.self_undistort = self_undistort
 
     id_correction = cfg.id_correction
@@ -372,9 +372,10 @@ def test_detect_config_typed_sections_are_settable_without_mapping_overlays() ->
 
     d = cfg.to_dict()
     adv = d["advanced"]
-    # marker_scale and self_undistort stay at the top level; stage tuning nests.
-    assert d["marker_scale"]["diameter_min_px"] == pytest.approx(12.0)
-    assert d["marker_scale"]["diameter_max_px"] == pytest.approx(96.0)
+    # scale and self_undistort stay at the top level; stage tuning nests.
+    assert d["scale"]["mode"] == "fixed"
+    assert d["scale"]["diameter_min_px"] == pytest.approx(12.0)
+    assert d["scale"]["diameter_max_px"] == pytest.approx(96.0)
     assert adv["inner_fit"]["require_inner_fit"] is True
     assert adv["outer_fit"]["size_score_weight"] == pytest.approx(0.22)
     assert adv["completion"]["enable"] is False
@@ -385,7 +386,7 @@ def test_detect_config_typed_sections_are_settable_without_mapping_overlays() ->
     assert adv["decode"]["n_radial_rings"] == 5
     assert adv["marker_spec"]["theta_samples"] == 120
     assert adv["ransac_homography"]["inlier_threshold"] == pytest.approx(5.5)
-    assert d["self_undistort"]["enable"] is True
+    assert d["self_undistort"]["min_markers"] == 9
     assert adv["id_correction"]["enable"] is False
     assert adv["inner_as_outer_recovery"]["enable"] is False
     assert adv["dedup_radius"] == pytest.approx(0.65)
@@ -481,7 +482,7 @@ def test_detect_config_marker_scale_refreshes_cache_from_native() -> None:
     baseline = cfg.to_dict()
     prior = ringgrid.MarkerScalePrior(diameter_min_px=24.0, diameter_max_px=80.0)
     cfg.marker_scale = prior
-    native.apply_overlay_json(json.dumps({"marker_scale": prior.to_dict()}))
+    native.apply_overlay_json(json.dumps({"scale": {"mode": "fixed", **prior.to_dict()}}))
 
     expected = json.loads(native.dump_json())
     assert cfg._resolved_cache == expected
@@ -534,7 +535,8 @@ def test_readme_detect_config_field_guide_covers_python_surface() -> None:
     advanced = resolved.pop("advanced", {})
     flattened = {**resolved, **advanced}
     for key, section_type in README_SECTION_TYPES.items():
-        assert isinstance(flattened.get(key), dict), f"missing config section: {key}"
+        # `self_undistort` is null until set; every other section is an object.
+        assert key in flattened, f"missing config section: {key}"
         section = _markdown_section(readme, f"`{key}`")
         for field in dataclasses.fields(section_type):
             assert f"`{field.name}`" in section
@@ -877,6 +879,84 @@ def test_scale_tier_and_scale_tiers_roundtrip() -> None:
     )
     tiers_roundtrip = ringgrid.ScaleTiers.from_dict(tiers.to_dict())
     assert tiers_roundtrip.to_dict() == tiers.to_dict()
+
+
+def test_scale_modes_round_trip_through_the_native_config() -> None:
+    cfg = ringgrid.DetectConfig(ringgrid.TargetLayout.default_hex())
+    assert cfg.scale == ringgrid.FixedScale()
+
+    tiers = ringgrid.ScaleTiers.two_tier_standard()
+    for mode in (
+        ringgrid.FixedScale(ringgrid.MarkerScalePrior(diameter_min_px=20.0, diameter_max_px=48.0)),
+        ringgrid.AdaptiveScale(),
+        ringgrid.AdaptiveScale(hint_diameter_px=32.0),
+        ringgrid.TiersScale(tiers=tiers),
+    ):
+        cfg.scale = mode
+        assert cfg.scale == mode
+        assert cfg.to_dict()["scale"] == mode.to_dict()
+
+    with pytest.raises(ValueError):
+        _ = cfg.marker_scale
+    cfg.marker_scale = ringgrid.MarkerScalePrior.from_nominal_diameter_px(32.0)
+    assert cfg.scale == ringgrid.FixedScale(
+        ringgrid.MarkerScalePrior(diameter_min_px=32.0, diameter_max_px=32.0)
+    )
+
+
+def test_self_undistort_is_off_until_set() -> None:
+    cfg = ringgrid.DetectConfig(ringgrid.TargetLayout.default_hex())
+    assert cfg.self_undistort is None
+    assert cfg.self_undistort_enable is False
+    assert cfg.to_dict()["self_undistort"] is None
+
+    cfg.self_undistort_enable = True
+    assert cfg.self_undistort == ringgrid.SelfUndistortConfig()
+    cfg.self_undistort = None
+    assert cfg.self_undistort_enable is False
+
+
+def _detect_with_scale(scale: ringgrid.ScaleMode) -> ringgrid.DetectionResult:
+    cfg = ringgrid.DetectConfig(ringgrid.TargetLayout.default_hex())
+    cfg.scale = scale
+    return ringgrid.Detector(cfg).detect(SAMPLE_IMAGE)
+
+
+def test_config_scale_matches_the_adaptive_and_multiscale_methods() -> None:
+    detector = ringgrid.Detector(ringgrid.DetectConfig(ringgrid.TargetLayout.default_hex()))
+    tiers = ringgrid.ScaleTiers.two_tier_standard()
+
+    adaptive = detector.detect_adaptive(SAMPLE_IMAGE)
+    assert adaptive.detected_markers
+    assert _detect_with_scale(ringgrid.AdaptiveScale()).to_dict() == adaptive.to_dict()
+    assert (
+        _detect_with_scale(ringgrid.AdaptiveScale(hint_diameter_px=32.0)).to_dict()
+        == detector.detect_adaptive(SAMPLE_IMAGE, 32.0).to_dict()
+    )
+    assert (
+        _detect_with_scale(ringgrid.TiersScale(tiers=tiers)).to_dict()
+        == detector.detect_multiscale(SAMPLE_IMAGE, tiers).to_dict()
+    )
+
+
+def test_unsupported_mode_combinations_raise() -> None:
+    gray = np.zeros((96, 128), dtype=np.uint8)
+    division = ringgrid.DivisionModel(lambda_=-1e-7, cx=64.0, cy=48.0)
+
+    cfg = ringgrid.DetectConfig(ringgrid.TargetLayout.default_hex())
+    cfg.scale = ringgrid.AdaptiveScale()
+    with pytest.raises(ValueError, match="unsupported detection mode"):
+        ringgrid.Detector(cfg).detect_with_mapper(gray, division)
+
+    cfg = ringgrid.DetectConfig(ringgrid.TargetLayout.default_hex())
+    cfg.self_undistort = ringgrid.SelfUndistortConfig()
+    detector = ringgrid.Detector(cfg)
+    with pytest.raises(ValueError, match="unsupported detection mode"):
+        detector.detect_adaptive(gray)
+    with pytest.raises(ValueError, match="unsupported detection mode"):
+        detector.detect_multiscale(gray, ringgrid.ScaleTiers.two_tier_standard())
+    with pytest.raises(ValueError):
+        detector.detect_with_mapper(gray, division)
 
 
 def test_detect_adaptive_smoke_array_and_path() -> None:

@@ -45,7 +45,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use ringgrid::{
     CenterSource, CircleRefinementMethod, DetectConfig, DetectedMarker, Detector, OriginDots,
-    TargetLayout,
+    ScaleMode, TargetLayout,
 };
 use support::blur_scene::{BlurForm, BoardRaster, Psf, SceneSpec, apply_h, expose, radiance};
 
@@ -273,7 +273,7 @@ fn run(cell: &Cell, board: &BoardRaster, detector: &Detector, g: f64, seeds: u64
     };
     for s in 0..seeds {
         let scene = expose(&rad, &spec, 7000 + s);
-        let result = detector.detect_adaptive(&scene.image).expect("detect");
+        let result = detector.detect(&scene.image).expect("detect");
         for m in &result.detected_markers {
             let Some((i, t)) = truth
                 .iter()
@@ -456,8 +456,12 @@ fn summarize(
 }
 
 fn detector_for(target: &TargetLayout, radius: f64, floor: Option<f64>) -> Detector {
-    let mut config =
-        DetectConfig::from_target_and_marker_diameter(target.clone(), (2.0 * radius) as f32);
+    // Adaptive scale search, as a calibration wrapper runs it; the marker
+    // size is not handed over.
+    let _ = radius;
+    let mut config = DetectConfig::from_target(target.clone()).with_scale(ScaleMode::Adaptive {
+        hint_diameter_px: None,
+    });
     config.circle_refinement = CircleRefinementMethod::Photometric;
     if let Some(floor) = floor {
         config.advanced.photometric.center_floor_rel = floor;

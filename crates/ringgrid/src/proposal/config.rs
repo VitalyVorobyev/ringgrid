@@ -34,15 +34,15 @@
 #[serde(default)]
 pub struct ProposalConfig {
     /// Minimum voting radius (pixels).
-    /// Derived from `marker_scale` and the target layout; a value supplied in JSON is overwritten when the config is loaded.
+    /// Derived from the `scale` prior and the target layout; a value supplied in JSON is overwritten when the config is loaded.
     #[cfg_attr(feature = "schemars", schemars(extend("readOnly" = true, "x-unit" = "px")))]
     pub r_min: f32,
     /// Maximum voting radius (pixels).
-    /// Derived from `marker_scale` and the target layout; a value supplied in JSON is overwritten when the config is loaded.
+    /// Derived from the `scale` prior and the target layout; a value supplied in JSON is overwritten when the config is loaded.
     #[cfg_attr(feature = "schemars", schemars(extend("readOnly" = true, "x-unit" = "px")))]
     pub r_max: f32,
     /// Minimum distance between output proposals (pixels).
-    /// Derived from `marker_scale` and the target layout; a value supplied in JSON is overwritten when the config is loaded.
+    /// Derived from the `scale` prior and the target layout; a value supplied in JSON is overwritten when the config is loaded.
     ///
     /// Internally the module uses a two-step strategy:
     /// 1. NMS peak extraction with a capped radius for efficiency.

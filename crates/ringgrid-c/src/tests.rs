@@ -5,7 +5,7 @@
 use super::*;
 use crate::detect::{
     ringgrid_detect, ringgrid_detect_adaptive, ringgrid_detect_multiscale,
-    ringgrid_detect_with_diagnostics,
+    ringgrid_detect_with_diagnostics, ringgrid_detect_with_mapper,
 };
 use crate::detector::{
     ringgrid_detector_config_json, ringgrid_detector_free, ringgrid_detector_new,
@@ -280,8 +280,12 @@ fn detect_adaptive_parity() {
     let img = load_fixture_image();
     let target_json = load_fixture_target_json();
     let target = ringgrid::TargetLayout::from_json_str(&target_json).unwrap();
-    let native = ringgrid::Detector::new(target)
-        .detect_adaptive(&img)
+    let config =
+        ringgrid::DetectConfig::from_target(target).with_scale(ringgrid::ScaleMode::Adaptive {
+            hint_diameter_px: None,
+        });
+    let native = ringgrid::Detector::with_config(config)
+        .detect(&img)
         .unwrap();
 
     let handle = new_handle(&target_json);
@@ -308,8 +312,10 @@ fn detect_multiscale_parity() {
     let target_json = load_fixture_target_json();
     let target = ringgrid::TargetLayout::from_json_str(&target_json).unwrap();
     let tiers = ringgrid::ScaleTiers::two_tier_standard();
-    let native = ringgrid::Detector::new(target)
-        .detect_multiscale(&img, &tiers)
+    let config = ringgrid::DetectConfig::from_target(target)
+        .with_scale(ringgrid::ScaleMode::Tiers { tiers });
+    let native = ringgrid::Detector::with_config(config)
+        .detect(&img)
         .unwrap();
 
     let mut tiers_out: *mut c_char = std::ptr::null_mut();
@@ -400,5 +406,34 @@ fn detect_with_diagnostics_is_aligned() {
     let diagnostics: ringgrid::diagnostics::DetectionDiagnostics =
         serde_json::from_value(combined["diagnostics"].clone()).unwrap();
     assert_eq!(diagnostics.markers.len(), result.detected_markers.len());
+    unsafe { ringgrid_detector_free(handle) };
+}
+
+/// A config whose scale mode cannot take a mapper is a detection error, not a
+/// silently ignored setting.
+#[test]
+fn unsupported_mode_is_err_detect() {
+    let img = load_fixture_image();
+    let handle = new_handle(&load_fixture_target_json());
+    let overlay = CString::new(r#"{"scale": {"mode": "adaptive"}}"#).unwrap();
+    assert_eq!(
+        unsafe { ringgrid_detector_update_config(handle, overlay.as_ptr()) },
+        RinggridStatus::Ok
+    );
+    let mapper =
+        CString::new(r#"{"kind": "division", "lambda": 0.0, "cx": 0.0, "cy": 0.0}"#).unwrap();
+    let mut out: *mut c_char = std::ptr::null_mut();
+    let st = unsafe {
+        ringgrid_detect_with_mapper(
+            handle,
+            img.as_raw().as_ptr(),
+            img.width(),
+            img.height(),
+            mapper.as_ptr(),
+            &mut out,
+        )
+    };
+    assert_eq!(st, RinggridStatus::ErrDetect);
+    assert!(out.is_null());
     unsafe { ringgrid_detector_free(handle) };
 }

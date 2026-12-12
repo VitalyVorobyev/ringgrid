@@ -29,7 +29,7 @@
 use std::path::PathBuf;
 
 use ringgrid::diagnostics::PhotometricStatus;
-use ringgrid::{CircleRefinementMethod, DetectConfig, Detector, TargetLayout};
+use ringgrid::{CircleRefinementMethod, DetectConfig, Detector, ScaleMode, TargetLayout};
 
 #[path = "../../ringgrid/tests/support/residual_profile.rs"]
 mod residual_profile;
@@ -87,7 +87,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args = parse_args()?;
     let [pitch, rows, cols, outer, inner, width] = args.hex;
     let target = TargetLayout::coded_hex(pitch, rows as usize, cols as usize, outer, inner, width)?;
-    let mut config = DetectConfig::from_target(target);
+    let mut config = DetectConfig::from_target(target).with_scale(ScaleMode::Adaptive {
+        hint_diameter_px: None,
+    });
     config.circle_refinement = CircleRefinementMethod::Photometric;
     let detector = Detector::with_config(config);
 
@@ -102,8 +104,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 Some(tw) => image::imageops::crop_imm(&gray, cam * tw, 0, tw.min(w), h).to_image(),
                 None => gray.clone(),
             };
-            let (_result, diag, residuals) =
-                detector.detect_adaptive_with_photometric_residuals(&tile)?;
+            let (_result, diag, residuals) = detector.detect_with_photometric_residuals(&tile)?;
             n_tiles += 1;
             for r in residuals {
                 let accepted = diag.markers[r.marker_index]

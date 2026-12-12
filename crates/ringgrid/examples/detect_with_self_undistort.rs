@@ -1,5 +1,8 @@
 use image::ImageReader;
-use ringgrid::{CircleRefinementMethod, DetectConfig, Detector, MarkerScalePrior, TargetLayout};
+use ringgrid::{
+    CircleRefinementMethod, DetectConfig, Detector, MarkerScalePrior, ScaleMode,
+    SelfUndistortConfig, TargetLayout,
+};
 use std::error::Error;
 use std::path::Path;
 
@@ -15,10 +18,12 @@ fn main() -> Result<(), Box<dyn Error>> {
 
     let mut cfg = DetectConfig::from_target(target);
     // Optional explicit scale-search prior override.
-    cfg.set_marker_scale_prior(MarkerScalePrior::new(20.0, 56.0));
+    cfg.set_scale(ScaleMode::Fixed(MarkerScalePrior::new(20.0, 56.0)));
     cfg.circle_refinement = CircleRefinementMethod::ProjectiveCenter;
-    cfg.self_undistort.enable = true;
-    cfg.self_undistort.min_markers = 12;
+    cfg.self_undistort = Some(SelfUndistortConfig {
+        min_markers: 12,
+        ..SelfUndistortConfig::default()
+    });
 
     let detector = Detector::with_config(cfg);
     let result = detector.detect(&image)?;

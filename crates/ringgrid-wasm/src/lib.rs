@@ -177,6 +177,11 @@ fn detect_err(e: ringgrid::DetectError) -> JsValue {
     JsValue::from_str(&e.to_string())
 }
 
+/// `ScaleMode::Adaptive` without a hint.
+const ADAPTIVE: ringgrid::ScaleMode = ringgrid::ScaleMode::Adaptive {
+    hint_diameter_px: None,
+};
+
 // ── Main class ──────────────────────────────────────────────────────
 
 /// Stateful ring marker detector for WebAssembly.
@@ -200,6 +205,23 @@ impl Default for RinggridDetector {
     }
 }
 
+impl RinggridDetector {
+    /// Detect with this detector's config under another scale mode. The
+    /// adaptive and multi-scale methods predate `DetectConfig::scale`; they
+    /// keep their JS surface by running the config with the mode they name.
+    fn detect_with_scale(
+        &self,
+        gray: &GrayImage,
+        scale: ringgrid::ScaleMode,
+    ) -> Result<String, JsValue> {
+        let config = self.detector.config().clone().with_scale(scale);
+        let result = ringgrid::Detector::with_config(config)
+            .detect(gray)
+            .map_err(detect_err)?;
+        to_json(&result)
+    }
+}
+
 #[wasm_bindgen]
 impl RinggridDetector {
     /// Create a detector from a target layout JSON string (`ringgrid.target.v6`).
@@ -220,12 +242,13 @@ impl RinggridDetector {
         max_px: f32,
     ) -> Result<RinggridDetector, JsValue> {
         let target = parse_target(board_json)?;
-        let scale = ringgrid::MarkerScalePrior {
+        let scale = ringgrid::ScaleMode::Fixed(ringgrid::MarkerScalePrior {
             diameter_min_px: min_px,
             diameter_max_px: max_px,
-        };
+        });
+        let config = ringgrid::DetectConfig::from_target(target).with_scale(scale);
         Ok(Self {
-            detector: ringgrid::Detector::with_marker_scale(target, scale),
+            detector: ringgrid::Detector::with_config(config),
             last_heatmap: None,
             last_heatmap_size: [0, 0],
         })
@@ -237,8 +260,10 @@ impl RinggridDetector {
         diameter_px: f32,
     ) -> Result<RinggridDetector, JsValue> {
         let target = parse_target(board_json)?;
+        let config = ringgrid::DetectConfig::from_target(target)
+            .with_scale(ringgrid::ScaleMode::fixed_diameter_px(diameter_px));
         Ok(Self {
-            detector: ringgrid::Detector::with_marker_diameter_hint(target, diameter_px),
+            detector: ringgrid::Detector::with_config(config),
             last_heatmap: None,
             last_heatmap_size: [0, 0],
         })
@@ -297,7 +322,7 @@ impl RinggridDetector {
         let gray = validate_gray(pixels, width, height)?;
         let (result, diagnostics) = self
             .detector
-            .detect_with_diagnostics(&gray)
+            .detect_with_diagnostics(&gray, None)
             .map_err(detect_err)?;
         to_json(&DetectionWithDiagnostics {
             result,
@@ -318,7 +343,7 @@ impl RinggridDetector {
         let gray = rgba_to_gray(pixels, width, height);
         let (result, diagnostics) = self
             .detector
-            .detect_with_diagnostics(&gray)
+            .detect_with_diagnostics(&gray, None)
             .map_err(detect_err)?;
         to_json(&DetectionWithDiagnostics {
             result,
@@ -335,8 +360,7 @@ impl RinggridDetector {
     ) -> Result<String, JsValue> {
         validate_dimensions(width, height)?;
         let gray = validate_gray(pixels, width, height)?;
-        let result = self.detector.detect_adaptive(&gray).map_err(detect_err)?;
-        to_json(&result)
+        self.detect_with_scale(&gray, ADAPTIVE)
     }
 
     /// Adaptive detection with a nominal diameter hint (grayscale).
@@ -350,11 +374,10 @@ impl RinggridDetector {
     ) -> Result<String, JsValue> {
         validate_dimensions(width, height)?;
         let gray = validate_gray(pixels, width, height)?;
-        let result = self
-            .detector
-            .detect_adaptive_with_hint(&gray, Some(nominal_diameter_px))
-            .map_err(detect_err)?;
-        to_json(&result)
+        let scale = ringgrid::ScaleMode::Adaptive {
+            hint_diameter_px: Some(nominal_diameter_px),
+        };
+        self.detect_with_scale(&gray, scale)
     }
 
     /// Multi-scale detection with explicit scale tiers (grayscale).
@@ -370,11 +393,7 @@ impl RinggridDetector {
         validate_dimensions(width, height)?;
         let gray = validate_gray(pixels, width, height)?;
         let tiers = parse_scale_tiers(tiers_json)?;
-        let result = self
-            .detector
-            .detect_multiscale(&gray, &tiers)
-            .map_err(detect_err)?;
-        to_json(&result)
+        self.detect_with_scale(&gray, ringgrid::ScaleMode::Tiers { tiers })
     }
 
     // ── Detection: RGBA ─────────────────────────────────────────────
@@ -399,8 +418,7 @@ impl RinggridDetector {
         validate_dimensions(width, height)?;
         validate_rgba(pixels, width, height)?;
         let gray = rgba_to_gray(pixels, width, height);
-        let result = self.detector.detect_adaptive(&gray).map_err(detect_err)?;
-        to_json(&result)
+        self.detect_with_scale(&gray, ADAPTIVE)
     }
 
     /// Adaptive detection with diameter hint from RGBA pixels.
@@ -415,11 +433,10 @@ impl RinggridDetector {
         validate_dimensions(width, height)?;
         validate_rgba(pixels, width, height)?;
         let gray = rgba_to_gray(pixels, width, height);
-        let result = self
-            .detector
-            .detect_adaptive_with_hint(&gray, Some(nominal_diameter_px))
-            .map_err(detect_err)?;
-        to_json(&result)
+        let scale = ringgrid::ScaleMode::Adaptive {
+            hint_diameter_px: Some(nominal_diameter_px),
+        };
+        self.detect_with_scale(&gray, scale)
     }
 
     /// Multi-scale detection with explicit scale tiers from RGBA pixels.
@@ -435,11 +452,7 @@ impl RinggridDetector {
         validate_rgba(pixels, width, height)?;
         let gray = rgba_to_gray(pixels, width, height);
         let tiers = parse_scale_tiers(tiers_json)?;
-        let result = self
-            .detector
-            .detect_multiscale(&gray, &tiers)
-            .map_err(detect_err)?;
-        to_json(&result)
+        self.detect_with_scale(&gray, ringgrid::ScaleMode::Tiers { tiers })
     }
 
     // ── Proposal + heatmap ──────────────────────────────────────────
@@ -1061,8 +1074,10 @@ mod tests {
         let (w, h) = (img.width(), img.height());
         let pixels = img.as_raw();
 
-        let native_detector = ringgrid::Detector::new(target);
-        let native_result = native_detector.detect_adaptive(&img).unwrap();
+        let native_detector = ringgrid::Detector::with_config(
+            ringgrid::DetectConfig::from_target(target).with_scale(ADAPTIVE),
+        );
+        let native_result = native_detector.detect(&img).unwrap();
 
         let wasm_det = RinggridDetector::new(&board_json).unwrap();
         let json_str = wasm_det.detect_adaptive(pixels, w, h).unwrap();
@@ -1326,8 +1341,11 @@ mod tests {
         let tiers_json = scale_tiers_two_tier_standard_json();
 
         // Native
-        let native_detector = ringgrid::Detector::new(target);
-        let native_result = native_detector.detect_multiscale(&img, &tiers).unwrap();
+        let native_detector = ringgrid::Detector::with_config(
+            ringgrid::DetectConfig::from_target(target)
+                .with_scale(ringgrid::ScaleMode::Tiers { tiers }),
+        );
+        let native_result = native_detector.detect(&img).unwrap();
 
         // WASM wrapper
         let wasm_det = RinggridDetector::new(&board_json).unwrap();
@@ -1367,10 +1385,12 @@ mod tests {
         let (w, h) = (img.width(), img.height());
         let pixels = img.as_raw();
 
-        let native_detector = ringgrid::Detector::new(target);
-        let native_result = native_detector
-            .detect_adaptive_with_hint(&img, Some(30.0))
-            .unwrap();
+        let native_detector = ringgrid::Detector::with_config(
+            ringgrid::DetectConfig::from_target(target).with_scale(ringgrid::ScaleMode::Adaptive {
+                hint_diameter_px: Some(30.0),
+            }),
+        );
+        let native_result = native_detector.detect(&img).unwrap();
 
         let wasm_det = RinggridDetector::new(&board_json).unwrap();
         let json_str = wasm_det

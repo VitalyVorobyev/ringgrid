@@ -201,7 +201,6 @@ fn golden_section_finds_quadratic_min() {
 fn estimate_returns_none_for_few_markers() {
     let markers: Vec<MarkerRecord> = vec![];
     let config = SelfUndistortConfig {
-        enable: true,
         min_markers: 6,
         ..Default::default()
     };
@@ -238,7 +237,6 @@ fn estimate_recovers_lambda_synthetic() {
         .collect();
 
     let config = SelfUndistortConfig {
-        enable: true,
         lambda_range: [-5e-6, 5e-6],
         max_evals: 60,
         min_markers: 6,

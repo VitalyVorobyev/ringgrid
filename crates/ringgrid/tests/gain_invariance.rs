@@ -16,7 +16,7 @@ mod support;
 use std::collections::BTreeMap;
 
 use image::{GrayImage, Luma};
-use ringgrid::{DetectedMarker, Detector, MarkerScalePrior, TargetLayout};
+use ringgrid::{DetectConfig, DetectedMarker, Detector, MarkerScalePrior, ScaleMode, TargetLayout};
 use support::blur_scene::{BoardRaster, CenterStats, Radiance, Scene, SceneSpec, radiance, score};
 
 /// Outer ring radius (px) at the image centre.
@@ -56,8 +56,10 @@ fn expose(rad: &Radiance, size: [u32; 2], gain: f64, offset: f64) -> Scene {
 /// Decoded markers away from the image border, by ID.
 fn detect(target: &TargetLayout, scene: &Scene) -> BTreeMap<usize, DetectedMarker> {
     let d = (2.0 * OUTER_RADIUS_PX) as f32;
-    let detector =
-        Detector::with_marker_scale(target.clone(), MarkerScalePrior::new(0.5 * d, 1.6 * d));
+    let detector = Detector::with_config(
+        DetectConfig::from_target(target.clone())
+            .with_scale(ScaleMode::Fixed(MarkerScalePrior::new(0.5 * d, 1.6 * d))),
+    );
     let (w, h) = (
         f64::from(scene.image.width()),
         f64::from(scene.image.height()),

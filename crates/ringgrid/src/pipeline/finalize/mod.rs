@@ -78,7 +78,7 @@ fn annotate_radius_ratios(markers: &mut [MarkerRecord], config: &DetectConfig) {
 /// [`finalize_postmerge`] after all tier outputs have been merged by
 /// `merge_multiscale_markers`.
 ///
-/// Called once per scale tier by `detect_multiscale`.
+/// Called once per scale tier by multi-scale detection.
 pub(super) fn finalize_premerge(
     fit_markers: Vec<MarkerRecord>,
     config: &DetectConfig,
@@ -407,10 +407,8 @@ mod tests {
     }
 
     fn no_global_filter_config() -> DetectConfig {
-        let mut config = DetectConfig {
-            circle_refinement: crate::CircleRefinementMethod::None,
-            ..DetectConfig::default()
-        };
+        let mut config = DetectConfig::default();
+        config.circle_refinement = crate::CircleRefinementMethod::None;
         config.advanced.use_global_filter = false;
         config
     }

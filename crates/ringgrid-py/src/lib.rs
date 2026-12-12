@@ -134,28 +134,48 @@ fn detector_from_json(board_spec_json: &str, config_json: &str) -> PyResult<ring
     Ok(ringgrid::Detector::with_config(config))
 }
 
+/// A detector for `board_spec_json` + `config_json` with the config's scale
+/// mode replaced. The adaptive and multi-scale methods predate
+/// `DetectConfig::scale`; they keep their Python surface by running the
+/// config with the mode they name.
+fn detector_with_scale(
+    board_spec_json: &str,
+    config_json: &str,
+    scale: ringgrid::ScaleMode,
+) -> PyResult<ringgrid::Detector> {
+    let mut detector = detector_from_json(board_spec_json, config_json)?;
+    detector.config_mut().set_scale(scale);
+    Ok(detector)
+}
+
+fn adaptive_scale(hint_diameter_px: Option<f32>) -> ringgrid::ScaleMode {
+    ringgrid::ScaleMode::Adaptive { hint_diameter_px }
+}
+
+/// The mapper a `MapperSpec` describes.
+fn core_mapper(mapper_spec: &MapperSpec) -> Box<dyn ringgrid::PixelMapper> {
+    match *mapper_spec {
+        MapperSpec::Camera {
+            intrinsics,
+            distortion,
+        } => Box::new(ringgrid::CameraModel {
+            intrinsics,
+            distortion,
+        }),
+        MapperSpec::Division { lambda, cx, cy } => {
+            Box::new(ringgrid::DivisionModel::new(lambda, cx, cy))
+        }
+    }
+}
+
 fn detect_with_core_mapper(
     detector: &ringgrid::Detector,
     gray: &GrayImage,
     mapper_spec: &MapperSpec,
 ) -> PyResult<ringgrid::DetectionResult> {
-    match mapper_spec {
-        MapperSpec::Camera {
-            intrinsics,
-            distortion,
-        } => {
-            let camera = ringgrid::CameraModel {
-                intrinsics: *intrinsics,
-                distortion: *distortion,
-            };
-            detector.detect_with_mapper(gray, &camera)
-        }
-        MapperSpec::Division { lambda, cx, cy } => {
-            let mapper = ringgrid::DivisionModel::new(*lambda, *cx, *cy);
-            detector.detect_with_mapper(gray, &mapper)
-        }
-    }
-    .map_err(py_value_error)
+    detector
+        .detect_with_mapper(gray, core_mapper(mapper_spec).as_ref())
+        .map_err(py_value_error)
 }
 
 fn detect_with_core_mapper_diagnostics(
@@ -166,23 +186,9 @@ fn detect_with_core_mapper_diagnostics(
     ringgrid::DetectionResult,
     ringgrid::diagnostics::DetectionDiagnostics,
 )> {
-    match mapper_spec {
-        MapperSpec::Camera {
-            intrinsics,
-            distortion,
-        } => {
-            let camera = ringgrid::CameraModel {
-                intrinsics: *intrinsics,
-                distortion: *distortion,
-            };
-            detector.detect_with_mapper_diagnostics(gray, &camera)
-        }
-        MapperSpec::Division { lambda, cx, cy } => {
-            let mapper = ringgrid::DivisionModel::new(*lambda, *cx, *cy);
-            detector.detect_with_mapper_diagnostics(gray, &mapper)
-        }
-    }
-    .map_err(py_value_error)
+    detector
+        .detect_with_diagnostics(gray, Some(core_mapper(mapper_spec).as_ref()))
+        .map_err(py_value_error)
 }
 
 fn validate_nominal_diameter_hint(nominal_diameter_px: Option<f32>) -> PyResult<Option<f32>> {
@@ -355,6 +361,12 @@ struct DetectorCore {
     config_json: String,
 }
 
+impl DetectorCore {
+    fn with_scale(&self, scale: ringgrid::ScaleMode) -> PyResult<ringgrid::Detector> {
+        detector_with_scale(&self.board_spec_json, &self.config_json, scale)
+    }
+}
+
 #[pymethods]
 impl DetectorCore {
     #[new]
@@ -384,7 +396,7 @@ impl DetectorCore {
         let detector = detector_from_json(&self.board_spec_json, &self.config_json)?;
         let gray = load_gray_image(image_path)?;
         let (result, diagnostics) = detector
-            .detect_with_diagnostics(&gray)
+            .detect_with_diagnostics(&gray, None)
             .map_err(py_value_error)?;
         detection_with_diagnostics_json(result, diagnostics)
     }
@@ -393,7 +405,7 @@ impl DetectorCore {
         let detector = detector_from_json(&self.board_spec_json, &self.config_json)?;
         let gray = gray_image_from_array(image)?;
         let (result, diagnostics) = detector
-            .detect_with_diagnostics(&gray)
+            .detect_with_diagnostics(&gray, None)
             .map_err(py_value_error)?;
         detection_with_diagnostics_json(result, diagnostics)
     }
@@ -477,24 +489,24 @@ impl DetectorCore {
     }
 
     fn detect_adaptive_path(&self, image_path: &str) -> PyResult<String> {
-        let detector = detector_from_json(&self.board_spec_json, &self.config_json)?;
+        let detector = self.with_scale(adaptive_scale(None))?;
         let gray = load_gray_image(image_path)?;
-        let result = detector.detect_adaptive(&gray).map_err(py_value_error)?;
+        let result = detector.detect(&gray).map_err(py_value_error)?;
         serde_json::to_string(&result).map_err(py_value_error)
     }
 
     fn detect_adaptive_array(&self, image: PyReadonlyArrayDyn<'_, u8>) -> PyResult<String> {
-        let detector = detector_from_json(&self.board_spec_json, &self.config_json)?;
+        let detector = self.with_scale(adaptive_scale(None))?;
         let gray = gray_image_from_array(image)?;
-        let result = detector.detect_adaptive(&gray).map_err(py_value_error)?;
+        let result = detector.detect(&gray).map_err(py_value_error)?;
         serde_json::to_string(&result).map_err(py_value_error)
     }
 
     fn detect_adaptive_with_diagnostics_path(&self, image_path: &str) -> PyResult<String> {
-        let detector = detector_from_json(&self.board_spec_json, &self.config_json)?;
+        let detector = self.with_scale(adaptive_scale(None))?;
         let gray = load_gray_image(image_path)?;
         let (result, diagnostics) = detector
-            .detect_adaptive_with_diagnostics(&gray)
+            .detect_with_diagnostics(&gray, None)
             .map_err(py_value_error)?;
         detection_with_diagnostics_json(result, diagnostics)
     }
@@ -503,10 +515,10 @@ impl DetectorCore {
         &self,
         image: PyReadonlyArrayDyn<'_, u8>,
     ) -> PyResult<String> {
-        let detector = detector_from_json(&self.board_spec_json, &self.config_json)?;
+        let detector = self.with_scale(adaptive_scale(None))?;
         let gray = gray_image_from_array(image)?;
         let (result, diagnostics) = detector
-            .detect_adaptive_with_diagnostics(&gray)
+            .detect_with_diagnostics(&gray, None)
             .map_err(py_value_error)?;
         detection_with_diagnostics_json(result, diagnostics)
     }
@@ -517,12 +529,10 @@ impl DetectorCore {
         image_path: &str,
         nominal_diameter_px: Option<f32>,
     ) -> PyResult<String> {
-        let detector = detector_from_json(&self.board_spec_json, &self.config_json)?;
-        let gray = load_gray_image(image_path)?;
         let nominal_diameter_px = validate_nominal_diameter_hint(nominal_diameter_px)?;
-        let result = detector
-            .detect_adaptive_with_hint(&gray, nominal_diameter_px)
-            .map_err(py_value_error)?;
+        let detector = self.with_scale(adaptive_scale(nominal_diameter_px))?;
+        let gray = load_gray_image(image_path)?;
+        let result = detector.detect(&gray).map_err(py_value_error)?;
         serde_json::to_string(&result).map_err(py_value_error)
     }
 
@@ -532,22 +542,18 @@ impl DetectorCore {
         image: PyReadonlyArrayDyn<'_, u8>,
         nominal_diameter_px: Option<f32>,
     ) -> PyResult<String> {
-        let detector = detector_from_json(&self.board_spec_json, &self.config_json)?;
-        let gray = gray_image_from_array(image)?;
         let nominal_diameter_px = validate_nominal_diameter_hint(nominal_diameter_px)?;
-        let result = detector
-            .detect_adaptive_with_hint(&gray, nominal_diameter_px)
-            .map_err(py_value_error)?;
+        let detector = self.with_scale(adaptive_scale(nominal_diameter_px))?;
+        let gray = gray_image_from_array(image)?;
+        let result = detector.detect(&gray).map_err(py_value_error)?;
         serde_json::to_string(&result).map_err(py_value_error)
     }
 
     fn detect_multiscale_path(&self, image_path: &str, tiers_json: &str) -> PyResult<String> {
-        let detector = detector_from_json(&self.board_spec_json, &self.config_json)?;
-        let gray = load_gray_image(image_path)?;
         let tiers = parse_scale_tiers(tiers_json)?;
-        let result = detector
-            .detect_multiscale(&gray, &tiers)
-            .map_err(py_value_error)?;
+        let detector = self.with_scale(ringgrid::ScaleMode::Tiers { tiers })?;
+        let gray = load_gray_image(image_path)?;
+        let result = detector.detect(&gray).map_err(py_value_error)?;
         serde_json::to_string(&result).map_err(py_value_error)
     }
 
@@ -556,12 +562,10 @@ impl DetectorCore {
         image: PyReadonlyArrayDyn<'_, u8>,
         tiers_json: &str,
     ) -> PyResult<String> {
-        let detector = detector_from_json(&self.board_spec_json, &self.config_json)?;
-        let gray = gray_image_from_array(image)?;
         let tiers = parse_scale_tiers(tiers_json)?;
-        let result = detector
-            .detect_multiscale(&gray, &tiers)
-            .map_err(py_value_error)?;
+        let detector = self.with_scale(ringgrid::ScaleMode::Tiers { tiers })?;
+        let gray = gray_image_from_array(image)?;
+        let result = detector.detect(&gray).map_err(py_value_error)?;
         serde_json::to_string(&result).map_err(py_value_error)
     }
 

@@ -88,11 +88,12 @@ pub unsafe extern "C" fn ringgrid_detector_with_marker_scale(
 ) -> RinggridStatus {
     guard(|| {
         let target = parse_target(unsafe { read_cstr(target_json) }?)?;
-        let scale = ringgrid::MarkerScalePrior {
+        let scale = ringgrid::ScaleMode::Fixed(ringgrid::MarkerScalePrior {
             diameter_min_px: min_px,
             diameter_max_px: max_px,
-        };
-        let handle = RinggridDetector::wrap(ringgrid::Detector::with_marker_scale(target, scale));
+        });
+        let config = ringgrid::DetectConfig::from_target(target).with_scale(scale);
+        let handle = RinggridDetector::wrap(ringgrid::Detector::with_config(config));
         unsafe { write_handle(out, handle) }
     })
 }
@@ -109,10 +110,9 @@ pub unsafe extern "C" fn ringgrid_detector_with_marker_diameter(
 ) -> RinggridStatus {
     guard(|| {
         let target = parse_target(unsafe { read_cstr(target_json) }?)?;
-        let handle = RinggridDetector::wrap(ringgrid::Detector::with_marker_diameter_hint(
-            target,
-            diameter_px,
-        ));
+        let config = ringgrid::DetectConfig::from_target(target)
+            .with_scale(ringgrid::ScaleMode::fixed_diameter_px(diameter_px));
+        let handle = RinggridDetector::wrap(ringgrid::Detector::with_config(config));
         unsafe { write_handle(out, handle) }
     })
 }

@@ -41,7 +41,7 @@ pub(crate) fn apply_projective_centers(markers: &mut [MarkerRecord], config: &De
         .advanced
         .projective_center
         .max_correction_shift_px
-        .unwrap_or(f64::from(config.marker_scale.nominal_diameter_px()));
+        .unwrap_or(f64::from(config.marker_scale().nominal_diameter_px()));
 
     let mut n_missing_conics = 0usize;
     let mut n_solver_failed = 0usize;

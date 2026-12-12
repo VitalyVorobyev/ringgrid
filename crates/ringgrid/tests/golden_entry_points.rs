@@ -19,7 +19,8 @@
 //!
 //! Cases are named by what they exercise (`real_adaptive_hint32_projective`),
 //! never by the Rust method, so a case stays comparable when its method is
-//! renamed. The only code that knows how to run a case with the current API
+//! renamed (0.20 re-keyed `single` → `fixed` and `multiscale_*` → `tiers_*`,
+//! the `ScaleMode` names, with every value unchanged). The only code that knows how to run a case with the current API
 //! is the small `run_*` functions below; the snapshot and comparison logic
 //! does not touch the detector API.
 //!
@@ -64,7 +65,7 @@
 //! (`--all-features`) and off (`-p ringgrid` alone).
 //!
 //! Coverage restrictions, chosen to bound runtime: the photometric refinement
-//! is slow, so the four-tier multiscale entry point is run with it only on the
+//! is slow, so the four-tier mode is run with it only on the
 //! synthetic coded scene, and the plain scene is not run through the mapper or
 //! self-undistort entry points (it has no lens distortion).
 
@@ -72,35 +73,43 @@ mod support;
 
 use ringgrid::diagnostics::DetectionDiagnostics;
 use ringgrid::{
-    BoardFrame, CircleRefinementMethod, DetectConfig, DetectionResult, Detector, ScaleTiers,
+    BoardFrame, CircleRefinementMethod, DetectConfig, DetectionResult, Detector, PixelMapper,
+    ScaleMode, ScaleTiers, SelfUndistortConfig,
 };
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use support::golden_scenes::{SceneData, real_scene, synthetic_coded_scene, synthetic_plain_scene};
 
-// ── How each entry point is run with the current API ────────────────────────
+// ── How each case is run with the current API ───────────────────────────────
 //
-// One function per entry point. Each takes the scene and the refinement
-// method and returns the result, plus diagnostics when the entry point has
-// them. These are the only functions later API steps need to rewrite.
+// One function per detection mode. Each takes the scene and the refinement
+// method and returns the result and diagnostics. These are the only functions
+// later API steps need to rewrite.
+//
+// Every mode is configuration (`DetectConfig::scale` / `self_undistort`), so
+// each runner calls both the plain entry point and `detect_with_diagnostics`
+// and requires the two results to agree.
 
 type Run = (DetectionResult, Option<DetectionDiagnostics>);
 
-fn detector(scene: &SceneData, refine: CircleRefinementMethod, self_undistort: bool) -> Detector {
-    let mut config = DetectConfig::from_target(scene.target.clone());
+fn detector(scene: &SceneData, refine: CircleRefinementMethod, scale: ScaleMode) -> Detector {
+    let mut config = DetectConfig::from_target(scene.target.clone()).with_scale(scale);
     config.circle_refinement = refine;
-    config.self_undistort.enable = self_undistort;
     Detector::with_config(config)
 }
 
-fn run_single(scene: &SceneData, refine: CircleRefinementMethod) -> Run {
-    let det = detector(scene, refine, false);
+/// Run `det` through `detect` (or `detect_with_mapper`) and
+/// `detect_with_diagnostics`, requiring the same result from both.
+fn run_both(det: &Detector, scene: &SceneData, mapper: Option<&dyn PixelMapper>) -> Run {
     let (result, diagnostics) = det
-        .detect_with_diagnostics(&scene.image)
+        .detect_with_diagnostics(&scene.image, mapper)
         .expect("detect_with_diagnostics");
-    // `detect` is the same pipeline without the diagnostics half.
-    let plain = det.detect(&scene.image).expect("detect");
+    let plain = match mapper {
+        Some(mapper) => det.detect_with_mapper(&scene.image, mapper),
+        None => det.detect(&scene.image),
+    }
+    .expect("detect");
     assert_eq!(
         serde_json::to_string(&plain).unwrap(),
         serde_json::to_string(&result).unwrap(),
@@ -109,54 +118,51 @@ fn run_single(scene: &SceneData, refine: CircleRefinementMethod) -> Run {
     (result, Some(diagnostics))
 }
 
+fn run_fixed(scene: &SceneData, refine: CircleRefinementMethod) -> Run {
+    run_both(&detector(scene, refine, ScaleMode::default()), scene, None)
+}
+
 fn run_adaptive(scene: &SceneData, refine: CircleRefinementMethod) -> Run {
-    let det = detector(scene, refine, false);
-    let (result, diagnostics) = det
-        .detect_adaptive_with_diagnostics(&scene.image)
-        .expect("detect_adaptive_with_diagnostics");
-    let plain = det.detect_adaptive(&scene.image).expect("detect_adaptive");
-    assert_eq!(
-        serde_json::to_string(&plain).unwrap(),
-        serde_json::to_string(&result).unwrap(),
-        "detect_adaptive and its diagnostics variant disagree"
-    );
-    (result, Some(diagnostics))
+    let scale = ScaleMode::Adaptive {
+        hint_diameter_px: None,
+    };
+    run_both(&detector(scene, refine, scale), scene, None)
 }
 
 fn run_adaptive_hint32(scene: &SceneData, refine: CircleRefinementMethod) -> Run {
-    let result = detector(scene, refine, false)
-        .detect_adaptive_with_hint(&scene.image, Some(32.0))
-        .expect("detect_adaptive_with_hint");
-    (result, None)
+    let scale = ScaleMode::Adaptive {
+        hint_diameter_px: Some(32.0),
+    };
+    run_both(&detector(scene, refine, scale), scene, None)
 }
 
-fn run_multiscale_two_tier(scene: &SceneData, refine: CircleRefinementMethod) -> Run {
-    let result = detector(scene, refine, false)
-        .detect_multiscale(&scene.image, &ScaleTiers::two_tier_standard())
-        .expect("detect_multiscale");
-    (result, None)
+fn run_tiers_two_tier(scene: &SceneData, refine: CircleRefinementMethod) -> Run {
+    let scale = ScaleMode::Tiers {
+        tiers: ScaleTiers::two_tier_standard(),
+    };
+    run_both(&detector(scene, refine, scale), scene, None)
 }
 
-fn run_multiscale_four_tier(scene: &SceneData, refine: CircleRefinementMethod) -> Run {
-    let result = detector(scene, refine, false)
-        .detect_multiscale(&scene.image, &ScaleTiers::four_tier_wide())
-        .expect("detect_multiscale");
-    (result, None)
+fn run_tiers_four_tier(scene: &SceneData, refine: CircleRefinementMethod) -> Run {
+    let scale = ScaleMode::Tiers {
+        tiers: ScaleTiers::four_tier_wide(),
+    };
+    run_both(&detector(scene, refine, scale), scene, None)
 }
 
 fn run_mapper(scene: &SceneData, refine: CircleRefinementMethod) -> Run {
     let camera = scene.camera.expect("mapper case needs a camera");
-    let (result, diagnostics) = detector(scene, refine, false)
-        .detect_with_mapper_diagnostics(&scene.image, &camera)
-        .expect("detect_with_mapper_diagnostics");
-    (result, Some(diagnostics))
+    run_both(
+        &detector(scene, refine, ScaleMode::default()),
+        scene,
+        Some(&camera),
+    )
 }
 
 fn run_self_undistort(scene: &SceneData, refine: CircleRefinementMethod) -> Run {
-    let (result, diagnostics) = detector(scene, refine, true)
-        .detect_with_diagnostics(&scene.image)
-        .expect("detect_with_diagnostics (self-undistort)");
-    (result, Some(diagnostics))
+    let mut det = detector(scene, refine, ScaleMode::default());
+    det.config_mut().self_undistort = Some(SelfUndistortConfig::default());
+    run_both(&det, scene, None)
 }
 
 // ── The case table ──────────────────────────────────────────────────────────
@@ -188,13 +194,13 @@ impl SceneId {
 
 type Runner = fn(&SceneData, CircleRefinementMethod) -> Run;
 
-/// Every entry point: its case-name infix and how to run it.
+/// Every detection mode: its case-name infix and how to run it.
 const ENTRY_POINTS: [(&str, Runner); 7] = [
-    ("single", run_single),
+    ("fixed", run_fixed),
     ("adaptive", run_adaptive),
     ("adaptive_hint32", run_adaptive_hint32),
-    ("multiscale_two_tier", run_multiscale_two_tier),
-    ("multiscale_four_tier", run_multiscale_four_tier),
+    ("tiers_two_tier", run_tiers_two_tier),
+    ("tiers_four_tier", run_tiers_four_tier),
     ("mapper", run_mapper),
     ("self_undistort", run_self_undistort),
 ];
@@ -222,9 +228,7 @@ fn is_meaningful(scene: SceneId, entry: &str, refine: &str) -> bool {
     }
     // Photometric is slow; the four-tier pass runs it only on the synthetic
     // coded scene (where it is still exercised end to end).
-    !(refine == "photometric"
-        && entry == "multiscale_four_tier"
-        && scene != SceneId::SyntheticCoded)
+    !(refine == "photometric" && entry == "tiers_four_tier" && scene != SceneId::SyntheticCoded)
 }
 
 /// Cases whose full result + diagnostics are stored. The rest keep the digest
@@ -232,10 +236,10 @@ fn is_meaningful(scene: SceneId, entry: &str, refine: &str) -> bool {
 fn stores_full(scene: SceneId, entry: &str, refine: &str) -> bool {
     matches!(
         (scene, entry, refine),
-        (SceneId::Real, "single", "projective")
+        (SceneId::Real, "fixed", "projective")
             | (SceneId::SyntheticCoded, "mapper", "projective")
             | (SceneId::SyntheticCoded, "self_undistort", "projective")
-            | (SceneId::SyntheticPlain, "single", "photometric")
+            | (SceneId::SyntheticPlain, "fixed", "photometric")
     )
 }
 

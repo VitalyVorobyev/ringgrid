@@ -26,7 +26,7 @@ use std::path::PathBuf;
 
 use image::GrayImage;
 use precision::{Boards, Case, Score, Truth, catalogue, render_case, score, summary};
-use ringgrid::{CircleRefinementMethod, DetectConfig, Detector, MarkerScalePrior};
+use ringgrid::{CircleRefinementMethod, DetectConfig, Detector, MarkerScalePrior, ScaleMode};
 use serde_json::Value;
 
 fn detect_json(case: &Case, image: &GrayImage) -> Value {
@@ -369,11 +369,13 @@ fn precision_inspect() {
         }
     }
     let [lo, hi] = case.diameter_range();
-    let detector = Detector::with_marker_scale(
-        case.board.layout(),
-        MarkerScalePrior::new(lo as f32, hi as f32),
-    );
-    let (result, diag) = detector.detect_with_diagnostics(&image).expect("detect");
+    let detector =
+        Detector::with_config(DetectConfig::from_target(case.board.layout()).with_scale(
+            ScaleMode::Fixed(MarkerScalePrior::new(lo as f32, hi as f32)),
+        ));
+    let (result, diag) = detector
+        .detect_with_diagnostics(&image, None)
+        .expect("detect");
     let det = serde_json::to_value(&result).expect("json");
     println!("{name}: {}", summary(&score(&truth, &det)));
     for (m, d) in result.detected_markers.iter().zip(&diag.markers) {
@@ -406,10 +408,9 @@ fn precision_inspect() {
 /// `projective-center`, `none`; the configuration default when unset).
 fn case_detector(case: &Case) -> Detector {
     let [lo, hi] = case.diameter_range();
-    let mut config = DetectConfig::from_target_and_scale_prior(
-        case.board.layout(),
+    let mut config = DetectConfig::from_target(case.board.layout()).with_scale(ScaleMode::Fixed(
         MarkerScalePrior::new(lo as f32, hi as f32),
-    );
+    ));
     if let Ok(name) = std::env::var("RINGGRID_PRECISION_REFINE") {
         config.circle_refinement = match name.as_str() {
             "photometric" => CircleRefinementMethod::Photometric,
@@ -903,7 +904,7 @@ fn precision_inner_coverage() {
         }
         let mut d = case_detector(case);
         d.config_mut().circle_refinement = ringgrid::CircleRefinementMethod::None;
-        let (raw, diag) = d.detect_with_diagnostics(&image).expect("detect");
+        let (raw, diag) = d.detect_with_diagnostics(&image, None).expect("detect");
         let mut d = case_detector(case);
         d.config_mut().advanced.geometric_verify = false;
         let no_verify = correct_cells(&truth, &d.detect(&image).expect("detect"));
@@ -1020,7 +1021,7 @@ fn precision_quality_dump() {
     for (si, case) in in_range_cases().iter().enumerate() {
         let (image, truth) = render_case(case, &mut boards);
         let (result, diag) = case_detector(case)
-            .detect_with_diagnostics(&image)
+            .detect_with_diagnostics(&image, None)
             .expect("detect");
         let n_vis = truth.cells.iter().filter(|c| c.visible).count();
         writeln!(

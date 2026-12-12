@@ -1,7 +1,7 @@
 //! Inner-edge recovery under a focus gradient: a coded view whose blur grows
 //! from sharp at the top to strongly defocused at the bottom (a tilted,
 //! Scheimpflug-like plane of focus, as in the rtv3d captures), detected
-//! through `detect_adaptive` with the default config.
+//! with `ScaleMode::Adaptive` and otherwise the default config.
 //!
 //! Blur merges each ring stroke's two edges, so the inner edge's derivative
 //! peak moves towards the centre (and the outer edge's outwards): the
@@ -19,7 +19,7 @@
 
 mod support;
 
-use ringgrid::{Detector, TargetLayout};
+use ringgrid::{DetectConfig, Detector, ScaleMode, TargetLayout};
 use support::blur_scene::{BlurForm, BoardRaster, Psf, SceneSpec, render, score};
 
 /// Outer ring radius (px) at the image centre.
@@ -48,8 +48,11 @@ fn defocused_rings_keep_their_inner_edge() {
     };
     let scene = render(&BoardRaster::new(target.clone()), &spec);
 
-    let result = Detector::new(target.clone())
-        .detect_adaptive(&scene.image)
+    let config = DetectConfig::from_target(target.clone()).with_scale(ScaleMode::Adaptive {
+        hint_diameter_px: None,
+    });
+    let result = Detector::with_config(config)
+        .detect(&scene.image)
         .expect("detect");
     let stats = score(&scene, &target, &result.detected_markers, false);
     println!(

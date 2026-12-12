@@ -533,12 +533,14 @@ mod tests {
         };
         let img = draw_eccentric_ring(200, 180, truth);
         let mut cfg = DetectConfig::from_target(crate::TargetLayout::rect_24x24());
-        cfg.set_marker_scale_prior(crate::MarkerScalePrior::new(40.0, 140.0));
+        cfg.set_scale(crate::ScaleMode::Fixed(crate::MarkerScalePrior::new(
+            40.0, 140.0,
+        )));
         let center = [truth.cx as f32, truth.cy as f32];
         let out = fit_outer_candidate_from_prior(
             &img,
             center,
-            cfg.marker_scale.nominal_outer_radius_px(),
+            cfg.marker_scale().nominal_outer_radius_px(),
             &cfg,
             None,
         )

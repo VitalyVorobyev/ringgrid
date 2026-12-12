@@ -10,8 +10,8 @@
 use jsonschema::Validator;
 use ringgrid::{
     CodebookProfile, CodedRingSpec, DetectConfig, HexGeometry, LatticeGeometry, MarkerCoding,
-    MarkerScalePrior, OriginDots, PageOrientation, PageSize, PageSpec, RingGeometry, TargetLayout,
-    TargetRenderOptions, target_spec_schema,
+    MarkerScalePrior, OriginDots, PageOrientation, PageSize, PageSpec, RingGeometry, ScaleMode,
+    ScaleTiers, SelfUndistortConfig, TargetLayout, TargetRenderOptions, target_spec_schema,
 };
 use schemars::schema_for;
 use serde_json::{Value, json};
@@ -71,20 +71,37 @@ fn board_derived_detect_configs_validate() {
         let config = DetectConfig::from_target(target.clone());
         assert_valid(&v, &config_value(&config), &format!("from_target({name})"));
 
-        let config = DetectConfig::from_target_and_marker_diameter(target.clone(), 32.0);
+        let config = DetectConfig::from_target(target.clone())
+            .with_scale(ScaleMode::fixed_diameter_px(32.0));
         assert_valid(
             &v,
             &config_value(&config),
-            &format!("from_target_and_marker_diameter({name}, 32)"),
+            &format!("fixed_diameter_px({name}, 32)"),
         );
 
-        let config =
-            DetectConfig::from_target_and_scale_prior(target, MarkerScalePrior::new(20.0, 60.0));
+        let config = DetectConfig::from_target(target.clone())
+            .with_scale(ScaleMode::Fixed(MarkerScalePrior::new(20.0, 60.0)));
         assert_valid(
             &v,
             &config_value(&config),
-            &format!("from_target_and_scale_prior({name})"),
+            &format!("Fixed(20..60) ({name})"),
         );
+
+        for scale in [
+            ScaleMode::Adaptive {
+                hint_diameter_px: None,
+            },
+            ScaleMode::Adaptive {
+                hint_diameter_px: Some(32.0),
+            },
+            ScaleMode::Tiers {
+                tiers: ScaleTiers::four_tier_wide(),
+            },
+        ] {
+            let mut config = DetectConfig::from_target(target.clone()).with_scale(scale.clone());
+            config.self_undistort = Some(SelfUndistortConfig::default());
+            assert_valid(&v, &config_value(&config), &format!("{scale:?} ({name})"));
+        }
     }
 }
 
@@ -110,8 +127,12 @@ fn non_default_variants_and_overlays_validate() {
         // A partial overlay is a valid document.
         json!({}),
         json!({ "advanced": { "completion": { "enable": false } } }),
-        json!({ "marker_scale": { "diameter_min_px": 20.0, "diameter_max_px": 80.0 }, "require_complete_board": true }),
-        json!({ "self_undistort": { "enable": true, "lambda_range": [-1e-6, 1e-6] } }),
+        json!({ "scale": { "mode": "fixed", "diameter_min_px": 20.0, "diameter_max_px": 80.0 } }),
+        json!({ "scale": { "mode": "adaptive" } }),
+        json!({ "scale": { "mode": "adaptive", "hint_diameter_px": 32.0 } }),
+        json!({ "scale": { "mode": "tiers", "tiers": [{ "prior": { "diameter_min_px": 8.0, "diameter_max_px": 24.0 } }] } }),
+        json!({ "self_undistort": { "lambda_range": [-1e-6, 1e-6] } }),
+        json!({ "self_undistort": null }),
     ] {
         assert_valid(&v, &doc, "overlay");
         // The library must accept every document the schema accepts.
@@ -127,9 +148,36 @@ fn detect_config_schema_rejects_invalid_documents() {
     for (what, doc) in [
         (
             "string for a number",
-            json!({ "marker_scale": { "diameter_min_px": "big" } }),
+            json!({ "scale": { "mode": "fixed", "diameter_min_px": "big" } }),
         ),
-        ("number for a bool", json!({ "require_complete_board": 1 })),
+        (
+            "number for a bool",
+            json!({ "advanced": { "geometric_verify": 1 } }),
+        ),
+        (
+            "unknown scale mode",
+            json!({ "scale": { "mode": "multiscale" } }),
+        ),
+        (
+            "key of another scale mode",
+            json!({ "scale": { "mode": "adaptive", "diameter_min_px": 20.0 } }),
+        ),
+        (
+            "tiers without tiers",
+            json!({ "scale": { "mode": "tiers" } }),
+        ),
+        (
+            "removed marker_scale",
+            json!({ "marker_scale": { "diameter_min_px": 20.0 } }),
+        ),
+        (
+            "removed require_complete_board",
+            json!({ "require_complete_board": true }),
+        ),
+        (
+            "removed self_undistort.enable",
+            json!({ "self_undistort": { "enable": true } }),
+        ),
         (
             "unknown enum value",
             json!({ "circle_refinement": "Sideways" }),
@@ -489,7 +537,7 @@ fn render_options_schema_rejects_invalid_documents() {
     }
 }
 
-/// Fields the schema marks `readOnly` are re-derived from `marker_scale` and the
+/// Fields the schema marks `readOnly` are re-derived from the `scale` prior and the
 /// target whenever a config is loaded, so a form must not offer them as inputs.
 /// This pins both halves: the annotation is present, and the claim is true.
 #[test]

@@ -7,7 +7,7 @@ mod stages;
 
 pub use fit::{InnerFitConfig, OuterFitConfig};
 pub use scale::{
-    CircleRefinementMethod, MarkerScalePrior, ProposalDownscale, ScaleTier, ScaleTiers,
+    CircleRefinementMethod, MarkerScalePrior, ProposalDownscale, ScaleMode, ScaleTier, ScaleTiers,
 };
 pub use stages::{
     CompletionConfig, IdCorrectionConfig, InnerAsOuterRecoveryConfig, PhotometricConfig,
@@ -70,13 +70,13 @@ pub(crate) fn derive_proposal_config(
     feature = "schemars",
     schemars(
         title = "advanced detector configuration",
-        description = "Per-stage tuning parameters of the detection pipeline (proposals, edge sampling, ellipse fitting, decoding, ID correction, completion). Most users never need to change them; several defaults are derived from the target layout and `marker_scale`, see the top-level description."
+        description = "Per-stage tuning parameters of the detection pipeline (proposals, edge sampling, ellipse fitting, decoding, ID correction, completion). Most users never need to change them; several defaults are derived from the target layout and `scale`, see the top-level description."
     )
 )]
 #[serde(default)]
 #[non_exhaustive]
 pub struct AdvancedDetectConfig {
-    /// Outer edge estimation configuration (anchored on `marker_scale`).
+    /// Outer edge estimation configuration (anchored on the scale prior).
     pub outer_estimation: OuterEstimationConfig,
     /// Proposal generation configuration.
     pub proposal: ProposalConfig,
@@ -99,11 +99,11 @@ pub struct AdvancedDetectConfig {
     /// Homography-guided completion controls.
     pub completion: CompletionConfig,
     /// Minimum semi-axis for a valid outer ellipse.
-    /// Derived from `marker_scale` by the config constructors; do not set directly.
+    /// Derived from the scale prior by [`DetectConfig::set_scale`]; not settable.
     #[serde(skip)]
     pub(crate) min_semi_axis: f64,
     /// Maximum semi-axis for a valid outer ellipse.
-    /// Derived from `marker_scale` by the config constructors; do not set directly.
+    /// Derived from the scale prior by [`DetectConfig::set_scale`]; not settable.
     #[serde(skip)]
     pub(crate) max_semi_axis: f64,
     /// Maximum major/minor axis ratio (`a/b`, dimensionless) of a valid outer ellipse; fits above it are rejected.
@@ -181,35 +181,46 @@ impl Default for AdvancedDetectConfig {
 
 /// Top-level detection configuration.
 ///
-/// Holds the durable user choices that shape detection: target layout, marker
-/// scale prior, center-refinement method, and self-undistort policy. All
-/// per-stage tuning lives under [`AdvancedDetectConfig`] in the `advanced`
-/// field.
+/// Holds the durable user choices that shape detection: target layout, scale
+/// strategy ([`ScaleMode`]), center-refinement method, and self-undistort
+/// policy. All per-stage tuning lives under [`AdvancedDetectConfig`] in the
+/// `advanced` field. Every [`Detector`](crate::Detector) entry point honours
+/// every field; a combination the pipeline does not implement is rejected
+/// with [`DetectError::UnsupportedMode`](crate::DetectError::UnsupportedMode),
+/// never ignored.
 ///
-/// Use one of the recommended constructors rather than constructing directly:
+/// Build one with [`DetectConfig::from_target`] (fixed default scale prior)
+/// and select the scale strategy with [`DetectConfig::with_scale`] /
+/// [`DetectConfig::set_scale`]:
 ///
-/// - [`DetectConfig::from_target`] — default scale prior
-/// - [`DetectConfig::from_target_and_scale_prior`] — explicit scale range
-/// - [`DetectConfig::from_target_and_marker_diameter`] — fixed diameter hint
+/// ```
+/// use ringgrid::{DetectConfig, ScaleMode, TargetLayout};
 ///
-/// These constructors auto-derive scale-dependent parameters (proposal radii,
-/// edge search windows, validation bounds) from the target geometry and marker
-/// scale prior. Individual fields can be tuned after construction.
+/// let config = DetectConfig::from_target(TargetLayout::default_hex())
+///     .with_scale(ScaleMode::fixed_diameter_px(32.0));
+/// assert_eq!(config.scale(), &ScaleMode::fixed_diameter_px(32.0));
+/// ```
+///
+/// These derive the scale-dependent parameters (proposal radii, edge search
+/// windows, validation bounds) from the target geometry and scale prior.
+/// Individual fields can be tuned after construction.
 ///
 /// A `DetectConfig` deserialized from JSON has a default `target` (the target
 /// layout is not serialized) and zeroed derived bounds. Call
 /// [`DetectConfig::with_target`] to attach the real target layout and
-/// re-derive all scale- and geometry-coupled parameters.
+/// re-derive all scale- and geometry-coupled parameters. Unknown top-level
+/// keys (including the removed `marker_scale` and `require_complete_board`)
+/// are rejected.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
 #[cfg_attr(
     feature = "schemars",
     schemars(
         title = "ringgrid detector configuration",
-        description = "Detector configuration: marker scale prior, center refinement, self-undistort controls and per-stage tuning under `advanced`. Every field is optional; omitted fields keep their defaults. The target layout is not part of this object. Defaults are board-dependent: scale- and geometry-coupled values (proposal radii, edge search windows, ellipse bounds, completion ROI, code-band ratio, expected inner radius, codebook profile) are derived from the target layout and `marker_scale`, and the defaults embedded in this schema are those of the default hex target. Use `DetectConfig::from_target` (or `default_config_json(board_json)` in the WebAssembly package) to obtain the defaults for a specific board."
+        description = "Detector configuration: scale strategy, center refinement, self-undistort controls and per-stage tuning under `advanced`. Every field is optional; omitted fields keep their defaults. The target layout is not part of this object. Defaults are board-dependent: scale- and geometry-coupled values (proposal radii, edge search windows, ellipse bounds, completion ROI, code-band ratio, expected inner radius, codebook profile) are derived from the target layout and the `fixed` scale prior (the default prior for the `adaptive` and `tiers` modes, whose tiers derive their own), and the defaults embedded in this schema are those of the default hex target. Use `DetectConfig::from_target` (or `default_config_json(board_json)` in the WebAssembly package) to obtain the defaults for a specific board."
     )
 )]
-#[serde(default)]
+#[serde(default, deny_unknown_fields)]
 #[non_exhaustive]
 pub struct DetectConfig {
     /// Target layout: marker cell positions and geometry.
@@ -217,63 +228,59 @@ pub struct DetectConfig {
     /// Not serialized — supply it via a constructor or [`DetectConfig::with_target`].
     #[serde(skip)]
     pub target: TargetLayout,
-    /// Expected marker outer-diameter range `[diameter_min_px, diameter_max_px]` in working-frame pixels; scale-dependent stage parameters are derived from it.
-    pub marker_scale: MarkerScalePrior,
+    /// Scale strategy: `fixed` (one pass for a marker outer-diameter range in working-frame pixels, from which the scale-dependent stage parameters are derived; the default, 14-66 px), `adaptive` (robust search for an unknown size, optionally around `hint_diameter_px`) or `tiers` (an explicit multi-scale tier set). `adaptive` and `tiers` cannot be combined with `self_undistort` or a pixel mapper.
+    //
+    // Private so that changing it always re-derives the scale-dependent
+    // parameters: read it with `scale()`, set it with `set_scale` /
+    // `with_scale`.
+    scale: ScaleMode,
     /// Center-correction strategy applied after local fits are accepted: `None` keeps the outer-ellipse centers; `ProjectiveCenter` (the default) recovers unbiased centers from the inner/outer conics; `Photometric` runs on top of projective-center correction and fits each marker's pixels with a model of the blurred printed pattern, which is opt-in because it costs milliseconds per marker. With `Photometric` the returned homography and its RANSAC statistics are refit from the refined centers.
     pub circle_refinement: CircleRefinementMethod,
     /// Minimum [`DetectedMarker::confidence`](crate::DetectedMarker::confidence) (0 to 1) of a reported marker: the one knob trading recall for centre accuracy. Applied once, to the finished result (after any refinement); markers below it are not reported and the homography is refit from those kept. `0` reports every marker that passed the detector's gates. Rings below it still serve as lattice evidence (labeling, anchoring, homography support).
     pub min_confidence: f32,
-    /// Self-undistort (division-model lens distortion) estimation controls; disabled by default.
-    pub self_undistort: SelfUndistortConfig,
-    /// Require the full board for detection success.
-    ///
-    /// When `true`, [`Detector::detect`](crate::Detector::detect) returns
-    /// [`DetectError::IncompleteBoard`](crate::DetectError::IncompleteBoard) if
-    /// grid assignment ran but not every target cell was labeled. Default
-    /// `false`: an incomplete board is reported non-fatally via
-    /// [`DetectionResult::board_complete`](crate::DetectionResult::board_complete),
-    /// with the partial marker set still returned. Most meaningful for plain
-    /// (uncoded) targets without origin dots, whose only success criterion is
-    /// full-board detection.
-    pub require_complete_board: bool,
+    /// Self-undistort: when set, a division-model lens distortion is estimated from a baseline pass and, if it helps, detection re-runs with it. `null` (the default) turns it off. Requires the `fixed` scale mode and no pixel mapper.
+    pub self_undistort: Option<SelfUndistortConfig>,
     /// Advanced per-stage tuning parameters.
     pub advanced: AdvancedDetectConfig,
 }
 
 impl DetectConfig {
-    /// Build a configuration with scale-dependent parameters derived from a
-    /// marker diameter range and a runtime target layout.
+    /// Build a configuration for a target layout with the default scale
+    /// strategy ([`ScaleMode::Fixed`] with [`MarkerScalePrior::default`]),
+    /// deriving the geometry- and scale-coupled parameters.
     ///
-    /// This is the recommended constructor for library users. After calling it,
+    /// This is the recommended constructor for library users. Chain
+    /// [`with_scale`](Self::with_scale) to pick another scale strategy;
     /// individual fields can be overridden as needed.
-    pub fn from_target_and_scale_prior(
-        target: impl Into<TargetLayout>,
-        marker_scale: MarkerScalePrior,
-    ) -> Self {
-        let mut cfg = Self {
-            target: target.into(),
-            marker_scale: marker_scale.normalized(),
-            ..Default::default()
-        };
-        apply_target_geometry_priors(&mut cfg);
-        apply_marker_scale_prior(&mut cfg);
-        cfg
-    }
-
-    /// Build a configuration from target layout and default marker scale prior.
     pub fn from_target(target: impl Into<TargetLayout>) -> Self {
-        Self::from_target_and_scale_prior(target, MarkerScalePrior::default())
+        Self::default().with_target(target)
     }
 
-    /// Build a configuration from target layout and a fixed marker diameter hint.
-    pub fn from_target_and_marker_diameter(
-        target: impl Into<TargetLayout>,
-        diameter_px: f32,
-    ) -> Self {
-        Self::from_target_and_scale_prior(
-            target,
-            MarkerScalePrior::from_nominal_diameter_px(diameter_px),
-        )
+    /// The scale strategy.
+    pub fn scale(&self) -> &ScaleMode {
+        &self.scale
+    }
+
+    /// Set the scale strategy and re-derive all scale-coupled parameters.
+    ///
+    /// A [`ScaleMode::Fixed`] prior is normalized
+    /// ([`MarkerScalePrior::normalized`]).
+    pub fn set_scale(&mut self, scale: ScaleMode) {
+        self.scale = scale;
+        apply_marker_scale_prior(self);
+    }
+
+    /// [`set_scale`](Self::set_scale) by value, for chaining after a
+    /// constructor.
+    pub fn with_scale(mut self, scale: ScaleMode) -> Self {
+        self.set_scale(scale);
+        self
+    }
+
+    /// The prior this config's own scale-coupled parameters are derived from
+    /// (see [`ScaleMode::base_prior`]).
+    pub(crate) fn marker_scale(&self) -> MarkerScalePrior {
+        self.scale.base_prior()
     }
 
     /// Attach a target layout and re-derive all scale- and geometry-coupled
@@ -319,17 +326,6 @@ impl DetectConfig {
         Ok(config.with_target(self.target.clone()))
     }
 
-    /// Update marker scale prior and re-derive all scale-coupled parameters.
-    pub fn set_marker_scale_prior(&mut self, marker_scale: MarkerScalePrior) {
-        self.marker_scale = marker_scale.normalized();
-        apply_marker_scale_prior(self);
-    }
-
-    /// Update marker scale prior from a fixed marker diameter hint.
-    pub fn set_marker_diameter_hint_px(&mut self, diameter_px: f32) {
-        self.set_marker_scale_prior(MarkerScalePrior::from_nominal_diameter_px(diameter_px));
-    }
-
     #[cfg(test)]
     fn proposal_spacing_ratio(&self) -> f32 {
         proposal_spacing_ratio_for_target(&self.target)
@@ -337,22 +333,30 @@ impl DetectConfig {
 
     #[cfg(test)]
     fn proposal_spacing_min_px(&self) -> f32 {
-        let [d_min, _] = self.marker_scale.diameter_range_px();
+        let [d_min, _] = self.marker_scale().diameter_range_px();
         self.proposal_spacing_ratio() * d_min
     }
 
     #[cfg(test)]
     fn proposal_spacing_max_px(&self) -> f32 {
-        let [_, d_max] = self.marker_scale.diameter_range_px();
+        let [_, d_max] = self.marker_scale().diameter_range_px();
         self.proposal_spacing_ratio() * d_max
     }
 }
 
 /// Recursively merge `overlay` into `base`: objects merge key-by-key, all
 /// other values replace.
+///
+/// An internally tagged object (a [`ScaleMode`]) whose overlay names a
+/// different `mode` replaces the base object instead: the base variant's
+/// fields mean nothing to the new one.
 fn merge_json_value(base: &mut serde_json::Value, overlay: serde_json::Value) {
     match (base, overlay) {
-        (serde_json::Value::Object(base_obj), serde_json::Value::Object(overlay_obj)) => {
+        (serde_json::Value::Object(base_obj), serde_json::Value::Object(overlay_obj))
+            if overlay_obj
+                .get(SCALE_MODE_TAG)
+                .is_none_or(|mode| base_obj.get(SCALE_MODE_TAG) == Some(mode)) =>
+        {
             for (key, overlay_value) in overlay_obj {
                 match base_obj.get_mut(&key) {
                     Some(base_value) => merge_json_value(base_value, overlay_value),
@@ -365,6 +369,9 @@ fn merge_json_value(base: &mut serde_json::Value, overlay: serde_json::Value) {
         (base_slot, overlay_value) => *base_slot = overlay_value,
     }
 }
+
+/// The tag key of [`ScaleMode`]'s JSON form.
+const SCALE_MODE_TAG: &str = "mode";
 
 /// Rename pre-0.8 config keys in an overlay to their current spellings.
 ///
@@ -393,11 +400,10 @@ impl Default for DetectConfig {
     fn default() -> Self {
         let mut cfg = Self {
             target: TargetLayout::default_hex(),
-            marker_scale: MarkerScalePrior::default(),
+            scale: ScaleMode::default(),
             circle_refinement: CircleRefinementMethod::default(),
             min_confidence: DEFAULT_MIN_CONFIDENCE,
-            self_undistort: SelfUndistortConfig::default(),
-            require_complete_board: false,
+            self_undistort: None,
             advanced: AdvancedDetectConfig::default(),
         };
         apply_target_geometry_priors(&mut cfg);
@@ -406,13 +412,19 @@ impl Default for DetectConfig {
     }
 }
 
+/// Derive the scale-coupled parameters from the config's base prior
+/// ([`ScaleMode::base_prior`]), normalizing a [`ScaleMode::Fixed`] prior in
+/// place.
 fn apply_marker_scale_prior(config: &mut DetectConfig) {
-    config.marker_scale = config.marker_scale.normalized();
-    let [d_min, d_max] = config.marker_scale.diameter_range_px();
+    if let ScaleMode::Fixed(prior) = &mut config.scale {
+        *prior = prior.normalized();
+    }
+    let marker_scale = config.marker_scale();
+    let [d_min, d_max] = marker_scale.diameter_range_px();
     let outer_radius_min_px = d_min * 0.5;
     let outer_radius_max_px = d_max * 0.5;
     let adv = &mut config.advanced;
-    adv.proposal = derive_proposal_config(&config.target, config.marker_scale, &adv.proposal);
+    adv.proposal = derive_proposal_config(&config.target, marker_scale, &adv.proposal);
 
     // Edge sampling range
     adv.edge_sample.r_max = outer_radius_max_px * 2.0;
@@ -475,7 +487,7 @@ mod tests {
         let cfg = DetectConfig::from_target(TargetLayout::default_hex());
         let spacing_ratio =
             cfg.target.min_center_spacing_mm() / (2.0 * cfg.target.ring().outer_radius_mm);
-        let [d_min, d_max] = cfg.marker_scale.diameter_range_px();
+        let [d_min, d_max] = cfg.marker_scale().diameter_range_px();
         let spacing_min_px = spacing_ratio * d_min;
         let spacing_max_px = spacing_ratio * d_max;
         let outer_radius_max_px = 0.5 * d_max;
@@ -496,7 +508,8 @@ mod tests {
 
     #[test]
     fn fixed_marker_hint_keeps_spacing_aware_seed_distance() {
-        let cfg = DetectConfig::from_target_and_marker_diameter(TargetLayout::default_hex(), 32.0);
+        let cfg = DetectConfig::from_target(TargetLayout::default_hex())
+            .with_scale(ScaleMode::fixed_diameter_px(32.0));
         assert!((cfg.advanced.proposal.r_min - 6.928203).abs() < 1.0e-5);
         assert!((cfg.advanced.proposal.r_max - 20.784609).abs() < 1.0e-5);
         assert!((cfg.advanced.proposal.min_distance - 39.259_815).abs() < 1.0e-5);
@@ -505,11 +518,12 @@ mod tests {
     #[test]
     fn detect_config_json_roundtrip_preserves_effective_config() {
         let target = TargetLayout::default_hex();
-        let mut original = DetectConfig::from_target_and_marker_diameter(target.clone(), 32.0);
+        let mut original = DetectConfig::from_target(target.clone())
+            .with_scale(ScaleMode::fixed_diameter_px(32.0));
         original.circle_refinement = CircleRefinementMethod::None;
         original.advanced.completion.enable = false;
         original.advanced.id_correction.max_iters = 9;
-        original.self_undistort.enable = true;
+        original.self_undistort = Some(SelfUndistortConfig::default());
 
         let json = serde_json::to_string(&original).expect("serialize DetectConfig");
         let deserialized: DetectConfig =
@@ -527,9 +541,10 @@ mod tests {
             original.advanced.id_correction.max_iters
         );
         assert_eq!(
-            restored.self_undistort.enable,
-            original.self_undistort.enable
+            restored.self_undistort.is_some(),
+            original.self_undistort.is_some()
         );
+        assert_eq!(restored.scale(), original.scale());
         // Scale-derived fields match because with_target re-runs derivation.
         assert!(
             (restored.advanced.proposal.r_min - original.advanced.proposal.r_min).abs() < 1.0e-6
@@ -610,5 +625,186 @@ mod tests {
         let whole: DetectConfig =
             serde_json::from_value(overlay).expect("pre-removal document must keep loading");
         assert_eq!(whole.advanced.seed_proposals.max_seeds, Some(64));
+    }
+    /// Each `ScaleMode` JSON form round-trips, both standalone and as the
+    /// config's `scale` field.
+    #[test]
+    fn scale_mode_json_forms_round_trip() {
+        let forms = [
+            (
+                ScaleMode::Fixed(MarkerScalePrior::new(20.0, 40.0)),
+                serde_json::json!({"mode": "fixed", "diameter_min_px": 20.0, "diameter_max_px": 40.0}),
+            ),
+            (
+                ScaleMode::Adaptive {
+                    hint_diameter_px: None,
+                },
+                serde_json::json!({"mode": "adaptive", "hint_diameter_px": null}),
+            ),
+            (
+                ScaleMode::Adaptive {
+                    hint_diameter_px: Some(32.0),
+                },
+                serde_json::json!({"mode": "adaptive", "hint_diameter_px": 32.0}),
+            ),
+            (
+                ScaleMode::Tiers {
+                    tiers: ScaleTiers::two_tier_standard(),
+                },
+                serde_json::json!({"mode": "tiers", "tiers": [
+                    {"prior": {"diameter_min_px": 14.0, "diameter_max_px": 42.0}},
+                    {"prior": {"diameter_min_px": 36.0, "diameter_max_px": 100.0}},
+                ]}),
+            ),
+        ];
+        for (mode, json) in forms {
+            assert_eq!(serde_json::to_value(&mode).unwrap(), json, "{mode:?}");
+            let back: ScaleMode = serde_json::from_value(json.clone()).unwrap();
+            assert_eq!(back, mode);
+
+            let config = DetectConfig::default().with_scale(mode.clone());
+            let text = serde_json::to_string(&config).unwrap();
+            let restored: DetectConfig = serde_json::from_str(&text).unwrap();
+            assert_eq!(restored.scale(), &mode);
+        }
+
+        // Omitted fields take their defaults.
+        let fixed: ScaleMode =
+            serde_json::from_value(serde_json::json!({"mode": "fixed"})).unwrap();
+        assert_eq!(fixed, ScaleMode::default());
+        let adaptive: ScaleMode =
+            serde_json::from_value(serde_json::json!({"mode": "adaptive"})).unwrap();
+        assert_eq!(
+            adaptive,
+            ScaleMode::Adaptive {
+                hint_diameter_px: None
+            }
+        );
+    }
+
+    /// A key that belongs to another mode, or to no mode, is an error rather
+    /// than a silently ignored setting.
+    #[test]
+    fn scale_mode_rejects_foreign_keys() {
+        for json in [
+            serde_json::json!({"mode": "adaptive", "diameter_min_px": 20.0}),
+            serde_json::json!({"mode": "fixed", "hint_diameter_px": 32.0}),
+            serde_json::json!({"mode": "tiers"}),
+            serde_json::json!({"mode": "multiscale"}),
+            serde_json::json!({"diameter_min_px": 20.0}),
+        ] {
+            assert!(
+                serde_json::from_value::<ScaleMode>(json.clone()).is_err(),
+                "{json} must be rejected"
+            );
+        }
+    }
+
+    /// The keys removed in 0.20 are rejected, not silently ignored: an old
+    /// config must not quietly change behaviour (`self_undistort.enable:
+    /// false` would otherwise turn self-undistort on).
+    #[test]
+    fn removed_keys_are_rejected() {
+        for json in [
+            serde_json::json!({"marker_scale": {"diameter_min_px": 20.0, "diameter_max_px": 40.0}}),
+            serde_json::json!({"require_complete_board": true}),
+            serde_json::json!({"self_undistort": {"enable": false}}),
+        ] {
+            let err = serde_json::from_value::<DetectConfig>(json.clone())
+                .expect_err("removed key must be rejected");
+            assert!(err.to_string().contains("unknown field"), "{json}: {err}");
+            assert!(DetectConfig::default().with_json_overlay(json).is_err());
+        }
+    }
+
+    #[test]
+    fn self_undistort_is_off_by_default_and_null_in_json() {
+        let config = DetectConfig::default();
+        assert!(config.self_undistort.is_none());
+        let json = serde_json::to_value(&config).unwrap();
+        assert_eq!(json["self_undistort"], serde_json::Value::Null);
+        let on = config
+            .with_json_overlay(serde_json::json!({"self_undistort": {"min_markers": 9}}))
+            .unwrap();
+        let su = on.self_undistort.as_ref().expect("an object turns it on");
+        assert_eq!(su.min_markers, 9);
+        assert_eq!(su.max_evals, SelfUndistortConfig::default().max_evals);
+        let off = on
+            .with_json_overlay(serde_json::json!({"self_undistort": null}))
+            .unwrap();
+        assert!(off.self_undistort.is_none());
+    }
+
+    /// An overlay naming another scale mode replaces the base mode; one
+    /// naming the same mode (or none) merges into it.
+    #[test]
+    fn json_overlay_switches_and_merges_scale_modes() {
+        let base = DetectConfig::from_target(TargetLayout::default_hex())
+            .with_scale(ScaleMode::Fixed(MarkerScalePrior::new(20.0, 40.0)));
+
+        let merged = base
+            .with_json_overlay(serde_json::json!({"scale": {"diameter_max_px": 80.0}}))
+            .unwrap();
+        assert_eq!(
+            merged.scale(),
+            &ScaleMode::Fixed(MarkerScalePrior::new(20.0, 80.0))
+        );
+        let rederived = DetectConfig::from_target(TargetLayout::default_hex())
+            .with_scale(ScaleMode::Fixed(MarkerScalePrior::new(20.0, 80.0)));
+        assert_eq!(
+            merged.advanced.proposal.r_max,
+            rederived.advanced.proposal.r_max
+        );
+
+        let switched = base
+            .with_json_overlay(
+                serde_json::json!({"scale": {"mode": "adaptive", "hint_diameter_px": 32.0}}),
+            )
+            .unwrap();
+        assert_eq!(
+            switched.scale(),
+            &ScaleMode::Adaptive {
+                hint_diameter_px: Some(32.0)
+            }
+        );
+        // Multi-pass modes derive the config's own parameters from the
+        // default prior.
+        let default_derived = DetectConfig::from_target(TargetLayout::default_hex());
+        assert_eq!(
+            switched.advanced.proposal.r_max,
+            default_derived.advanced.proposal.r_max
+        );
+
+        let back = switched
+            .with_json_overlay(
+                serde_json::json!({"scale": {"mode": "fixed", "diameter_min_px": 30.0}}),
+            )
+            .unwrap();
+        assert_eq!(
+            back.scale(),
+            &ScaleMode::Fixed(MarkerScalePrior::new(30.0, 66.0))
+        );
+    }
+
+    /// `set_scale` normalizes a fixed prior and re-derives exactly what a
+    /// fresh config with that scale has.
+    #[test]
+    fn set_scale_normalizes_and_rederives() {
+        let mut config = DetectConfig::from_target(TargetLayout::default_hex());
+        config.set_scale(ScaleMode::Fixed(MarkerScalePrior {
+            diameter_min_px: 50.0,
+            diameter_max_px: 2.0,
+        }));
+        assert_eq!(
+            config.scale(),
+            &ScaleMode::Fixed(MarkerScalePrior::new(4.0, 50.0))
+        );
+        let fresh = DetectConfig::from_target(TargetLayout::default_hex())
+            .with_scale(ScaleMode::Fixed(MarkerScalePrior::new(4.0, 50.0)));
+        assert_eq!(
+            config.advanced.proposal.r_min,
+            fresh.advanced.proposal.r_min
+        );
+        assert_eq!(config.advanced.max_semi_axis, fresh.advanced.max_semi_axis);
     }
 }

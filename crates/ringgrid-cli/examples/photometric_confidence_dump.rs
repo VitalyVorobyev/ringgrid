@@ -1,7 +1,7 @@
 //! Per-marker dump of photometric confidences on strip captures of the
 //! default hex board.
 //!
-//! Every tile of every strip is detected with `detect_adaptive` (photometric
+//! Every tile of every strip is detected with adaptive scale search (photometric
 //! refinement, or projective with `--projective`; `min_confidence = 0` so a
 //! confidence cut can be simulated offline); each reported marker is written
 //! as one JSON line with its centre, board position, confidence, covariance
@@ -16,7 +16,7 @@
 use std::io::Write;
 use std::path::PathBuf;
 
-use ringgrid::{CircleRefinementMethod, DetectConfig, Detector, TargetLayout};
+use ringgrid::{CircleRefinementMethod, DetectConfig, Detector, ScaleMode, TargetLayout};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut tile_width = 720u32;
@@ -33,7 +33,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     }
     let out = out.ok_or("--out is required")?;
-    let mut config = DetectConfig::from_target(TargetLayout::default_hex());
+    let mut config =
+        DetectConfig::from_target(TargetLayout::default_hex()).with_scale(ScaleMode::Adaptive {
+            hint_diameter_px: None,
+        });
     config.circle_refinement = method;
     config.min_confidence = 0.0;
     let detector = Detector::with_config(config);
@@ -45,7 +48,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         for cam in 0..w / tile_width {
             let tile =
                 image::imageops::crop_imm(&gray, cam * tile_width, 0, tile_width, h).to_image();
-            let (result, diag) = detector.detect_adaptive_with_diagnostics(&tile)?;
+            let (result, diag) = detector.detect_with_diagnostics(&tile, None)?;
             for (m, d) in result.detected_markers.iter().zip(&diag.markers) {
                 let line = serde_json::json!({
                     "tile": format!("{stem}_{cam:02}"),

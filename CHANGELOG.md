@@ -61,6 +61,40 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Breaking: one detection entry model** (ADR-031; migration in
+  `docs/migrations/0.19-to-0.20.md`). Every detection mode is configuration,
+  and every `Detector` method honours every config field.
+  - `DetectConfig::scale: ScaleMode` (`Fixed(MarkerScalePrior)` by default,
+    `Adaptive { hint_diameter_px }`, `Tiers { tiers }`; JSON tagged by
+    `mode`) replaces the `marker_scale` field. Set it with
+    `set_scale` / `with_scale`; `ScaleMode::fixed_diameter_px` replaces the
+    diameter-hint helpers.
+  - `DetectConfig::self_undistort` is `Option<SelfUndistortConfig>` (`None`
+    by default); `SelfUndistortConfig::enable` is removed.
+  - `Detector` keeps `new`, `with_config`, `config(_mut)`, `detect`,
+    `detect_with_mapper`, `detect_with_diagnostics(image, Option<&dyn
+    PixelMapper>)`, `propose`, `propose_with_heatmap` and `adaptive_tiers`.
+    Removed: `with_marker_scale`, `with_marker_diameter_hint`,
+    `from_target_json_file*`, `detect_adaptive*`, `detect_multiscale`,
+    `detect_with_mapper_diagnostics`, and the adaptive `study` twins.
+  - `DetectError::UnsupportedMode` (adaptive or tiers with a mapper or
+    self-undistort) and `DetectError::ConflictingLensModels` (mapper plus
+    self-undistort) replace silently ignoring a setting. In 0.19
+    `detect_with_mapper` and the adaptive and multi-scale methods skipped
+    `self_undistort`.
+  - `DetectConfig::require_complete_board`, `DetectError::IncompleteBoard` and
+    the `ringgrid detect/batch --strict` flag are removed; gate on
+    `DetectionResult::board_complete`.
+  - `PixelMapper` requires `Send + Sync`.
+  - `DetectConfig` JSON rejects unknown top-level keys, so `marker_scale`,
+    `require_complete_board` and `self_undistort.enable` fail to load instead
+    of being ignored.
+  - The Python, WebAssembly and C bindings keep their methods, mapped onto
+    `scale` internally. Python `DetectConfig.scale` takes `FixedScale`,
+    `AdaptiveScale` or `TiersScale`, and `DetectConfig.self_undistort` may be
+    `None`.
+  - Results are unchanged: the golden snapshots match byte for byte under the
+    new entry points.
 - The anchor's chance model counts the target's coded cells (the cells a
   misread can name) instead of all cells: sparse targets need more agreeing
   decodes to anchor; fully coded targets are unchanged (ADR-027, ADR-030).

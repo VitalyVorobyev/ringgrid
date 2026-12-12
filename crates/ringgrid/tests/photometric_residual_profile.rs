@@ -9,7 +9,7 @@
 mod support;
 
 use ringgrid::diagnostics::PhotometricStatus;
-use ringgrid::{CircleRefinementMethod, DetectConfig, Detector, TargetLayout};
+use ringgrid::{CircleRefinementMethod, DetectConfig, Detector, ScaleMode, TargetLayout};
 use support::blur_scene::{BoardRaster, Psf, SceneSpec, render};
 use support::residual_profile::{Acc, EDGE_BIN, EDGE_RANGE, MarkerData, N_EDGE, Report, analyze};
 
@@ -30,10 +30,8 @@ fn gaussian_profile() -> &'static Report {
 fn profile(psf: Psf) -> Report {
     let target = TargetLayout::default_hex();
     let board = BoardRaster::new(target.clone());
-    let mut config = DetectConfig::from_target_and_marker_diameter(
-        target.clone(),
-        (2.0 * OUTER_RADIUS_PX) as f32,
-    );
+    let mut config = DetectConfig::from_target(target.clone())
+        .with_scale(ScaleMode::fixed_diameter_px((2.0 * OUTER_RADIUS_PX) as f32));
     config.circle_refinement = CircleRefinementMethod::Photometric;
     let detector = Detector::with_config(config);
     let mut markers = Vec::new();

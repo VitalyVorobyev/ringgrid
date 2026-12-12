@@ -1,7 +1,7 @@
 //! Large plain rings seen obliquely under a focus gradient (ADR-026): the
 //! view anchors, every reported board position is true, and nearly every
 //! ring whose whole outer ellipse lies in the image is reported, through the
-//! adaptive entry point a calibration wrapper uses (`detect_adaptive`,
+//! adaptive scale mode a calibration wrapper uses (`ScaleMode::Adaptive`,
 //! photometric centres).
 //!
 //! The board is the 24×24 plain rect preset: its ring/pitch ratios (outer
@@ -30,7 +30,9 @@ mod support;
 
 use std::sync::OnceLock;
 
-use ringgrid::{BoardFrame, CircleRefinementMethod, DetectConfig, Detector, TargetLayout};
+use ringgrid::{
+    BoardFrame, CircleRefinementMethod, DetectConfig, Detector, ScaleMode, TargetLayout,
+};
 use support::blur_scene::{BlurForm, BoardRaster, Psf, Scene, SceneSpec, render};
 
 const IMAGE_SIZE: [u32; 2] = [1280, 960];
@@ -111,10 +113,12 @@ fn assert_complete(name: &str, view: &View, min_recall: f64) {
     }
     let target = board().target.clone();
     let s = scene(view, 7);
-    let mut config = DetectConfig::from_target(target.clone());
+    let mut config = DetectConfig::from_target(target.clone()).with_scale(ScaleMode::Adaptive {
+        hint_diameter_px: None,
+    });
     config.circle_refinement = CircleRefinementMethod::Photometric;
     let result = Detector::with_config(config)
-        .detect_adaptive(&s.image)
+        .detect(&s.image)
         .expect("detect");
     assert_eq!(
         result.board_frame,

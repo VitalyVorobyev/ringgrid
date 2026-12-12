@@ -412,7 +412,7 @@ struct CliDetectArgs {
     ///
     /// Unset by default. Effective default prior is 14.0-66.0 when both
     /// min/max are omitted. Can also be set via `--config`
-    /// (`marker_scale.diameter_min_px`). CLI takes precedence over config file.
+    /// (`scale`). CLI takes precedence over config file.
     #[arg(long)]
     marker_diameter_min: Option<f64>,
 
@@ -420,7 +420,7 @@ struct CliDetectArgs {
     ///
     /// Unset by default. Effective default prior is 14.0-66.0 when both
     /// min/max are omitted. Can also be set via `--config`
-    /// (`marker_scale.diameter_max_px`). CLI takes precedence over config file.
+    /// (`scale`). CLI takes precedence over config file.
     #[arg(long)]
     marker_diameter_max: Option<f64>,
 
@@ -801,23 +801,6 @@ struct DetectConfigFile {
     overlay: serde_json::Map<String, serde_json::Value>,
 }
 
-impl DetectConfigFile {
-    /// The `marker_scale` section, if the file sets one.
-    ///
-    /// Marker scale is resolved before the base config is built (it seeds the
-    /// scale-dependent derivation), so it is extracted here rather than merged.
-    fn marker_scale(&self) -> Option<ringgrid::MarkerScalePrior> {
-        self.overlay
-            .get("marker_scale")
-            .and_then(|v| serde_json::from_value(v.clone()).ok())
-    }
-}
-
-#[derive(Debug, Clone, Copy)]
-struct DetectPreset {
-    marker_scale: ringgrid::MarkerScalePrior,
-}
-
 /// CLI flags lowered onto config fields. Every field is an override: `None`
 /// (or `false` for the switch flags) leaves the config value untouched, so the
 /// core crate stays the single owner of defaults.
@@ -852,30 +835,27 @@ struct DetectOverrides {
 }
 
 impl CliDetectArgs {
-    /// Resolve marker scale prior.
+    /// The scale strategy the flags select, if any.
     ///
     /// Precedence (highest to lowest):
     /// 1. `--marker-diameter` (fixed single value)
     /// 2. `--marker-diameter-min` / `--marker-diameter-max` (explicitly set)
-    /// 3. `marker_scale` section in the JSON config file
-    /// 4. Built-in defaults (`MarkerScalePrior::default()`, currently 14-66 px)
+    /// 3. `scale` in the JSON config file (applied with the overlay)
+    /// 4. Built-in default (`ScaleMode::default()`, a fixed 14-66 px prior)
     ///
     /// Note: if exactly one bound is provided via CLI, the missing side uses
     /// legacy compatibility fallback (20 or 56).
-    fn to_preset(&self, config_file: Option<&DetectConfigFile>) -> DetectPreset {
-        let marker_scale = if let Some(d) = self.marker_diameter {
-            ringgrid::MarkerScalePrior::from_nominal_diameter_px(d as f32)
+    fn scale_override(&self) -> Option<ringgrid::ScaleMode> {
+        if let Some(d) = self.marker_diameter {
+            Some(ringgrid::ScaleMode::fixed_diameter_px(d as f32))
         } else if self.marker_diameter_min.is_some() || self.marker_diameter_max.is_some() {
-            ringgrid::MarkerScalePrior::new(
+            Some(ringgrid::ScaleMode::Fixed(ringgrid::MarkerScalePrior::new(
                 self.marker_diameter_min.unwrap_or(20.0) as f32,
                 self.marker_diameter_max.unwrap_or(56.0) as f32,
-            )
+            )))
         } else {
-            config_file
-                .and_then(|f| f.marker_scale())
-                .unwrap_or_default()
-        };
-        DetectPreset { marker_scale }
+            None
+        }
     }
 
     fn to_overrides(&self) -> CliResult<DetectOverrides> {
@@ -926,17 +906,19 @@ fn apply_config_file_overlay(
 
 fn build_detect_config(
     target: ringgrid::TargetLayout,
-    preset: DetectPreset,
+    scale: Option<ringgrid::ScaleMode>,
     config_file: Option<&DetectConfigFile>,
     overrides: &DetectOverrides,
 ) -> CliResult<ringgrid::DetectConfig> {
-    let mut config =
-        ringgrid::DetectConfig::from_target_and_scale_prior(target, preset.marker_scale);
+    let mut config = ringgrid::DetectConfig::from_target(target);
 
-    // Apply the JSON config file as a recursive overlay onto the scale-derived
-    // base config. CLI flags applied below always take precedence.
+    // Apply the JSON config file as a recursive overlay onto the base config.
+    // CLI flags applied below always take precedence.
     if let Some(file) = config_file {
         config = apply_config_file_overlay(config, file)?;
+    }
+    if let Some(scale) = scale {
+        config.set_scale(scale);
     }
 
     let adv = &mut config.advanced;
@@ -1027,37 +1009,35 @@ fn build_detect_config(
         config.circle_refinement = v;
     }
 
-    // Self-undistort options (stable, top-level field).
-    if overrides.self_undistort_enable {
-        config.self_undistort.enable = true;
+    // Self-undistort options (stable, top-level field). `--self-undistort`
+    // turns it on with the default settings unless the config file already
+    // did; the tuning flags need it on (from either) and are an error
+    // otherwise, never silently ignored. Whether self-undistort composes with
+    // the camera and scale mode is the detector's call (`DetectError`).
+    if overrides.self_undistort_enable && config.self_undistort.is_none() {
+        config.self_undistort = Some(ringgrid::SelfUndistortConfig::default());
     }
-    if let Some(v) = overrides.self_undistort_lambda_min {
-        config.self_undistort.lambda_range[0] = v;
-    }
-    if let Some(v) = overrides.self_undistort_lambda_max {
-        config.self_undistort.lambda_range[1] = v;
-    }
-    if let Some(v) = overrides.self_undistort_min_markers {
-        config.self_undistort.min_markers = v;
+    let tunes_self_undistort = overrides.self_undistort_lambda_min.is_some()
+        || overrides.self_undistort_lambda_max.is_some()
+        || overrides.self_undistort_min_markers.is_some();
+    if tunes_self_undistort {
+        let su = config.self_undistort.as_mut().ok_or_else(|| -> CliError {
+            "--self-undistort-* flags need self-undistort on (--self-undistort or a \
+             `self_undistort` object in --config)"
+                .into()
+        })?;
+        if let Some(v) = overrides.self_undistort_lambda_min {
+            su.lambda_range[0] = v;
+        }
+        if let Some(v) = overrides.self_undistort_lambda_max {
+            su.lambda_range[1] = v;
+        }
+        if let Some(v) = overrides.self_undistort_min_markers {
+            su.min_markers = v;
+        }
     }
 
     Ok(config)
-}
-
-/// Camera mapping and self-undistort are mutually exclusive. Checked on the
-/// resolved config, since either flags or `--config` can enable self-undistort.
-fn validate_correction_compat(
-    camera: Option<&ringgrid::CameraModel>,
-    config: &ringgrid::DetectConfig,
-) -> CliResult<()> {
-    if camera.is_some() && config.self_undistort.enable {
-        return Err(
-            "camera mapping (--cam-*/--calibration) and self-undistort (--self-undistort or \
-             config self_undistort.enable) are mutually exclusive"
-                .into(),
-        );
-    }
-    Ok(())
 }
 
 /// JSON detection output.
@@ -1332,14 +1312,21 @@ fn load_target(args: &CliDetectArgs) -> CliResult<ringgrid::TargetLayout> {
 
 /// Dump the effective default detection configuration as JSON.
 ///
-/// Reflects `--target`, `--marker-diameter-*` and `--config marker_scale` if
-/// provided. The output is a valid `--config` template; remove sections or
+/// Reflects `--target`, `--marker-diameter-*` and the `--config` file's `scale`
+/// if provided. The output is a valid `--config` template; remove sections or
 /// fields to revert to built-in defaults.
 fn run_dump_config(args: &CliDetectArgs) -> CliResult<()> {
     let config_file = load_config_file(args)?;
-    let preset = args.to_preset(config_file.as_ref());
     let target = load_target(args)?;
-    let config = ringgrid::DetectConfig::from_target_and_scale_prior(target, preset.marker_scale);
+    let mut config = ringgrid::DetectConfig::from_target(target);
+    if let Some(scale) = config_file.as_ref().and_then(|f| f.overlay.get("scale")) {
+        config = config
+            .with_json_overlay(serde_json::json!({ "scale": scale }))
+            .map_err(|e| -> CliError { format!("invalid config scale: {e}").into() })?;
+    }
+    if let Some(scale) = args.scale_override() {
+        config.set_scale(scale);
+    }
     // `DetectConfig` serializes directly; stage tuning nests under `advanced`.
     // The target layout is `#[serde(skip)]`; loading the dump back through
     // `--config` re-attaches the active target automatically.
@@ -1359,9 +1346,7 @@ fn run_detect(args: &CliDetectArgs) -> CliResult<()> {
         );
     }
 
-    // Load config file first: marker scale resolution depends on it.
     let config_file = load_config_file(args)?;
-    let preset = args.to_preset(config_file.as_ref());
 
     let overrides = args.to_overrides()?;
 
@@ -1382,8 +1367,12 @@ fn run_detect(args: &CliDetectArgs) -> CliResult<()> {
         target.n_cells()
     );
 
-    let config = build_detect_config(target, preset, config_file.as_ref(), &overrides)?;
-    validate_correction_compat(overrides.camera.as_ref(), &config)?;
+    let config = build_detect_config(
+        target,
+        args.scale_override(),
+        config_file.as_ref(),
+        &overrides,
+    )?;
 
     let detector = ringgrid::Detector::with_config(config);
     let proposals = if args.include_proposals {
@@ -1398,11 +1387,13 @@ fn run_detect(args: &CliDetectArgs) -> CliResult<()> {
     };
     // Use the diagnostics-returning entry points so the relocated per-marker
     // internals and RANSAC stats can still be emitted in the output JSON.
-    let (result, diagnostics) = match overrides.camera.as_ref() {
-        Some(camera) => detector.detect_with_mapper_diagnostics(&gray, camera),
-        None => detector.detect_with_diagnostics(&gray),
-    }
-    .map_err(|e| -> CliError { e.to_string().into() })?;
+    let mapper = overrides
+        .camera
+        .as_ref()
+        .map(|camera| camera as &dyn ringgrid::PixelMapper);
+    let (result, diagnostics) = detector
+        .detect_with_diagnostics(&gray, mapper)
+        .map_err(|e| -> CliError { e.to_string().into() })?;
 
     let n_with_id = result
         .detected_markers
@@ -1483,9 +1474,10 @@ struct CliBenchArgs {
     #[arg(long, value_enum, alias = "circle-refine-method")]
     refine: Option<ringgrid::CircleRefinementMethod>,
 
-    /// Time the adaptive entry point (`detect_adaptive`) instead of the
-    /// single-pass one. Its stage times are summed over the scale tiers and
-    /// candidates, which run in parallel; `total_ms` stays wall clock.
+    /// Time adaptive scale search (`ScaleMode::Adaptive`, with
+    /// `--marker-diameter` as its hint) instead of the single pass. Its stage
+    /// times are summed over the scale tiers and candidates, which run in
+    /// parallel; `total_ms` stays wall clock.
     #[arg(long)]
     adaptive: bool,
 }
@@ -1516,7 +1508,9 @@ struct BenchImageReport {
 struct BenchReport {
     repeats: usize,
     source: String,
-    /// Detection entry point timed: `detect` (single pass) or `detect_adaptive`.
+    /// Scale mode timed: `detect` (single pass) or `detect_adaptive`
+    /// (`ScaleMode::Adaptive`); the names predate the config-driven API and
+    /// are kept so reports stay comparable.
     entry_point: &'static str,
     /// Threads available to the parallel stages: `RAYON_NUM_THREADS` when
     /// set to a positive number, else the machine's available parallelism.
@@ -1565,25 +1559,22 @@ fn run_bench(args: &CliBenchArgs) -> CliResult<()> {
         })?,
         None => ringgrid::TargetLayout::default_hex(),
     };
-    let mut config = match args.marker_diameter {
-        Some(d) => ringgrid::DetectConfig::from_target_and_scale_prior(
-            target,
-            ringgrid::MarkerScalePrior::from_nominal_diameter_px(d as f32),
-        ),
-        None => ringgrid::DetectConfig::from_target(target),
+    let hint = args.marker_diameter.map(|d| d as f32);
+    let scale = if args.adaptive {
+        ringgrid::ScaleMode::Adaptive {
+            hint_diameter_px: hint,
+        }
+    } else {
+        hint.map(ringgrid::ScaleMode::fixed_diameter_px)
+            .unwrap_or_default()
     };
+    let mut config = ringgrid::DetectConfig::from_target(target).with_scale(scale);
     if let Some(method) = args.refine {
         config.circle_refinement = method;
     }
     let detector = ringgrid::Detector::with_config(config);
     let repeats = args.repeats.max(1);
-    let detect = |gray: &image::GrayImage| {
-        if args.adaptive {
-            detector.detect_adaptive_with_diagnostics(gray)
-        } else {
-            detector.detect_with_diagnostics(gray)
-        }
-    };
+    let detect = |gray: &image::GrayImage| detector.detect_with_diagnostics(gray, None);
 
     let mut images = Vec::with_capacity(args.image.len());
     for image_path in &args.image {
@@ -1786,23 +1777,56 @@ mod tests {
         path
     }
 
+    /// Self-undistort tuning flags without self-undistort on are an error,
+    /// not silently ignored; with `--self-undistort` they apply.
     #[test]
-    fn validate_correction_compat_rejects_camera_plus_self_undistort() {
-        let camera = sample_camera();
-        let mut config = ringgrid::DetectConfig::default();
-        config.self_undistort.enable = true;
-        assert!(validate_correction_compat(Some(&camera), &config).is_err());
+    fn self_undistort_tuning_flags_need_it_on() {
+        let args = parse_detect_args(&["--self-undistort-min-markers", "9"]);
+        let overrides = args.to_overrides().expect("overrides");
+        let err = build_detect_config(
+            ringgrid::TargetLayout::default_hex(),
+            None,
+            None,
+            &overrides,
+        )
+        .expect_err("tuning a disabled self-undistort");
+        assert!(err.to_string().contains("--self-undistort"), "{err}");
+
+        let cfg = resolve_detect_config(&parse_detect_args(&[
+            "--self-undistort",
+            "--self-undistort-min-markers",
+            "9",
+        ]));
+        assert_eq!(cfg.self_undistort.expect("on").min_markers, 9);
     }
 
+    /// The marker-diameter flags select a fixed scale prior over the config
+    /// file's `scale`; without them the file's (or the default) applies.
     #[test]
-    fn validate_correction_compat_accepts_non_conflicting_modes() {
-        let camera = sample_camera();
-        let plain = ringgrid::DetectConfig::default();
-        assert!(validate_correction_compat(Some(&camera), &plain).is_ok());
-
-        let mut with_self_undistort = ringgrid::DetectConfig::default();
-        with_self_undistort.self_undistort.enable = true;
-        assert!(validate_correction_compat(None, &with_self_undistort).is_ok());
+    fn marker_diameter_flags_override_the_config_scale() {
+        let path = write_temp_json_file(
+            "scale_overlay",
+            r#"{ "scale": { "mode": "adaptive", "hint_diameter_px": 40.0 } }"#,
+        );
+        let config = path.to_str().expect("utf8 path");
+        let from_file = resolve_detect_config(&parse_detect_args(&["--config", config]));
+        let from_flag = resolve_detect_config(&parse_detect_args(&[
+            "--config",
+            config,
+            "--marker-diameter",
+            "32",
+        ]));
+        let _ = std::fs::remove_file(&path);
+        assert_eq!(
+            from_file.scale(),
+            &ringgrid::ScaleMode::Adaptive {
+                hint_diameter_px: Some(40.0)
+            }
+        );
+        assert_eq!(
+            from_flag.scale(),
+            &ringgrid::ScaleMode::fixed_diameter_px(32.0)
+        );
     }
 
     #[test]
@@ -1864,12 +1888,10 @@ mod tests {
             ..DetectOverrides::default()
         };
 
-        let preset = DetectPreset {
-            marker_scale: ringgrid::MarkerScalePrior::new(20.0, 56.0),
-        };
+        let scale = ringgrid::ScaleMode::Fixed(ringgrid::MarkerScalePrior::new(20.0, 56.0));
         let cfg = build_detect_config(
             ringgrid::TargetLayout::default_hex(),
-            preset,
+            Some(scale),
             None,
             &overrides,
         )
@@ -1894,12 +1916,10 @@ mod tests {
             _ => unreachable!(),
         };
         let config_file = DetectConfigFile { overlay };
-        let preset = DetectPreset {
-            marker_scale: ringgrid::MarkerScalePrior::new(20.0, 56.0),
-        };
+        let scale = ringgrid::ScaleMode::Fixed(ringgrid::MarkerScalePrior::new(20.0, 56.0));
         let cfg = build_detect_config(
             ringgrid::TargetLayout::default_hex(),
-            preset,
+            Some(scale),
             Some(&config_file),
             &DetectOverrides::default(),
         )
@@ -1937,11 +1957,10 @@ mod tests {
     /// Resolve the effective config exactly like `run_detect` does.
     fn resolve_detect_config(args: &CliDetectArgs) -> ringgrid::DetectConfig {
         let config_file = load_config_file(args).expect("load config file");
-        let preset = args.to_preset(config_file.as_ref());
         let overrides = args.to_overrides().expect("overrides");
         build_detect_config(
             ringgrid::TargetLayout::default_hex(),
-            preset,
+            args.scale_override(),
             config_file.as_ref(),
             &overrides,
         )
@@ -1957,7 +1976,7 @@ mod tests {
             "flag_free_overlay",
             r#"{
               "circle_refinement": "None",
-              "self_undistort": { "enable": true, "lambda_range": [-1e-6, 2e-6], "min_markers": 9 },
+              "self_undistort": { "lambda_range": [-1e-6, 2e-6], "min_markers": 9 },
               "advanced": {
                 "use_global_filter": false,
                 "ransac_homography": { "inlier_threshold": 7.5, "max_iters": 321 },
@@ -1999,9 +2018,9 @@ mod tests {
             cfg.circle_refinement,
             ringgrid::CircleRefinementMethod::None
         ));
-        assert!(cfg.self_undistort.enable, "self_undistort.enable");
-        assert_eq!(cfg.self_undistort.lambda_range, [-1e-6, 2e-6]);
-        assert_eq!(cfg.self_undistort.min_markers, 9);
+        let su = cfg.self_undistort.as_ref().expect("self_undistort on");
+        assert_eq!(su.lambda_range, [-1e-6, 2e-6]);
+        assert_eq!(su.min_markers, 9);
     }
 
     /// Flags that are passed still win over the config file.
@@ -2107,10 +2126,10 @@ mod tests {
 
     #[test]
     fn dump_config_json_nests_stage_tuning_under_advanced() {
-        let config = ringgrid::DetectConfig::from_target_and_scale_prior(
-            ringgrid::TargetLayout::default_hex(),
-            ringgrid::MarkerScalePrior::new(20.0, 56.0),
-        );
+        let config = ringgrid::DetectConfig::from_target(ringgrid::TargetLayout::default_hex())
+            .with_scale(ringgrid::ScaleMode::Fixed(ringgrid::MarkerScalePrior::new(
+                20.0, 56.0,
+            )));
         let json = serde_json::to_string(&config).expect("serialize");
         let value: serde_json::Value = serde_json::from_str(&json).expect("parse");
         assert!(value.get("advanced").is_some(), "missing advanced object");
@@ -2118,7 +2137,7 @@ mod tests {
             value["advanced"].get("completion").is_some(),
             "completion must nest under advanced"
         );
-        assert!(value.get("marker_scale").is_some());
+        assert_eq!(value["scale"]["mode"], "fixed");
         // board is #[serde(skip)] — not present in the dump.
         assert!(value.get("board").is_none());
 

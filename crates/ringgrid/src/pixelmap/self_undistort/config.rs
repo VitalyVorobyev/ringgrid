@@ -1,12 +1,14 @@
 use serde::{Deserialize, Serialize};
 
 /// Configuration for self-undistort estimation.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+///
+/// Self-undistort is on when
+/// [`DetectConfig::self_undistort`](crate::DetectConfig::self_undistort) is
+/// `Some`; there is no separate enable flag.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
-#[serde(default)]
+#[serde(default, deny_unknown_fields)]
 pub struct SelfUndistortConfig {
-    /// Enable self-undistort refinement.
-    pub enable: bool,
     /// Search range `[lambda_min, lambda_max]` for the division-model parameter lambda (units 1/px^2, with radius measured in pixels from the distortion center).
     #[cfg_attr(feature = "schemars", schemars(extend("x-unit" = "1/px^2")))]
     pub lambda_range: [f64; 2],
@@ -49,7 +51,6 @@ pub struct SelfUndistortConfig {
 impl Default for SelfUndistortConfig {
     fn default() -> Self {
         Self {
-            enable: false,
             lambda_range: [-8e-7, 8e-7],
             max_evals: 40,
             min_markers: 6,

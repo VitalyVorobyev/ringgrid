@@ -145,7 +145,7 @@ for marker in &result.detected_markers {
 `result` is a slim `DetectionResult`. It contains the final marker list plus
 image size, frame metadata, optional homography, and optional `self_undistort`
 output. Per-marker fit/decode metrics, edge points, and homography RANSAC stats
-are an opt-in diagnostics channel — call `detector.detect_with_diagnostics(&image)`
+are an opt-in diagnostics channel — call `detector.detect_with_diagnostics(&image, None)`
 to also get a `DetectionDiagnostics`. For the serialized JSON shape and field
 meanings, see:
 - https://vitalyvorobyev.github.io/ringgrid/book/output-format.html
@@ -153,10 +153,11 @@ meanings, see:
 With a marker diameter hint for better scale tuning:
 
 ```rust,no_run
-# use ringgrid::{Detector, TargetLayout};
+# use ringgrid::{DetectConfig, Detector, ScaleMode, TargetLayout};
 # use std::path::Path;
 # let target = TargetLayout::from_json_file(Path::new("target.json")).unwrap();
-let detector = Detector::with_marker_diameter_hint(target, 32.0);
+let config = DetectConfig::from_target(target).with_scale(ScaleMode::fixed_diameter_px(32.0));
+let detector = Detector::with_config(config);
 ```
 
 ## Proposal-Only Diagnostics
@@ -165,13 +166,15 @@ When you want to inspect candidate centers before fit/decode, use the proposal
 API directly:
 
 ```rust,no_run
-use ringgrid::{Detector, ProposalConfig, TargetLayout};
+use ringgrid::{DetectConfig, Detector, ProposalConfig, ScaleMode, TargetLayout};
 use std::path::Path;
 
 let target = TargetLayout::from_json_file(Path::new("target.json")).unwrap();
 let image = image::open("photo.png").unwrap().to_luma8();
 
-let detector = Detector::with_marker_diameter_hint(target, 32.0);
+let detector = Detector::with_config(
+    DetectConfig::from_target(target).with_scale(ScaleMode::fixed_diameter_px(32.0)),
+);
 let proposals = detector.propose(&image);
 let diagnostics = detector.propose_with_heatmap(&image);
 
@@ -196,38 +199,46 @@ used for thresholding and NMS. Proposal tutorial and Python plotting workflow:
 
 ## Adaptive Scale Detection
 
-For scenes with large marker size variation, use adaptive multi-scale methods:
+For scenes with large marker size variation, select an adaptive or multi-scale
+`ScaleMode` on the config; `detect` (and every other entry point) runs it:
 
 ```rust,no_run
-# use ringgrid::{Detector, ScaleTiers, TargetLayout};
+# use ringgrid::{DetectConfig, Detector, ScaleMode, ScaleTiers, TargetLayout};
 # use std::path::Path;
 # let target = TargetLayout::from_json_file(Path::new("target.json")).unwrap();
-# let detector = Detector::new(target);
 # let image = image::open("photo.png").unwrap().to_luma8();
-let result = detector.detect_adaptive(&image).unwrap();
-let result = detector.detect_adaptive_with_hint(&image, Some(32.0)).unwrap();
-let result = detector.detect_multiscale(&image, &ScaleTiers::four_tier_wide()).unwrap();
+let mut detector = Detector::new(target);
+detector.config_mut().set_scale(ScaleMode::Adaptive { hint_diameter_px: None });
+let result = detector.detect(&image).unwrap();
+detector.config_mut().set_scale(ScaleMode::Adaptive { hint_diameter_px: Some(32.0) });
+let result = detector.detect(&image).unwrap();
+detector.config_mut().set_scale(ScaleMode::Tiers { tiers: ScaleTiers::four_tier_wide() });
+let result = detector.detect(&image).unwrap();
 ```
 
-Which method to choose:
+Which mode to choose:
 
-| Situation | Recommended call | Why |
+| Situation | `ScaleMode` | Why |
 |---|---|---|
-| Marker size unknown / mixed near-far scene | `detect_adaptive` | Probe + auto tier selection |
-| Approximate diameter is known | `detect_adaptive_with_hint(..., Some(d))` | Skip probe and use focused two-tier bracket around `d` |
-| Exact tier policy required (reproducible benchmarks) | `detect_multiscale(..., tiers)` | Full explicit control over tier set |
-| Size range is tight and throughput matters | `detect` | Single-pass and fastest |
+| Marker size unknown / mixed near-far scene | `Adaptive { hint_diameter_px: None }` | Probe + auto tier selection |
+| Approximate diameter is known | `Adaptive { hint_diameter_px: Some(d) }` | Focused two-tier bracket around `d` replaces the probe |
+| Exact tier policy required (reproducible benchmarks) | `Tiers { tiers }` | Full explicit control over tier set |
+| Size range is tight and throughput matters | `Fixed(prior)` (default) | Single-pass and fastest |
+
+Adaptive and tiers modes do not compose with a pixel mapper or self-undistort;
+those combinations return `DetectError::UnsupportedMode`.
 
 Inspect adaptive tiers before detecting:
 
 ```rust,no_run
-# use ringgrid::{Detector, TargetLayout};
+# use ringgrid::{Detector, ScaleMode, TargetLayout};
 # use std::path::Path;
 # let target = TargetLayout::from_json_file(Path::new("target.json")).unwrap();
-# let detector = Detector::new(target);
+# let mut detector = Detector::new(target);
 # let image = image::open("photo.png").unwrap().to_luma8();
 let tiers = detector.adaptive_tiers(&image, Some(32.0));
-let result = detector.detect_multiscale(&image, &tiers).unwrap();
+detector.config_mut().set_scale(ScaleMode::Tiers { tiers });
+let result = detector.detect(&image).unwrap();
 ```
 
 Adaptive scale guide:
@@ -309,14 +320,14 @@ When camera calibration is unavailable, ringgrid can estimate a single-parameter
 division-model distortion correction from the detected markers:
 
 ```rust,no_run
-use ringgrid::{DetectConfig, Detector, TargetLayout};
+use ringgrid::{DetectConfig, Detector, SelfUndistortConfig, TargetLayout};
 use std::path::Path;
 
 let target = TargetLayout::from_json_file(Path::new("target.json")).unwrap();
 let image = image::open("photo.png").unwrap().to_luma8();
 
 let mut cfg = DetectConfig::from_target(target);
-cfg.self_undistort.enable = true;
+cfg.self_undistort = Some(SelfUndistortConfig::default());
 
 let detector = Detector::with_config(cfg);
 let result = detector.detect(&image).unwrap();

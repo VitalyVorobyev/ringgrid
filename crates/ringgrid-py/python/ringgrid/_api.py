@@ -775,6 +775,74 @@ class ScaleTiers:
 
 
 @dataclass(slots=True)
+class FixedScale:
+    """``ScaleMode`` ``fixed``: one detection pass for a marker-diameter range.
+
+    The default scale strategy (``MarkerScalePrior()`` defaults, 14-66 px);
+    every scale-dependent stage parameter is derived from ``prior``.
+    """
+
+    prior: MarkerScalePrior = field(
+        default_factory=lambda: MarkerScalePrior(diameter_min_px=14.0, diameter_max_px=66.0)
+    )
+
+    def to_dict(self) -> dict[str, Any]:
+        return {"mode": "fixed", **self.prior.to_dict()}
+
+
+@dataclass(slots=True)
+class AdaptiveScale:
+    """``ScaleMode`` ``adaptive``: robust scale search for an unknown marker size.
+
+    ``hint_diameter_px``, when set, centres the primary candidate on an
+    approximate marker diameter; the fallback candidates still run.
+    """
+
+    hint_diameter_px: float | None = None
+
+    def to_dict(self) -> dict[str, Any]:
+        hint = None if self.hint_diameter_px is None else float(self.hint_diameter_px)
+        return {"mode": "adaptive", "hint_diameter_px": hint}
+
+
+@dataclass(slots=True)
+class TiersScale:
+    """``ScaleMode`` ``tiers``: an explicit multi-scale tier set."""
+
+    tiers: ScaleTiers
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "mode": "tiers",
+            "tiers": [{"prior": tier.to_dict()} for tier in self.tiers.tiers],
+        }
+
+
+#: Scale strategy of :attr:`DetectConfig.scale` (the native ``ScaleMode``).
+ScaleMode = FixedScale | AdaptiveScale | TiersScale
+
+
+def _scale_mode_from_dict(data: Mapping[str, Any]) -> ScaleMode:
+    data = _require_mapping(data, name="scale")
+    mode = data.get("mode")
+    if mode == "fixed":
+        return FixedScale(prior=MarkerScalePrior.from_dict(data))
+    if mode == "adaptive":
+        hint = data.get("hint_diameter_px")
+        return AdaptiveScale(hint_diameter_px=None if hint is None else float(hint))
+    if mode == "tiers":
+        return TiersScale(
+            tiers=ScaleTiers(
+                tiers=[
+                    ScaleTier.from_dict(_require_mapping(tier, name="tier")["prior"])
+                    for tier in data["tiers"]
+                ]
+            )
+        )
+    raise ValueError(f"unknown scale mode: {mode!r}")
+
+
+@dataclass(slots=True)
 class CameraIntrinsics:
     """Pinhole camera intrinsics in pixels."""
 
@@ -1982,7 +2050,12 @@ class RansacConfig:
 
 @dataclass(slots=True)
 class SelfUndistortConfig:
-    enable: bool = False
+    """Self-undistort estimation settings.
+
+    Self-undistort is on when :attr:`DetectConfig.self_undistort` is set to an
+    instance of this class and off when it is ``None``.
+    """
+
     lambda_range: list[float] = field(default_factory=lambda: [-8e-7, 8e-7])
     max_evals: int = 40
     min_markers: int = 6
@@ -2000,7 +2073,6 @@ class SelfUndistortConfig:
     def from_dict(cls, data: Mapping[str, Any]) -> "SelfUndistortConfig":
         data = _require_mapping(data, name="data")
         return cls(
-            enable=bool(data["enable"]),
             lambda_range=[float(data["lambda_range"][0]), float(data["lambda_range"][1])],
             max_evals=int(data["max_evals"]),
             min_markers=int(data["min_markers"]),
@@ -2017,7 +2089,6 @@ class SelfUndistortConfig:
 
     def to_dict(self) -> dict[str, Any]:
         return {
-            "enable": bool(self.enable),
             "lambda_range": [float(self.lambda_range[0]), float(self.lambda_range[1])],
             "max_evals": int(self.max_evals),
             "min_markers": int(self.min_markers),
@@ -2136,7 +2207,7 @@ class InnerAsOuterRecoveryConfig:
 
 
 #: Config keys that nest under the ``"advanced"`` object in the Rust
-#: ``DetectConfig`` JSON. Stable user-facing keys (``marker_scale``,
+#: ``DetectConfig`` JSON. Stable user-facing keys (``scale``,
 #: ``circle_refinement``, ``self_undistort``) stay at the top level.
 _ADVANCED_KEYS: frozenset[str] = frozenset(
     {
@@ -2283,15 +2354,35 @@ class DetectConfig:
         return self._target
 
     @property
+    def scale(self) -> ScaleMode:
+        """Scale strategy: :class:`FixedScale` (default), :class:`AdaptiveScale`
+        or :class:`TiersScale`. Every ``Detector`` method honours it; the
+        adaptive and tiers modes cannot be combined with a mapper or
+        :attr:`self_undistort` (detection raises ``ValueError``)."""
+        return _scale_mode_from_dict(self._resolved()["scale"])
+
+    @scale.setter
+    def scale(self, value: ScaleMode) -> None:
+        if not isinstance(value, (FixedScale, AdaptiveScale, TiersScale)):
+            raise TypeError("scale must be FixedScale, AdaptiveScale or TiersScale")
+        self._apply_overlay({"scale": value.to_dict()}, refresh=True)
+
+    @property
     def marker_scale(self) -> MarkerScalePrior:
-        resolved = self._resolved()
-        return MarkerScalePrior.from_dict(resolved["marker_scale"])
+        """The fixed scale prior (``scale`` must be :class:`FixedScale`).
+
+        Setting it selects ``FixedScale(value)``.
+        """
+        scale = self.scale
+        if not isinstance(scale, FixedScale):
+            raise ValueError(f"marker_scale is defined for the fixed scale mode only, not {scale!r}")
+        return scale.prior
 
     @marker_scale.setter
     def marker_scale(self, value: MarkerScalePrior) -> None:
         if not isinstance(value, MarkerScalePrior):
             raise TypeError("marker_scale must be MarkerScalePrior")
-        self._apply_overlay({"marker_scale": value.to_dict()}, refresh=True)
+        self.scale = FixedScale(prior=value)
 
     @property
     def inner_fit(self) -> InnerFitConfig:
@@ -2414,15 +2505,17 @@ class DetectConfig:
         self._apply_overlay({"ransac_homography": value.to_dict()}, refresh=True)
 
     @property
-    def self_undistort(self) -> SelfUndistortConfig:
-        resolved = self._resolved()
-        return SelfUndistortConfig.from_dict(resolved["self_undistort"])
+    def self_undistort(self) -> SelfUndistortConfig | None:
+        """Self-undistort settings, or ``None`` (the default) when it is off."""
+        resolved = self._resolved()["self_undistort"]
+        return None if resolved is None else SelfUndistortConfig.from_dict(resolved)
 
     @self_undistort.setter
-    def self_undistort(self, value: SelfUndistortConfig) -> None:
-        if not isinstance(value, SelfUndistortConfig):
-            raise TypeError("self_undistort must be SelfUndistortConfig")
-        self._apply_overlay({"self_undistort": value.to_dict()}, refresh=True)
+    def self_undistort(self, value: SelfUndistortConfig | None) -> None:
+        if value is not None and not isinstance(value, SelfUndistortConfig):
+            raise TypeError("self_undistort must be SelfUndistortConfig or None")
+        payload = None if value is None else value.to_dict()
+        self._apply_overlay({"self_undistort": payload}, refresh=True)
 
     @property
     def id_correction(self) -> IdCorrectionConfig:
@@ -2534,14 +2627,15 @@ class DetectConfig:
 
     @property
     def self_undistort_enable(self) -> bool:
-        return bool(self.self_undistort.enable)
+        """Whether :attr:`self_undistort` is set."""
+        return self.self_undistort is not None
 
     @self_undistort_enable.setter
     def self_undistort_enable(self, value: bool) -> None:
-        section = self.self_undistort
-        parsed = bool(value)
-        section.enable = parsed
-        self._apply_section_field_overlay("self_undistort", section, "enable", parsed)
+        if not bool(value):
+            self.self_undistort = None
+        elif self.self_undistort is None:
+            self.self_undistort = SelfUndistortConfig()
 
 
 class Detector:
@@ -2594,6 +2688,11 @@ class Detector:
         Accepted array inputs:
         - grayscale: `(H, W)`, `dtype=uint8`
         - RGB/RGBA: `(H, W, 3|4)`, `dtype=uint8`
+
+        Runs the strategy :attr:`DetectConfig.scale` selects, with
+        :attr:`DetectConfig.self_undistort` when it is set. Self-undistort
+        composes with :class:`FixedScale` only; other combinations raise
+        :class:`ValueError`.
         """
         result_json = self._detect_impl(image=image, mapper_payload=None)
         return DetectionResult.from_dict(json.loads(result_json))
@@ -2603,7 +2702,11 @@ class Detector:
         image: np.ndarray | str | Path,
         mapper: CameraModel | DivisionModel,
     ) -> DetectionResult:
-        """Run two-pass detection with an explicit pixel mapper."""
+        """Run two-pass detection with an explicit pixel mapper.
+
+        Raises :class:`ValueError` unless :attr:`DetectConfig.scale` is
+        :class:`FixedScale` and :attr:`DetectConfig.self_undistort` is ``None``.
+        """
         payload = _coerce_mapper_payload(mapper)
         result_json = self._detect_impl(image=image, mapper_payload=payload)
         return DetectionResult.from_dict(json.loads(result_json))
@@ -2657,6 +2760,11 @@ class Detector:
             mode includes a focused two-tier bracket around the hint as its
             primary candidate, while still keeping fallback candidates enabled.
             Must be finite and > 0.
+
+        Runs the config with its scale replaced by
+        ``AdaptiveScale(nominal_diameter_px)``; the same as :meth:`detect`
+        with that scale set. Raises :class:`ValueError` when
+        :attr:`DetectConfig.self_undistort` is set.
         """
         parsed_hint = _parse_nominal_diameter_hint(nominal_diameter_px)
         if parsed_hint is None:
@@ -3171,6 +3279,10 @@ __all__ = [
     "CircleRefinementMethod",
     "MarkerSpecConfig",
     "MarkerScalePrior",
+    "FixedScale",
+    "AdaptiveScale",
+    "TiersScale",
+    "ScaleMode",
     "RansacFitConfig",
     "InnerFitConfig",
     "OuterFitConfig",

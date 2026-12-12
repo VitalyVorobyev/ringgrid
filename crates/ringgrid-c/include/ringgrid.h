@@ -38,7 +38,9 @@ typedef enum {
      */
     RINGGRID_STATUS_ERR_BAD_IMAGE = 3,
     /**
-     * Detection failed (the strict `require_complete_board` gate).
+     * Detection failed: the config asks for a mode combination the detector
+     * does not implement (an `adaptive`/`tiers` scale mode with a mapper or
+     * `self_undistort`, or a mapper with `self_undistort`).
      */
     RINGGRID_STATUS_ERR_DETECT = 4,
     /**

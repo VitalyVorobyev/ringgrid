@@ -67,14 +67,13 @@ crates/
   ringgrid-c/          # C ABI + C++ wrapper, CMake package, vcpkg port (excluded)
 xtask/                 # `cargo xtask emit-schemas [--check]`
 schemas/               # JSON Schemas of the config / target / render-option types
-book/                  # mdBook user guide
+book/                  # mdBook user guide (symptom-driven tuning: book/src/configuration.md)
 docs/
   decisions/           # ADRs: one decision in force per file
   studies/             # evidence: centre precision, anchoring, real data, negative results
   migrations/          # upgrade notes for breaking releases
   backlog.md           # open work
   performance.md       # how to measure, current costs, levers
-  tuning-guide.md      # symptom-driven config adjustments
 tools/                 # Python: synthetic generation, eval, scoring, benchmarks, review
   gen_synth.py, gen_synth_target.py   # synthetic datasets (any target kind)
   run_synth_eval.py, score_detect.py  # generate -> detect -> score

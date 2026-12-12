@@ -111,6 +111,20 @@ required-features = ["fs"]
 name = "generate_targets"
 required-features = ["fs"]
 
+# Programs the book includes (`{{#include}}` with anchors), so its Rust code
+# is compiled by `cargo build --examples`.
+[[example]]
+name = "book_detect"
+required-features = ["fs"]
+
+[[example]]
+name = "book_targets"
+required-features = ["fs"]
+
+[[example]]
+name = "book_modes"
+required-features = ["fs"]
+
 # Studies of the photometric fit that need its per-pixel residuals.
 [[test]]
 name = "photometric_residual_profile"

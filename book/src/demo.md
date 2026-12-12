@@ -1,11 +1,12 @@
 # Interactive Demo
 
 The interactive demo runs the full ringgrid detection pipeline in your browser
-via WebAssembly — no image ever leaves your device. Choose from bundled samples
-covering all six valid target combinations — `{hex, rect}` lattices × `{coded,
-plain}` rings × `{origin dots, no dots}` — or upload your own image, then inspect
-the decoded marker IDs (or grid coordinates), fitted ellipses, recovered origin,
-and the `board_complete` signal overlaid on the source image.
+via WebAssembly — no image ever leaves your device. Choose a bundled sample —
+one synthetic view of each dense target kind: hex and rect lattices, coded or
+plain rings, plain with or without origin dots — or upload your own image, then
+inspect the marker IDs or grid coordinates, the fitted ellipses, the board frame
+(absolute or relative) and whether the whole board was found
+(`board_frame.complete`), overlaid on the image.
 
 <iframe
   id="ringgrid-demo"
@@ -40,22 +41,5 @@ deployment on GitHub Pages.
 
 ## Using the WASM package directly
 
-The demo is a thin UI over the `ringgrid-wasm` npm package. To drive detection
-from your own JavaScript:
-
-```js
-import init, { RinggridDetector, default_board_json } from './pkg/ringgrid_wasm.js';
-
-await init();
-
-const boardJson = default_board_json();
-const detector = new RinggridDetector(boardJson);
-
-const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
-const result = JSON.parse(detector.detect_rgba(imageData.data, canvas.width, canvas.height));
-
-console.log(`Found ${result.detected_markers.length} markers`);
-```
-
-For the full constructor, detection, config, and scale-tier API, plus output
-format details, see `crates/ringgrid-wasm/README.md`.
+The demo is a thin UI over the `@vitavision/ringgrid` npm package; its API is
+summarised in [Interfaces](interfaces.md#webassembly).

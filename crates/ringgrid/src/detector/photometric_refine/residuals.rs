@@ -103,7 +103,7 @@ pub struct PhotometricResidualMarker {
     /// Predicted blur-gradient bias of an accepted centre (px, image frame):
     /// `κ(σ/R) σ ∇σ` with `κ` from −3 to −1.4, towards the sharper side,
     /// `∇σ` the neighbour-plane blur gradient (the marker's
-    /// `center_systematic_px`). An upper bound on the first-order bias, not a
+    /// `PhotometricCenter::systematic_px`). An upper bound on the first-order bias, not a
     /// correction. `None` for a fit that was not accepted or whose
     /// neighbourhood does not determine the plane.
     pub blur_gradient_bias: Option<[f64; 2]>,
@@ -166,7 +166,7 @@ pub(super) fn record_residuals(
 }
 
 /// Record the blur-gradient displacement the stage attached to every
-/// accepted fit ([`MarkerRecord::center_systematic_px`]).
+/// accepted fit ([`PhotometricCenter::systematic_px`](crate::PhotometricCenter::systematic_px)).
 pub(super) fn record_blur_gradient_bias(
     sink: &mut [PhotometricResidualMarker],
     markers: &[MarkerRecord],
@@ -174,7 +174,10 @@ pub(super) fn record_blur_gradient_bias(
 ) {
     for a in accepted {
         if let Some(r) = sink.iter_mut().find(|r| r.marker_index == a.index) {
-            r.blur_gradient_bias = markers[a.index].center_systematic_px;
+            r.blur_gradient_bias = markers[a.index]
+                .center_source
+                .photometric()
+                .and_then(|p| p.systematic_px);
         }
     }
 }

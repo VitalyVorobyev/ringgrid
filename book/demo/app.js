@@ -306,12 +306,12 @@ function drawLabel(ctx, x, y, text, color) {
 // Origin overlay for plain targets: project the derived fiducial dots (board mm)
 // with the resolved homography and mark cell (0, 0), the central cell the dots
 // surround. Only meaningful when the origin actually resolved
-// (board_frame === "absolute").
+// (board_frame.kind === "absolute").
 function renderOrigin(ctx) {
   const spec = specs[els.target.value];
   const fid = spec && spec.fiducials;
   const dots = fiducialDots[els.target.value] || [];
-  const resolved = result.board_frame === 'absolute';
+  const resolved = result.board_frame?.kind === 'absolute';
 
   if (fid && dots.length && result.homography && resolved) {
     const H = result.homography;
@@ -366,7 +366,9 @@ function renderStats() {
   const labeled = markers.filter((m) => m.grid_coord).length;
   const hasH = !!result.homography;
 
-  const frame = result.board_frame; // "absolute" | "relative_canonical" | undefined
+  // board_frame is { kind: "absolute" | "relative_canonical", complete } when
+  // markers were labeled, absent otherwise.
+  const frame = result.board_frame?.kind;
   let originChip;
   if (frame === 'absolute') originChip = chip('origin: <b>resolved</b>', 'good');
   else if (frame === 'relative_canonical') originChip = chip('origin: <b>relative</b>', 'warn');
@@ -376,9 +378,9 @@ function renderStats() {
     ? chip(`decoded IDs: <b>${decoded}</b>`, 'good')
     : chip(`labeled cells: <b>${labeled}</b>`, labeled > 0 ? 'good' : '');
 
-  // board_complete is Some(bool) only when a board frame was resolved; it is the
-  // success criterion for plain, no-dots targets (whole board must be found).
-  const bc = result.board_complete;
+  // complete exists only alongside a board frame; it is the success criterion
+  // for plain, no-dots targets (whole board must be found).
+  const bc = result.board_frame?.complete;
   const completeChip = bc == null ? ''
     : bc ? chip('board: <b>complete</b>', 'good')
          : chip('board: <b>partial</b>', 'warn');

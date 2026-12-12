@@ -1062,7 +1062,7 @@ def test_detection_result_roundtrips() -> None:
 
     data = result.to_dict()
     assert "detected_markers" in data
-    assert "center_frame" in data
+    assert "center_frame" not in data
     assert "homography_frame" in data
 
     result2 = ringgrid.DetectionResult.from_dict(data)
@@ -1257,58 +1257,98 @@ def test_detect_with_photometric_refinement_reports_center_source() -> None:
     ):
         assert len(diagnostics.markers) == len(result.detected_markers)
         for marker, diag in zip(result.detected_markers, diagnostics.markers):
-            assert marker.center_source in allowed
+            assert marker.center_source.kind in allowed
             # A requested refinement reports a status on every marker.
             assert diag.photometric is not None
-            if marker.center_source == "photometric":
-                cov = marker.center_cov
-                assert cov is not None and len(cov) == 2 and all(len(r) == 2 for r in cov)
+            if marker.center_source.kind == "photometric":
+                p = marker.photometric
+                assert p is not None
+                cov = p.cov
+                assert len(cov) == 2 and all(len(r) == 2 for r in cov)
                 assert cov[0][0] > 0.0 and cov[1][1] > 0.0
+                assert marker.center_error_cov() == p.error_cov()
                 assert diag.photometric is not None
                 assert diag.photometric.status == "accepted"
-                if marker.blur is not None:
-                    assert marker.blur.sigma_px > 0.0
-                    assert len(marker.blur.anisotropy) == 2
-                    assert len(marker.blur.cov) == 3 and all(len(r) == 3 for r in marker.blur.cov)
-                    assert marker.blur.cov[0][0] > 0.0
+                assert p.blur.sigma_px > 0.0
+                assert len(p.blur.anisotropy) == 2
+                assert len(p.blur.cov) == 3 and all(len(r) == 3 for r in p.blur.cov)
+                assert p.blur.cov[0][0] > 0.0
             else:
-                assert marker.blur is None
+                assert marker.photometric is None
+                assert marker.center_error_cov() is None
         restored = ringgrid.DetectionResult.from_dict(result.to_dict())
         assert [m.center_source for m in restored.detected_markers] == [
             m.center_source for m in result.detected_markers
         ]
-        assert [m.blur for m in restored.detected_markers] == [
-            m.blur for m in result.detected_markers
+        assert [m.photometric for m in restored.detected_markers] == [
+            m.photometric for m in result.detected_markers
         ]
+
+
+def test_board_frame_carries_its_completeness() -> None:
+    result = _make_detector().detect(SAMPLE_IMAGE)
+    frame = result.board_frame
+    assert isinstance(frame, ringgrid.BoardFrame)
+    assert frame.kind == "absolute" and frame.origin_resolved
+    n_labeled = sum(m.grid_coord is not None for m in result.detected_markers)
+    assert frame.complete == (n_labeled >= 203)  # default_hex has 203 cells
+    assert all(
+        isinstance(m.grid_coord, ringgrid.GridCoord)
+        for m in result.detected_markers
+        if m.grid_coord is not None
+    )
+    data = result.to_dict()
+    assert data["board_frame"] == {"kind": "absolute", "complete": frame.complete}
+    assert "board_complete" not in data
+    assert ringgrid.DetectionResult.from_dict(data).board_frame == frame
 
 
 def test_photometric_diagnostics_parse_and_tolerate_absent_fields() -> None:
     _, real = _make_detector().detect_with_diagnostics(SAMPLE_IMAGE)
     fit = real.markers[0].fit.to_dict()
     base = ringgrid.DetectedMarker.from_dict({"confidence": 0.9, "center": [1.0, 2.0]})
-    assert base.center_source == "outer_ellipse"
-    assert base.center_cov is None
-    assert base.blur is None
-    assert "blur" not in base.to_dict()
+    assert base.center_source == ringgrid.CenterSource("outer_ellipse")
+    assert base.photometric is None
+    assert base.center_error_cov() is None
+    assert base.to_dict()["center_source"] == {"kind": "outer_ellipse"}
+    projective = ringgrid.DetectedMarker.from_dict(
+        {"confidence": 0.9, "center": [1.0, 2.0], "center_source": {"kind": "projective_center"}}
+    )
+    assert projective.center_source.kind == "projective_center"
+    assert projective.photometric is None
+    with pytest.raises(ValueError):
+        ringgrid.CenterSource("photometric")
 
     marker = ringgrid.DetectedMarker.from_dict(
         {
             "confidence": 0.9,
             "center": [1.0, 2.0],
-            "center_source": "photometric",
-            "center_cov": [[0.01, 0.0], [0.0, 0.02]],
-            "blur": {
-                "sigma_px": 1.4,
-                "anisotropy": [0.1, -0.05],
-                "cov": [[1e-4, 0.0, 0.0], [0.0, 1e-3, 0.0], [0.0, 0.0, 1e-3]],
+            "grid_coord": [-3, 7],
+            "center_source": {
+                "kind": "photometric",
+                "cov": [[0.01, 0.0], [0.0, 0.02]],
+                "systematic_px": [0.1, 0.0],
+                "blur": {
+                    "sigma_px": 1.4,
+                    "anisotropy": [0.1, -0.05],
+                    "cov": [[1e-4, 0.0, 0.0], [0.0, 1e-3, 0.0], [0.0, 0.0, 1e-3]],
+                },
             },
         }
     )
-    assert marker.center_cov == [[0.01, 0.0], [0.0, 0.02]]
-    assert marker.blur is not None and marker.blur.sigma_px == pytest.approx(1.4)
-    assert marker.blur.anisotropy == [0.1, -0.05]
+    assert marker.grid_coord == ringgrid.GridCoord(u=-3, v=7)
+    assert marker.to_dict()["grid_coord"] == [-3, 7]
+    p = marker.photometric
+    assert p is not None and p.cov == [[0.01, 0.0], [0.0, 0.02]]
+    assert p.blur.sigma_px == pytest.approx(1.4)
+    assert p.blur.anisotropy == [0.1, -0.05]
+    total = marker.center_error_cov()
+    assert total is not None
+    assert [v for row in total for v in row] == pytest.approx([0.02, 0.0, 0.0, 0.02])
     assert ringgrid.DetectedMarker.from_dict(marker.to_dict()) == marker
-    assert marker.to_dict()["center_source"] == "photometric"
+    source = marker.to_dict()["center_source"]
+    assert source["kind"] == "photometric" and source["systematic_px"] == [0.1, 0.0]
+    assert "photometric" not in marker.to_dict()
 
     metrics = ringgrid.PhotometricMetrics.from_dict(
         {

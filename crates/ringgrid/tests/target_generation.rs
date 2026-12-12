@@ -28,12 +28,7 @@ fn fixture_target() -> TargetLayout {
             outer_radius_mm: 4.8,
             inner_radius_mm: 3.2,
         },
-        MarkerCoding::Coded16(CodedRingSpec {
-            ring_width_mm: 1.152,
-            codebook_profile: CodebookProfile::Base,
-            code_period: std::num::NonZeroU32::MIN,
-            id_assignment: None,
-        }),
+        MarkerCoding::Coded16(CodedRingSpec::new(1.152)),
         None,
     )
     .expect("fixture target must be valid")
@@ -365,12 +360,7 @@ fn coded_hex_with_profile(
             outer_radius_mm: 4.8,
             inner_radius_mm: 3.2,
         },
-        MarkerCoding::Coded16(CodedRingSpec {
-            ring_width_mm: 1.152,
-            codebook_profile,
-            code_period: std::num::NonZeroU32::MIN,
-            id_assignment: None,
-        }),
+        MarkerCoding::Coded16(CodedRingSpec::new(1.152).with_codebook_profile(codebook_profile)),
         None,
     )
 }

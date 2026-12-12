@@ -92,12 +92,9 @@ impl Board {
                     outer_radius_mm: 4.8,
                     inner_radius_mm: 3.2,
                 },
-                MarkerCoding::Coded16(CodedRingSpec {
-                    ring_width_mm: 1.152,
-                    codebook_profile: CodebookProfile::Extended,
-                    code_period: std::num::NonZeroU32::MIN,
-                    id_assignment: None,
-                }),
+                MarkerCoding::Coded16(
+                    CodedRingSpec::new(1.152).with_codebook_profile(CodebookProfile::Extended),
+                ),
                 None,
             )
             .expect("extended hex"),
@@ -268,7 +265,7 @@ impl Builder {
 /// `min_sep_mm` apart (0 for a compact cluster).
 fn cells_near_center(board: Board, n: usize, min_sep_mm: f32) -> Vec<usize> {
     let t = board.layout();
-    let (lo, hi) = t.marker_bounds_mm().expect("bounds");
+    let (lo, hi) = t.marker_bounds_mm();
     let v = board.view_center_mm();
     let mid = [
         0.5 * (lo[0] + hi[0]) + v[0] as f32,
@@ -304,7 +301,7 @@ pub fn board_cases(board: Board) -> Vec<Case> {
         seed: 1000 * (board as u64 + 1),
     };
     let coded = board.layout().is_coded();
-    let span = board.layout().marker_span_mm().expect("span");
+    let span = board.layout().marker_span_mm();
     // The operating range: blur sigma <= 2 px, rings >= 20 px across.
     for d in [20.0, 32.0, 56.0] {
         for blur in [0.8, 1.5, 2.0] {
@@ -809,7 +806,10 @@ fn relative_label_errors(pairs: &[([i32; 2], [i32; 2])], hex: bool) -> usize {
 /// Score a detection result given as the library's / CLI's JSON.
 pub fn score(truth: &Truth, det: &Value) -> Score {
     let present: Vec<&GtCell> = truth.cells.iter().filter(|c| c.present).collect();
-    let frame = det["board_frame"].as_str().unwrap_or("none").to_string();
+    let frame = det["board_frame"]["kind"]
+        .as_str()
+        .unwrap_or("none")
+        .to_string();
     let absolute = frame == "absolute";
     let mut s = Score {
         n_visible: truth.cells.iter().filter(|c| c.visible).count(),

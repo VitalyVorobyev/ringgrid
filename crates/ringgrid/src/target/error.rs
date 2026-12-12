@@ -145,6 +145,10 @@ pub enum TargetValidationError {
         /// The rotation angle (degrees) under which the dots are invariant.
         angle_deg: f32,
     },
+    /// A code period was requested for a target without coded cells
+    /// ([`TargetLayout::with_code_period`](crate::TargetLayout::with_code_period)
+    /// on a [`MarkerCoding::Plain`](crate::MarkerCoding::Plain) target).
+    CodePeriodOnPlainTarget,
     /// Validation failed: a coded target carries origin fiducials. Decoded IDs
     /// already anchor every marker to a physical cell, so dots are redundant —
     /// this is the one excluded combination of the target matrix.
@@ -289,6 +293,9 @@ impl std::fmt::Display for TargetValidationError {
             Self::FiducialsRotationallySymmetric { angle_deg } => write!(
                 f,
                 "fiducial dots are invariant under a {angle_deg:.0}° lattice rotation and cannot resolve orientation"
+            ),
+            Self::CodePeriodOnPlainTarget => f.write_str(
+                "a code period applies to coded targets only; this target is plain",
             ),
             Self::CodedWithFiducials => f.write_str(
                 "coded markers cannot carry origin fiducials — decoded IDs already anchor the board; use plain coding or drop the fiducials",

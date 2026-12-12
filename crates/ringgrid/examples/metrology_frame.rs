@@ -86,8 +86,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 "coord": m.grid_coord,
                 "board_xy_mm": m.board_xy_mm,
                 "center": m.center,
-                "source": m.center_source,
-                "cov": m.center_cov,
+                "source": serde_json::json!(m.center_source)["kind"].clone(),
+                "cov": m.photometric().map(|p| p.cov),
                 "diameter_px": m.ellipse_outer.as_ref().map(|e| 2.0 * e.mean_axis()),
                 "contrast": d.photometric.as_ref().and_then(|p| p.contrast),
                 "status": d.photometric.as_ref().map(|p| p.status),
@@ -100,7 +100,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!(
         "{}",
         json!({
-            "board_frame": result.board_frame,
+            "board_frame": result.board_frame.map(|f| f.kind),
             "estimated_radii_mm": diagnostics.photometric_print_radii_mm,
             "runtime_ms": runtime_ms,
             "markers": markers,

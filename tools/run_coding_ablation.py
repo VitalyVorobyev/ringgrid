@@ -45,7 +45,7 @@ from pathlib import Path
 import numpy as np
 
 from gen_synth_target import TARGET_SCHEMA, Board, generate_one_sample
-from score_detect_target import ROTATIONS, best_symmetry_map, match_by_center
+from score_detect_target import ROTATIONS, best_symmetry_map, board_frame_kind, match_by_center
 
 TOOLS = Path(__file__).resolve().parent
 ROOT = TOOLS.parent
@@ -171,7 +171,7 @@ def score_image(gt, pred, aniso, gate_px=8.0):
     """Per-marker errors for one image; labels checked against the truth."""
     cells = gt["cells"]
     preds = pred.get("detected_markers", [])
-    frame = pred.get("board_frame")
+    frame = board_frame_kind(pred)
     matches = match_by_center(cells, preds, gate_px)
 
     pairs = []

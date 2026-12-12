@@ -72,11 +72,11 @@ fn identify_cells(
             continue;
         };
         let board = coord_map.apply(Coord::new(c[0], c[1]));
-        let Some(xy) = target.cell_xy_mm(board) else {
+        let Some(xy) = target.lattice_cell_xy_mm(board) else {
             stats.n_off_board += 1;
             continue;
         };
-        let cell_id = target.id_of(board);
+        let cell_id = target.lattice_id_of(board);
         if decode_contradicts_cell(&m, cell_id, target) {
             stats.n_id_contradicted += 1;
             m.grid_coord = None;
@@ -137,10 +137,10 @@ fn join_decoded_unlabeled(
     // Pool candidates: decoded onto a free board cell (first claim wins).
     let mut candidates: Vec<(usize, Coord, [f64; 2])> = Vec::new();
     for (i, m) in pool.iter().enumerate() {
-        let Some(c) = m.id.and_then(|id| target.coord_of_id(id)) else {
+        let Some(c) = m.id.and_then(|id| target.lattice_coord_of_id(id)) else {
             continue;
         };
-        if let Some(xy) = target.cell_xy_mm(c).filter(|_| present.insert(c)) {
+        if let Some(xy) = target.lattice_cell_xy_mm(c).filter(|_| present.insert(c)) {
             candidates.push((i, c, [f64::from(xy[0]), f64::from(xy[1])]));
         }
     }
@@ -325,18 +325,18 @@ fn restore_unreportable(
 
 /// Frame of a grid labeling: absolute once the board is anchored (decoded
 /// IDs or origin dots), else the canonical relative frame (plain targets).
-fn labeling_frame(anchored: bool) -> crate::pipeline::BoardFrame {
+fn labeling_frame(anchored: bool) -> crate::pipeline::BoardFrameKind {
     if anchored {
-        crate::pipeline::BoardFrame::Absolute
+        crate::pipeline::BoardFrameKind::Absolute
     } else {
-        crate::pipeline::BoardFrame::RelativeCanonical
+        crate::pipeline::BoardFrameKind::RelativeCanonical
     }
 }
 
 /// Public board-frame contract: millimeter positions only in the absolute
 /// board frame — a wrong millimeter position is worse than none.
-fn enforce_frame_contract(markers: &mut [MarkerRecord], frame: crate::pipeline::BoardFrame) {
-    if frame == crate::pipeline::BoardFrame::RelativeCanonical {
+fn enforce_frame_contract(markers: &mut [MarkerRecord], frame: crate::pipeline::BoardFrameKind) {
+    if frame == crate::pipeline::BoardFrameKind::RelativeCanonical {
         for m in markers.iter_mut() {
             m.board_xy_mm = None;
         }
@@ -469,7 +469,6 @@ pub(super) fn finalize_grid_result(
 
     let result = PipelineResult {
         markers: final_markers,
-        center_frame: DetectionFrame::Image,
         homography_frame,
         image_size,
         homography: final_h_mat.as_ref().map(matrix3_to_array),
@@ -526,11 +525,11 @@ mod tests {
         let plain: Vec<&crate::TargetCell> =
             target.cells().iter().filter(|c| c.id.is_none()).collect();
         let mut markers = vec![
-            ring_at(coded[0].coord, coded[0].id), // decoded, agrees
-            ring_at(coded[1].coord, None),        // undecoded coded cell
-            ring_at(plain[0].coord, None),        // plain cell
-            ring_at(plain[1].coord, coded[2].id), // decode on a plain cell
-            ring_at(coded[3].coord, coded[4].id), // decode naming another cell
+            ring_at(coded[0].coord.lattice(), coded[0].id), // decoded, agrees
+            ring_at(coded[1].coord.lattice(), None),        // undecoded coded cell
+            ring_at(plain[0].coord.lattice(), None),        // plain cell
+            ring_at(plain[1].coord.lattice(), coded[2].id), // decode on a plain cell
+            ring_at(coded[3].coord.lattice(), coded[4].id), // decode naming another cell
         ];
         let identity = CoordMap::new(GridTransform::identity(target.lattice_kind()), [0, 0]);
         let (stats, contradicted) = identify_cells(&mut markers, identity, &target);
@@ -542,8 +541,8 @@ mod tests {
         assert_eq!(markers.len(), 3);
         for m in &markers {
             let c = Coord::new(m.grid_coord.unwrap()[0], m.grid_coord.unwrap()[1]);
-            assert_eq!(m.id, target.id_of(c));
-            let xy = target.cell_xy_mm(c).unwrap();
+            assert_eq!(m.id, target.lattice_id_of(c));
+            let xy = target.lattice_cell_xy_mm(c).unwrap();
             assert_eq!(m.board_xy_mm, Some([f64::from(xy[0]), f64::from(xy[1])]));
         }
         assert!(markers.iter().any(|m| m.id.is_none()), "plain cell kept");

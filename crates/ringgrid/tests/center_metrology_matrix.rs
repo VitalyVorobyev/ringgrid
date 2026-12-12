@@ -22,8 +22,8 @@ use blur_scene::{BlurForm, Psf, Radiance, Scene, SceneSpec, expose};
 use ringgrid::diagnostics::MarkerDiagnostics;
 use ringgrid::photometric_residuals::{PhotometricResidualMarker, PhotometricStudyOptions};
 use ringgrid::{
-    BoardFrame, CenterSource, CircleRefinementMethod, DetectConfig, DetectionResult, Detector,
-    MarkerCoding, OriginDots, ScaleMode, TargetLayout,
+    BoardFrameKind, CircleRefinementMethod, DetectConfig, DetectionResult, Detector, MarkerCoding,
+    OriginDots, ScaleMode, TargetLayout,
 };
 use serde_json::{Value, json};
 
@@ -228,7 +228,7 @@ impl InkBoard {
         let words: Value = serde_json::from_str(include_str!("../../../tools/codebook.json"))
             .expect("read codeword fixture");
         let mut codes = [None; 20];
-        let (origin, _) = layout.marker_bounds_mm().unwrap();
+        let (origin, _) = layout.marker_bounds_mm();
         for cell in layout.cells() {
             let [x, y] = std::array::from_fn(|i| {
                 (f64::from(cell.xy_mm[i] - origin[i]) / Self::PITCH).round() as usize
@@ -513,11 +513,11 @@ impl Evaluation<'_> {
                     let marker = &result.detected_markers[index];
                     id = marker.id;
                     raw_center = Some(marker.center);
-                    blur_sigma_px = marker.blur.map(|b| b.sigma_px);
+                    blur_sigma_px = marker.photometric().map(|p| p.blur).map(|b| b.sigma_px);
                     source = Some(marker.center_source);
-                    let label = match (cell.id, marker.id, result.board_frame, marker.board_xy_mm) {
+                    let label = match (cell.id, marker.id, result.board_frame.map(|f| f.kind), marker.board_xy_mm) {
                         (Some(expected), Some(actual), _, _) => Some(expected == actual),
-                        (None, _, Some(BoardFrame::Absolute), Some(xy)) => Some(
+                        (None, _, Some(BoardFrameKind::Absolute), Some(xy)) => Some(
                             xy.iter()
                                 .zip(cell.xy_mm)
                                 .all(|(a, b)| (*a - f64::from(b)).abs() < 1e-4),
@@ -527,8 +527,8 @@ impl Evaluation<'_> {
                     center = match method {
                         "projective" => Some(marker.center),
                         "moment" => moments.get(&index).copied(),
-                        _ if marker.center_source == CenterSource::Photometric => {
-                            cov = marker.center_cov;
+                        _ if marker.center_source.photometric().is_some() => {
+                            cov = marker.photometric().map(|p| p.cov);
                             Some(marker.center)
                         }
                         _ => None,

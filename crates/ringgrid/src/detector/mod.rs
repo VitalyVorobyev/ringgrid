@@ -34,9 +34,10 @@ pub(crate) use inner_as_outer_recovery::{
     annotate_neighbor_radius_ratios, try_recover_inner_as_outer,
 };
 pub use inner_fit::{InnerFitReason, InnerFitStatus};
+pub(crate) use marker_build::MarkerRecord;
 pub use marker_build::{
-    CenterSource, DetectionSource, FitMetrics, PhotometricMetrics, PhotometricStatus,
+    CenterSource, DetectionSource, FitMetrics, PhotometricCenter, PhotometricMetrics,
+    PhotometricStatus,
 };
-pub(crate) use marker_build::{MarkerRecord, center_error_cov};
 pub(crate) use neighbors::median_neighbor_outer_radius_px;
 pub(crate) use outer_fit::{OuterFitCandidate, fit_outer_candidate_from_prior_for_completion};

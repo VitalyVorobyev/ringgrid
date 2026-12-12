@@ -538,7 +538,7 @@ fn shape_residuals(result: &ringgrid::DetectionResult) -> Vec<Option<[f64; 5]>> 
     let by_coord: HashMap<[i32; 2], f64> = result
         .detected_markers
         .iter()
-        .filter_map(|m| Some((m.grid_coord?, ratio(m.ellipse_outer.as_ref()?))))
+        .filter_map(|m| Some((m.grid_coord?.into(), ratio(m.ellipse_outer.as_ref()?))))
         .collect();
     let steps: &[[i32; 2]] = &[[1, 0], [-1, 0], [0, 1], [0, -1], [1, -1], [-1, 1]];
     result
@@ -556,7 +556,7 @@ fn shape_residuals(result: &ringgrid::DetectionResult) -> Vec<Option<[f64; 5]>> 
             } else {
                 f64::NAN
             };
-            let g = m.grid_coord?;
+            let g: [i32; 2] = m.grid_coord?.into();
             let mut nb: Vec<f64> = steps
                 .iter()
                 .filter_map(|s| by_coord.get(&[g[0] + s[0], g[1] + s[1]]).copied())
@@ -674,7 +674,7 @@ fn precision_shape_consistency() {
 /// Board cells a result reports correctly: matched ring, right ID (coded) or
 /// right absolute position (plain).
 fn correct_cells(truth: &Truth, result: &ringgrid::DetectionResult) -> HashSet<[i32; 2]> {
-    let absolute = result.board_frame == Some(ringgrid::BoardFrame::Absolute);
+    let absolute = result.board_frame.map(|f| f.kind) == Some(ringgrid::BoardFrameKind::Absolute);
     result
         .detected_markers
         .iter()

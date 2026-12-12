@@ -20,7 +20,9 @@ use super::{
 };
 use crate::detector::{CenterSource, MarkerRecord};
 use crate::pipeline::marker_cell_coord;
-use crate::pipeline::{BoardFrame, DetectionFrame, PipelineResult, frame_xy_mm, matrix3_to_array};
+use crate::pipeline::{
+    BoardFrameKind, DetectionFrame, PipelineResult, frame_xy_mm, matrix3_to_array,
+};
 use crate::pixelmap::PixelMapper;
 use crate::target::TargetLayout;
 use projective_grid::Coord;
@@ -50,7 +52,7 @@ fn apply_marker_fixup(
     markers: &mut Vec<MarkerRecord>,
     config: &DetectConfig,
     mapper: Option<&dyn PixelMapper>,
-    frame: BoardFrame,
+    frame: BoardFrameKind,
 ) {
     let recovery = &config.advanced.inner_as_outer_recovery;
     if recovery.enable {
@@ -271,7 +273,7 @@ fn deferred_verification(result: &PipelineResult, config: &DetectConfig) -> Opti
     let photometric: Vec<MarkerRecord> = view
         .iter()
         .zip(&result.markers)
-        .filter(|(_, m)| m.center_source == CenterSource::Photometric)
+        .filter(|(_, m)| m.center_source.photometric().is_some())
         .map(|(v, _)| v.clone())
         .collect();
     let h_current = result
@@ -297,7 +299,7 @@ fn deferred_verification(result: &PipelineResult, config: &DetectConfig) -> Opti
 /// centre in that frame carries no label and so takes no part.
 fn homography_frame_view(result: &PipelineResult, target: &TargetLayout) -> Vec<MarkerRecord> {
     let working = result.homography_frame == DetectionFrame::Working;
-    let relative = result.board_frame == Some(BoardFrame::RelativeCanonical);
+    let relative = result.board_frame == Some(BoardFrameKind::RelativeCanonical);
     result
         .markers
         .iter()
@@ -417,9 +419,8 @@ mod tests {
     fn no_mapper_keeps_image_space_centers() {
         let img = GrayImage::new(100, 80);
         let markers = vec![marker([12.0, 22.0])];
-        let (result, _) = run(&img, markers, &no_global_filter_config(), None).split();
+        let (result, _) = run(&img, markers, &no_global_filter_config(), None).split(1);
 
-        assert_eq!(result.center_frame, DetectionFrame::Image);
         assert_eq!(result.homography_frame, DetectionFrame::Image);
         assert_eq!(result.detected_markers.len(), 1);
         assert_eq!(result.detected_markers[0].center, [12.0, 22.0]);
@@ -433,7 +434,7 @@ mod tests {
         let config = no_global_filter_config();
         let expected = config.target.xy_mm_of_id(0).expect("board marker 0");
         let markers = vec![marker_with_id(0, [12.0, 22.0])];
-        let (result, _) = run(&img, markers, &config, None).split();
+        let (result, _) = run(&img, markers, &config, None).split(1);
 
         assert_eq!(result.detected_markers.len(), 1);
         assert_eq!(result.detected_markers[0].id, Some(0));
@@ -450,9 +451,8 @@ mod tests {
         let expected = config.target.xy_mm_of_id(1).expect("board marker 1");
         let markers = vec![marker_with_id(1, [20.0, 30.0])];
         let mapper = OffsetMapper;
-        let (result, _) = run(&img, markers, &config, Some(&mapper)).split();
+        let (result, _) = run(&img, markers, &config, Some(&mapper)).split(1);
 
-        assert_eq!(result.center_frame, DetectionFrame::Image);
         assert_eq!(result.homography_frame, DetectionFrame::Working);
         assert_eq!(result.detected_markers.len(), 1);
         assert_eq!(result.detected_markers[0].center, [15.0, 23.0]);
@@ -469,7 +469,7 @@ mod tests {
         let img = GrayImage::new(100, 80);
         let markers = vec![marker([10.0, 10.0]), marker([60.0, 10.0])];
         let mapper = RejectingMapper;
-        let (result, _) = run(&img, markers, &no_global_filter_config(), Some(&mapper)).split();
+        let (result, _) = run(&img, markers, &no_global_filter_config(), Some(&mapper)).split(1);
 
         assert_eq!(result.detected_markers.len(), 1);
         assert_eq!(result.detected_markers[0].center, [10.0, 10.0]);
@@ -481,9 +481,9 @@ mod tests {
     fn invalid_id_is_cleared_and_board_xy_is_none() {
         let img = GrayImage::new(100, 80);
         let config = no_global_filter_config();
-        let invalid_id = config.target.max_marker_id() + 1;
+        let invalid_id = config.target.max_marker_id().expect("coded target") + 1;
         let markers = vec![marker_with_id(invalid_id, [12.0, 22.0])];
-        let (result, _) = run(&img, markers, &config, None).split();
+        let (result, _) = run(&img, markers, &config, None).split(1);
 
         assert_eq!(result.detected_markers.len(), 1);
         assert_eq!(result.detected_markers[0].id, None);
@@ -495,7 +495,7 @@ mod tests {
         let img = GrayImage::new(100, 80);
         let config = no_global_filter_config();
         let markers = vec![marker([12.0, 22.0]), marker_with_id(0, [20.0, 30.0])];
-        let (result, _) = run(&img, markers, &config, None).split();
+        let (result, _) = run(&img, markers, &config, None).split(1);
         let json = serde_json::to_value(&result).expect("serialize detection result");
         let detected = json
             .get("detected_markers")

@@ -477,7 +477,12 @@ fn photometric_centres(
         .expect("detect");
     let law = fits
         .iter()
-        .filter(|f| res.detected_markers[f.marker_index].center_source == CenterSource::Photometric)
+        .filter(|f| {
+            res.detected_markers[f.marker_index]
+                .center_source
+                .photometric()
+                .is_some()
+        })
         .map(|f| {
             let b = f.blur_gradient_bias;
             let corrected = b.map(|b| [f.center[0] - b[0], f.center[1] - b[1]]);
@@ -506,8 +511,8 @@ fn measure(
         errors: std::array::from_fn(|_| vec![BTreeMap::new(); n_seeds as usize]),
         fallbacks: 0,
     };
-    let placed = |m: &ringgrid::DetectedMarker, source: CenterSource| {
-        if m.center_source != source {
+    let placed = |m: &ringgrid::DetectedMarker, wanted: fn(&CenterSource) -> bool| {
+        if !wanted(&m.center_source) {
             return None;
         }
         let i = truth.cell_of(m.board_xy_mm?, m.center, &rad.h)?;
@@ -518,7 +523,7 @@ fn measure(
         let scene = expose(rad, spec, 7000 + seed);
         let res = dets.projective.detect(&scene.image).expect("detect");
         for m in &res.detected_markers {
-            if let Some((i, t)) = placed(m, CenterSource::ProjectiveCenter) {
+            if let Some((i, t)) = placed(m, |c| *c == CenterSource::ProjectiveCenter) {
                 out.errors[PROJECTIVE][s].insert(i, [m.center[0] - t[0], m.center[1] - t[1]]);
             }
         }
@@ -526,7 +531,7 @@ fn measure(
         let cells: Vec<Option<(usize, [f64; 2])>> = res
             .detected_markers
             .iter()
-            .map(|m| placed(m, CenterSource::Photometric))
+            .map(|m| placed(m, |c| c.photometric().is_some()))
             .collect();
         for (m, cell) in res.detected_markers.iter().zip(&cells) {
             if let Some((i, t)) = cell {
@@ -1326,7 +1331,7 @@ fn blur_gradient_ink_centroid() {
     );
     for kind in selected_kinds() {
         let target = kind.target();
-        let (lo, hi) = target.marker_bounds_mm().expect("bounds");
+        let (lo, hi) = target.marker_bounds_mm();
         let mid = [
             0.5 * f64::from(lo[0] + hi[0]),
             0.5 * f64::from(lo[1] + hi[1]),
@@ -1562,9 +1567,11 @@ fn blur_gradient_confidence() {
                         let Some(p) = d.photometric.as_ref() else {
                             continue;
                         };
-                        let (Some(xy), Some(cov), Some(e)) =
-                            (m.board_xy_mm, m.center_cov, m.ellipse_outer)
-                        else {
+                        let (Some(xy), Some(cov), Some(e)) = (
+                            m.board_xy_mm,
+                            m.photometric().map(|p| p.cov),
+                            m.ellipse_outer,
+                        ) else {
                             continue;
                         };
                         if p.status != PhotometricStatus::Accepted {
@@ -1589,7 +1596,7 @@ fn blur_gradient_confidence() {
                             cov[0][0],
                             cov[0][1],
                             cov[1][1],
-                            m.blur.map_or(nan, |b| b.sigma_px),
+                            m.photometric().map(|p| p.blur).map_or(nan, |b| b.sigma_px),
                             p.residual_sigma.unwrap_or(nan),
                             p.contrast.unwrap_or(nan),
                             p.n_pixels,

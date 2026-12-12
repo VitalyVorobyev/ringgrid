@@ -79,6 +79,10 @@ def test_count_coded_matches_the_period_rule():
     assert study.count_coded(spec) == (100, 100)
 
 
+# A ringgrid (>= 0.20) result's board frame for an anchored view.
+ABSOLUTE = {"kind": "absolute", "complete": False}
+
+
 def _gt(side=200):
     cells = [
         {"u": 0, "v": 0, "id": 5, "true_image_center": [50.0, 50.0], "visible": True},
@@ -99,17 +103,16 @@ def _marker(xy, grid_coord=None, id_=None):
 
 
 def test_score_view_counts_correct_labels_and_visible_cells():
-    pred = {"board_frame": "absolute", "detected_markers": [
+    pred = {"board_frame": ABSOLUTE, "detected_markers": [
         _marker((50, 50), (0, 0), 5), _marker((100, 50), (1, 0))]}
-    pred["board_frame"] = "absolute"
-    s = study.score_view(_gt(), {**pred, "board_frame": "absolute"}, 200, 15.0)
+    s = study.score_view(_gt(), pred, 200, 15.0)
     assert s["n_vis"] == 2 and s["n_vis_coded"] == 1  # the cut cell is not counted
     assert s["n_labelled"] == 2 and s["n_ident_coded"] == 1
     assert s["n_wrong"] == 0
 
 
 def test_score_view_flags_wrong_id_and_spurious_labelled_detection():
-    pred = {"board_frame": "absolute", "detected_markers": [
+    pred = {"board_frame": ABSOLUTE, "detected_markers": [
         _marker((50, 50), (0, 0), 6),  # wrong ID on a coded cell
         _marker((100, 50), (1, 0)),
         _marker((150, 150), (3, 3), 9),  # nothing there, yet labelled

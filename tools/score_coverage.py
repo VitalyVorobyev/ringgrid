@@ -58,7 +58,12 @@ if str(TOOLS) not in sys.path:
     sys.path.insert(0, str(TOOLS))
 
 from gen_synth_target import generate_cells  # noqa: E402
-from score_detect_target import IDENTITY, ROTATIONS, best_symmetry_map  # noqa: E402
+from score_detect_target import (  # noqa: E402
+    IDENTITY,
+    ROTATIONS,
+    best_symmetry_map,
+    board_frame_kind,
+)
 from target_json import load_target_spec  # noqa: E402
 
 N_BOUNDARY_SAMPLES = 64
@@ -311,7 +316,7 @@ def labelled_markers(det: dict):
 
 
 def is_anchored(det: dict) -> bool:
-    return det.get("board_frame") == "absolute"
+    return board_frame_kind(det) == "absolute"
 
 
 def fit_models(det, lattice, image_size, ransac_px, min_fit):
@@ -470,7 +475,7 @@ def score_coverage(
     base = {
         "n_pred": len(pred.get("detected_markers", [])),
         "n_pred_labelled": len(labelled_markers(pred)),
-        "board_frame": pred.get("board_frame"),
+        "board_frame": board_frame_kind(pred),
         "fit_source": "reference" if reference is not None else "pred",
     }
     if fit is None:

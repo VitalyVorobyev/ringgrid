@@ -2,7 +2,7 @@
 #
 # No identity and no anchor: labeled only up to the lattice symmetry, so
 # detection stays in a relative canonical frame. Success requires the COMPLETE
-# board to be detected (gate on result.board_complete).
+# board to be detected (gate on result.board_frame.complete).
 # Combination: rect + plain + no dots.
 name = "rect_plain_nodots"
 coding = { kind = "plain" }

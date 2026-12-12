@@ -57,9 +57,9 @@ use ringgrid::diagnostics::{DetectionDiagnostics, PhotometricStatus};
 use std::num::NonZeroU32;
 
 use ringgrid::{
-    BoardFrame, CenterSource, CircleRefinementMethod, CodebookProfile, CodedRingSpec, DetectConfig,
-    DetectedMarker, DetectionResult, Detector, HexGeometry, LatticeGeometry, MarkerCoding,
-    OriginDots, RingGeometry, ScaleMode, TargetLayout,
+    BoardFrameKind, CircleRefinementMethod, CodedRingSpec, DetectConfig, DetectedMarker,
+    DetectionResult, Detector, HexGeometry, LatticeGeometry, MarkerCoding, OriginDots,
+    RingGeometry, ScaleMode, TargetLayout,
 };
 use support::blur_scene::{BoardRaster, Psf, Radiance, SceneSpec, apply_h, expose, radiance};
 
@@ -149,12 +149,10 @@ impl Kind {
     /// supports a gain; the others are always printed as specified.
     fn printed_target(self, gain_mm: f32) -> TargetLayout {
         let sparse = |k: u32, ring: RingGeometry, width: f32| {
-            let coding = MarkerCoding::Coded16(CodedRingSpec {
-                ring_width_mm: width,
-                codebook_profile: CodebookProfile::Base,
-                code_period: NonZeroU32::new(k).expect("non-zero period"),
-                id_assignment: None,
-            });
+            let coding = MarkerCoding::Coded16(
+                CodedRingSpec::new(width)
+                    .with_code_period(NonZeroU32::new(k).expect("non-zero period")),
+            );
             let lattice = LatticeGeometry::Hex(HexGeometry {
                 rows: 15,
                 long_row_cols: 14,
@@ -536,7 +534,7 @@ fn homography_rms(
     truth: &Truth,
     size: [u32; 2],
 ) -> Option<f64> {
-    if res.board_frame != Some(BoardFrame::Absolute) {
+    if res.board_frame.map(|f| f.kind) != Some(BoardFrameKind::Absolute) {
         return None;
     }
     let h = res.homography?;
@@ -665,10 +663,11 @@ fn run_cell(board: &BoardRaster, cell: &Cell, n_seeds: u64, size: [u32; 2]) -> C
                 out.n_wrong += 1;
                 continue;
             };
-            if m.center_source != CenterSource::Photometric {
+            if m.center_source.photometric().is_none() {
                 continue;
             }
-            let (Some(cov), Some(p)) = (m.center_cov, d.photometric.as_ref()) else {
+            let (Some(cov), Some(p)) = (m.photometric().map(|p| p.cov), d.photometric.as_ref())
+            else {
                 continue;
             };
             let study = inflations_of.get(&index).copied();
@@ -1399,8 +1398,8 @@ fn unconverged_fits_keep_their_previous_centre() {
             ),
             "status {status:?}"
         );
-        assert_ne!(m.center_source, CenterSource::Photometric);
-        assert!(m.center_cov.is_none());
+        assert!(m.photometric().is_none());
+        assert!(m.photometric().map(|p| p.cov).is_none());
         assert_eq!(m.center, r.center, "centre kept");
     }
 }
@@ -1600,7 +1599,12 @@ fn photometric_blur_exposure() {
                     if p.status != PhotometricStatus::Accepted {
                         continue;
                     }
-                    sigmas.push(m.blur.expect("accepted fit has a blur").sigma_px);
+                    sigmas.push(
+                        m.photometric()
+                            .map(|p| p.blur)
+                            .expect("accepted fit has a blur")
+                            .sigma_px,
+                    );
                     masked += p.masked_fraction;
                     contrast += p.contrast.unwrap_or(f64::NAN);
                 }
@@ -1908,12 +1912,12 @@ fn run_exposure(
             run.n_wrong += 1;
             continue;
         };
-        if m.center_source == CenterSource::Photometric
-            && let (Some(cov), Some(p)) = (m.center_cov, d.photometric.as_ref())
+        if m.center_source.photometric().is_some()
+            && let (Some(cov), Some(p)) = (m.photometric().map(|p| p.cov), d.photometric.as_ref())
         {
             let fit = Fit {
                 center: m.center,
-                sigma: m.blur.as_ref().map(|b| b.sigma_px),
+                sigma: m.photometric().map(|p| p.blur).map(|b| b.sigma_px),
                 cov,
                 masked: p.masked_fraction,
                 n_pixels: p.n_pixels,

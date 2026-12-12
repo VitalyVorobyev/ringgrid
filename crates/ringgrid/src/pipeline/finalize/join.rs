@@ -16,7 +16,8 @@ use super::common::{phase_final_h, phase_geometric_verify};
 use super::meets_output_contract;
 use crate::homography::homography_project;
 use crate::pipeline::{
-    BoardFrame, DetectConfig, DetectionFrame, PipelineResult, marker_cell_coord, matrix3_to_array,
+    BoardFrameKind, DetectConfig, DetectionFrame, PipelineResult, marker_cell_coord,
+    matrix3_to_array,
 };
 
 /// Largest median distance (px) between another candidate's labeled centres
@@ -46,7 +47,7 @@ pub(in crate::pipeline) fn join_anchored_candidates(
 ) {
     let target = &config.target;
     let joinable = |r: &PipelineResult| {
-        r.board_frame == Some(BoardFrame::Absolute)
+        r.board_frame == Some(BoardFrameKind::Absolute)
             && r.homography_frame == DetectionFrame::Image
             && r.homography.is_some()
     };
@@ -140,7 +141,7 @@ mod tests {
         let target = &config.target;
         let xy = target.xy_mm_of_id(id).expect("id on board");
         let (x, y) = (f64::from(xy[0]), f64::from(xy[1]));
-        let coord = target.coord_of_id(id).expect("id on board");
+        let coord = target.lattice_coord_of_id(id).expect("id on board");
         MarkerRecord {
             id: Some(id),
             grid_coord: Some([coord.u, coord.v]),
@@ -155,10 +156,9 @@ mod tests {
     fn result(markers: Vec<MarkerRecord>) -> PipelineResult {
         PipelineResult {
             markers,
-            center_frame: DetectionFrame::Image,
             homography_frame: DetectionFrame::Image,
             homography: Some(H),
-            board_frame: Some(BoardFrame::Absolute),
+            board_frame: Some(BoardFrameKind::Absolute),
             ..PipelineResult::default()
         }
     }

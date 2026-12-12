@@ -11,7 +11,7 @@ use std::sync::OnceLock;
 
 use image::GrayImage;
 use ringgrid::{
-    BoardFrame, DetectConfig, DetectionResult, Detector, OriginDots, ScaleMode, TargetLayout,
+    BoardFrameKind, DetectConfig, DetectionResult, Detector, OriginDots, ScaleMode, TargetLayout,
 };
 use support::blur_scene::{BlurForm, BoardRaster, Psf, Scene, SceneSpec, render};
 
@@ -41,7 +41,7 @@ fn big_hex() -> &'static BoardRaster {
 
 /// Board-mm centre of the marker field.
 fn board_mid_mm(target: &TargetLayout) -> [f64; 2] {
-    let (lo, hi) = target.marker_bounds_mm().expect("non-empty");
+    let (lo, hi) = target.marker_bounds_mm();
     [
         0.5 * f64::from(lo[0] + hi[0]),
         0.5 * f64::from(lo[1] + hi[1]),
@@ -209,8 +209,8 @@ fn assert_anchored(board: &BoardRaster, view: View, seed: u64) {
         f64::from(target.outer_draw_radius_mm()) * view.px_per_mm,
     );
     assert_eq!(
-        result.board_frame,
-        Some(BoardFrame::Absolute),
+        result.board_frame.map(|f| f.kind),
+        Some(BoardFrameKind::Absolute),
         "view must anchor ({} markers of {n_visible} visible)",
         result.detected_markers.len()
     );
@@ -224,7 +224,10 @@ fn assert_anchored(board: &BoardRaster, view: View, seed: u64) {
 /// The view yields no board position at all.
 fn assert_not_anchored(target: &TargetLayout, image: &GrayImage, view: &View) {
     let result = detect(target, image, view);
-    assert_ne!(result.board_frame, Some(BoardFrame::Absolute));
+    assert_ne!(
+        result.board_frame.map(|f| f.kind),
+        Some(BoardFrameKind::Absolute)
+    );
     assert!(
         result
             .detected_markers
@@ -363,7 +366,10 @@ fn dust_in_a_gap_never_yields_a_wrong_anchor() {
     paint_blob(&mut far, gap(-3.5, -2.5), dot_r_px);
     paint_blob(&mut far, gap(2.5, -1.5), dot_r_px);
     let result = detect(target, &far, &view);
-    assert_eq!(result.board_frame, Some(BoardFrame::Absolute));
+    assert_eq!(
+        result.board_frame.map(|f| f.kind),
+        Some(BoardFrameKind::Absolute)
+    );
     assert!(n_true_absolute_labels(&result, &s, PITCH_MM * view.px_per_mm) > 100);
 }
 

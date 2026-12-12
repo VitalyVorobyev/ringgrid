@@ -16,7 +16,7 @@
       ]
     },
     "CodedRingSpec": {
-      "description": "Parameters of the 16-sector coded ring style.",
+      "description": "Parameters of the 16-sector coded ring style; build one with\n`new` and the `with_*` setters.",
       "properties": {
         "code_period": {
           "description": "Code period `k`, at least 1: which cells carry a code.\n\nA cell is coded when both of its lattice coordinates differ from the\nfirst generated cell's by a multiple of `k` (axial `(q, r)` on hex,\n`(col, row)` on rect). The coded cells form the same lattice scaled by\n`k` — `1/k²` of the cells — so every lattice symmetry about a coded cell\nmaps coded cells to coded cells. Every other cell is a plain ring with\nthe coded marker's footprint: the gap between the two rings, code band\nincluded, is inked in, so all markers share one hole edge and one outer\nedge.\n\n`1` (the default) codes every cell. Omitted from serialized specs when\nit is `1`, so targets written before this field existed keep their\nexact JSON.",

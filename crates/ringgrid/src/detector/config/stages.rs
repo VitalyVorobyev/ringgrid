@@ -167,7 +167,7 @@ pub struct PhotometricConfig {
     /// Per-axis standard deviation of the centre error the fit cannot see,
     /// as a fraction of the marker's outer radius in pixels; added
     /// isotropically (in quadrature) to every photometric
-    /// [`DetectedMarker::center_cov`](crate::DetectedMarker::center_cov).
+    /// [`PhotometricCenter::cov`](crate::PhotometricCenter::cov).
     ///
     /// On real captures sharp photometric centres scatter 1.6–2.6× more
     /// than the fit's covariance states, while on synthetic scenes the

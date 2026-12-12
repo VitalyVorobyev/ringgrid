@@ -280,7 +280,7 @@ impl BoardRaster {
             .expect("render board raster");
         // Mirror of the renderer's fit-content canvas (no margin): the content
         // box is centred in a square page.
-        let (min_xy, max_xy) = target.marker_bounds_mm().expect("non-empty board");
+        let (min_xy, max_xy) = target.marker_bounds_mm();
         let ext = f64::from(target.outer_draw_radius_mm());
         let min = [f64::from(min_xy[0]) - ext, f64::from(min_xy[1]) - ext];
         let span = [
@@ -959,7 +959,7 @@ pub fn radiance_from_reflectance(
     phase_px: [f64; 2],
     reflectance: impl Fn([f64; 2]) -> f64,
 ) -> Radiance {
-    let (lo, hi) = target.marker_bounds_mm().expect("non-empty board");
+    let (lo, hi) = target.marker_bounds_mm();
     let mid = [
         0.5 * f64::from(lo[0] + hi[0]),
         0.5 * f64::from(lo[1] + hi[1]),
@@ -1071,6 +1071,19 @@ pub fn render(board: &BoardRaster, spec: &SceneSpec) -> Scene {
     expose(&radiance(board, spec), spec, spec.seed)
 }
 
+/// Name of the estimator behind a centre, for grouping errors by it.
+pub fn source_name(source: &ringgrid::CenterSource) -> &'static str {
+    match source {
+        ringgrid::CenterSource::OuterEllipse => "OuterEllipse",
+        ringgrid::CenterSource::ProjectiveCenter => "ProjectiveCenter",
+        ringgrid::CenterSource::Photometric(_) => "Photometric",
+        // `CenterSource` is non-exhaustive outside ringgrid; this file is also
+        // compiled into the crate's own tests, where the arm is unreachable.
+        #[allow(unreachable_patterns)]
+        _ => "other",
+    }
+}
+
 /// Centre-error statistics against ground truth for decoded markers.
 #[derive(Debug, Clone, Default)]
 pub struct CenterStats {
@@ -1082,7 +1095,7 @@ pub struct CenterStats {
     pub n_wrong_id: usize,
     pub errors: Vec<f64>,
     /// `(centre source, error)` per scored marker.
-    pub by_source: Vec<(ringgrid::CenterSource, f64)>,
+    pub by_source: Vec<(&'static str, f64)>,
     /// `(reported centre covariance, error vector)` for markers that carry one.
     pub with_cov: Vec<([[f64; 2]; 2], [f64; 2])>,
 }
@@ -1166,8 +1179,8 @@ pub fn score(
             continue;
         }
         stats.errors.push(err);
-        stats.by_source.push((m.center_source, err));
-        if let Some(cov) = m.center_cov {
+        stats.by_source.push((source_name(&m.center_source), err));
+        if let Some(cov) = m.photometric().map(|p| p.cov) {
             stats
                 .with_cov
                 .push((cov, [m.center[0] - gt[0], m.center[1] - gt[1]]));

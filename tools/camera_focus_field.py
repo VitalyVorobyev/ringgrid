@@ -114,9 +114,9 @@ def real_views(path):
         capture, camera = map(int, m.groups())
         result = json.loads(file.read_text())
         rows = [
-            [*r["center"], r["blur"]["sigma_px"]]
+            [*r["center"], r["photometric"]["blur"]["sigma_px"]]
             for r in result["detected_markers"]
-            if r.get("blur") and r["center_source"] == "photometric"
+            if r.get("photometric")
         ]
         views[camera][capture] = np.array(rows).reshape(-1, 3)
     if not views:

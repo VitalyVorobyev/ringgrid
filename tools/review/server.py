@@ -197,6 +197,8 @@ def normalise_detection(data, tile: str = "", run: str = "") -> dict:
             warnings.append(f"marker {i}: no usable centre, skipped")
             continue
         source = m.get("center_source", d.get("center_source"))
+        if isinstance(source, dict):  # ringgrid >= 0.20: {"kind": ..., <photometric fields>}
+            source = source.get("kind")
         details = _scalar_details(d)
         if "source" in d and isinstance(d["source"], str):
             details["source"] = d["source"]
@@ -218,7 +220,8 @@ def normalise_detection(data, tile: str = "", run: str = "") -> dict:
     size = [_int(size[0]), _int(size[1])] if isinstance(size, list) and len(size) == 2 else None
     if size is not None and None in size:
         size = None
-    frame = data.get("center_frame")
+    # ringgrid >= 0.20 omits `center_frame`: centres are always image pixels.
+    frame = data.get("center_frame", "image")
     return _finish_norm(tile, run, size, frame if isinstance(frame, str) else None, markers, warnings)
 
 

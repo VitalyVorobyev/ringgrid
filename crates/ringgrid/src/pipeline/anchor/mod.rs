@@ -222,7 +222,7 @@ fn resolve_by_decoded_ids(
     for m in markers {
         let (Some(c), Some(cell), Some(decode), Some(ellipse)) = (
             m.grid_coord,
-            m.id.and_then(|id| target.coord_of_id(id)),
+            m.id.and_then(|id| target.lattice_coord_of_id(id)),
             m.decode.as_ref(),
             m.ellipse_outer.as_ref(),
         ) else {
@@ -486,7 +486,7 @@ fn placement_homography(
     let (src, dst): (Vec<[f64; 2]>, Vec<[f64; 2]>) = entries
         .iter()
         .filter_map(|(coord, center)| {
-            let xy = target.cell_xy_mm(coord_map.apply(*coord))?;
+            let xy = target.lattice_cell_xy_mm(coord_map.apply(*coord))?;
             Some(([f64::from(xy[0]), f64::from(xy[1])], *center))
         })
         .unzip();
@@ -555,7 +555,7 @@ mod tests {
             .map(|cell| {
                 let p =
                     homography_project(h_mat, f64::from(cell.xy_mm[0]), f64::from(cell.xy_mm[1]));
-                let rel = relabel(cell.coord);
+                let rel = relabel(cell.coord.lattice());
                 MarkerRecord {
                     grid_coord: Some([rel.u, rel.v]),
                     confidence: 1.0,
@@ -618,7 +618,7 @@ mod tests {
                         f64::from(cell.xy_mm[0]),
                         f64::from(cell.xy_mm[1]),
                     );
-                    (cell.coord, [p[0] + noise(), p[1] + noise()])
+                    (cell.coord.lattice(), [p[0] + noise(), p[1] + noise()])
                 })
                 .collect();
             for &g in transforms.iter() {
@@ -628,7 +628,7 @@ mod tests {
                         let on_board: Vec<Coord> = entries
                             .iter()
                             .map(|(c, _)| map.apply(*c))
-                            .filter(|c| target.cell_xy_mm(*c).is_some())
+                            .filter(|c| target.lattice_cell_xy_mm(*c).is_some())
                             .collect();
                         let one_line = on_board.iter().all(|c| c.u == on_board[0].u)
                             || on_board.iter().all(|c| c.v == on_board[0].v);
@@ -656,7 +656,10 @@ mod tests {
             .iter()
             .map(|cell| {
                 let xy = [f64::from(cell.xy_mm[0]), f64::from(cell.xy_mm[1])];
-                (cell.coord, homography_project(&h_mat, xy[0], xy[1]))
+                (
+                    cell.coord.lattice(),
+                    homography_project(&h_mat, xy[0], xy[1]),
+                )
             })
             .collect();
         assert!(placement_homography(&entries, identity, &target).is_some());
@@ -707,7 +710,9 @@ mod tests {
                 b: radius,
                 angle: 0.0,
             });
-            if let Some(&(_, id, rotation)) = decoded.iter().find(|(c, _, _)| *c == cell.coord) {
+            if let Some(&(_, id, rotation)) =
+                decoded.iter().find(|(c, _, _)| *c == cell.coord.lattice())
+            {
                 m.id = Some(id);
                 m.decode = Some(crate::marker::DecodeMetrics {
                     observed_word: 0,
@@ -729,8 +734,10 @@ mod tests {
 
     fn two_cells(target: &TargetLayout) -> [Coord; 2] {
         [
-            target.cells()[40].coord,
-            target.cells()[300.min(target.n_cells() - 1)].coord,
+            target.cells()[40].coord.lattice(),
+            target.cells()[300.min(target.n_cells() - 1)]
+                .coord
+                .lattice(),
         ]
     }
 
@@ -765,7 +772,7 @@ mod tests {
         let h_mat = similarity(2.0, rot);
         let decoded: Vec<(Coord, usize, f32)> = two_cells(&target)
             .iter()
-            .map(|&c| (c, target.id_of(c).unwrap(), code_rotation(rot)))
+            .map(|&c| (c, target.lattice_id_of(c).unwrap(), code_rotation(rot)))
             .collect();
         let shift = [3, -2];
         let markers = coded_scene(
@@ -778,7 +785,7 @@ mod tests {
         let res = resolve_origin(&img, &markers, &target, None).expect("two decodes anchor");
         for cell in target.cells() {
             let rel = Coord::new(cell.coord.u - shift[0], cell.coord.v - shift[1]);
-            assert_eq!(res.coord_map.apply(rel), cell.coord);
+            assert_eq!(res.coord_map.apply(rel), cell.coord.lattice());
         }
     }
 
@@ -791,11 +798,11 @@ mod tests {
         let h_mat = similarity(3.0, rot);
         let cells: Vec<Coord> = [20usize, 70, 120, 160]
             .iter()
-            .map(|&i| target.cells()[i].coord)
+            .map(|&i| target.cells()[i].coord.lattice())
             .collect();
         let decoded: Vec<(Coord, usize, f32)> = cells
             .iter()
-            .map(|&c| (c, target.id_of(c).unwrap(), code_rotation(rot)))
+            .map(|&c| (c, target.lattice_id_of(c).unwrap(), code_rotation(rot)))
             .collect();
         let img = GrayImage::new(1, 1);
         let mut n_checked = 0;
@@ -813,8 +820,8 @@ mod tests {
                 .unwrap_or_else(|| panic!("{g:?} must anchor"));
             for cell in target.cells() {
                 assert_eq!(
-                    res.coord_map.apply(relabel(cell.coord)),
-                    cell.coord,
+                    res.coord_map.apply(relabel(cell.coord.lattice())),
+                    cell.coord.lattice(),
                     "{g:?}"
                 );
             }
@@ -829,18 +836,16 @@ mod tests {
     /// anchor the fully coded board, are within chance there; three are not.
     #[test]
     fn chance_counts_coded_cells_of_a_sparse_board() {
-        use crate::{CodebookProfile, CodedRingSpec, MarkerCoding};
+        use crate::{CodedRingSpec, MarkerCoding};
         let dense = large_coded_hex();
         let target = TargetLayout::new(
             "sparse_large_hex",
             *dense.lattice(),
             dense.ring(),
-            MarkerCoding::Coded16(CodedRingSpec {
-                ring_width_mm: 1.152,
-                codebook_profile: CodebookProfile::Base,
-                code_period: std::num::NonZeroU32::new(2).expect("non-zero"),
-                id_assignment: None,
-            }),
+            MarkerCoding::Coded16(
+                CodedRingSpec::new(1.152)
+                    .with_code_period(std::num::NonZeroU32::new(2).expect("non-zero")),
+            ),
             None,
         )
         .expect("valid");
@@ -852,12 +857,12 @@ mod tests {
             .cells()
             .iter()
             .filter(|c| c.id.is_some())
-            .map(|c| c.coord)
+            .map(|c| c.coord.lattice())
             .collect();
         let decoded = |cells: &[Coord]| -> Vec<(Coord, usize, f32)> {
             cells
                 .iter()
-                .map(|&c| (c, target.id_of(c).unwrap(), code_rotation(rot)))
+                .map(|&c| (c, target.lattice_id_of(c).unwrap(), code_rotation(rot)))
                 .collect()
         };
         let img = GrayImage::new(1, 1);
@@ -877,10 +882,13 @@ mod tests {
         let target = TargetLayout::default_hex();
         let rot = 0.4;
         let h_mat = similarity(3.0, rot);
-        let cells = [target.cells()[20].coord, target.cells()[150].coord];
+        let cells = [
+            target.cells()[20].coord.lattice(),
+            target.cells()[150].coord.lattice(),
+        ];
         let decoded: Vec<(Coord, usize, f32)> = cells
             .iter()
-            .map(|&c| (c, target.id_of(c).unwrap(), code_rotation(rot)))
+            .map(|&c| (c, target.lattice_id_of(c).unwrap(), code_rotation(rot)))
             .collect();
         let markers = coded_scene(&target, &h_mat, |c| c, &decoded);
         let img = GrayImage::new(1, 1);
@@ -888,8 +896,8 @@ mod tests {
 
         // A third agreeing decode anchors it.
         let mut three = decoded.clone();
-        let c = target.cells()[100].coord;
-        three.push((c, target.id_of(c).unwrap(), code_rotation(rot)));
+        let c = target.cells()[100].coord.lattice();
+        three.push((c, target.lattice_id_of(c).unwrap(), code_rotation(rot)));
         let markers = coded_scene(&target, &h_mat, |c| c, &three);
         let res = resolve_origin(&img, &markers, &target, None).expect("three decodes anchor");
         assert_eq!(res.coord_map.apply(c), c);
@@ -914,8 +922,8 @@ mod tests {
         let h_mat = similarity(3.0, rot);
         let decoded: Vec<(Coord, usize, f32)> = [20usize, 70, 120, 160]
             .iter()
-            .map(|&i| target.cells()[i].coord)
-            .map(|c| (c, target.id_of(c).unwrap(), code_rotation(rot)))
+            .map(|&i| target.cells()[i].coord.lattice())
+            .map(|c| (c, target.lattice_id_of(c).unwrap(), code_rotation(rot)))
             .collect();
         let mut n_checked = 0;
         for &g in symmetry_table(target.lattice_kind()).iter() {
@@ -936,16 +944,16 @@ mod tests {
         let rot = 0.4;
         let h_mat = similarity(2.0, rot);
         let [a, b] = two_cells(&target);
-        let misread_id = |c: Coord| target.id_of(Coord::new(c.u + 5, c.v));
+        let misread_id = |c: Coord| target.lattice_id_of(Coord::new(c.u + 5, c.v));
         let mut misread_cells = target
             .cells()
             .iter()
             .skip(150)
             .step_by(70)
-            .map(|cell| cell.coord)
+            .map(|cell| cell.coord.lattice())
             .filter(|&c| c != a && c != b && misread_id(c).is_some());
         let (c, d) = (misread_cells.next().unwrap(), misread_cells.next().unwrap());
-        let truth = [a, b].map(|c| (c, target.id_of(c).unwrap(), code_rotation(rot)));
+        let truth = [a, b].map(|c| (c, target.lattice_id_of(c).unwrap(), code_rotation(rot)));
         let misreads = [c, d].map(|c| (c, misread_id(c).unwrap(), code_rotation(rot)));
         // Each pair alone anchors its placement ...
         for (pair, offset) in [(&truth, [0, 0]), (&misreads, [5, 0])] {
@@ -971,7 +979,7 @@ mod tests {
             .iter()
             .map(|&c| {
                 let wrong = Coord::new(c.u + 5, c.v);
-                let id = target.id_of(wrong).expect("on board");
+                let id = target.lattice_id_of(wrong).expect("on board");
                 (c, id, code_rotation(rot) + 3.0)
             })
             .collect();

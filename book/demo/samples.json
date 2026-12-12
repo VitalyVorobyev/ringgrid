@@ -104,7 +104,7 @@
       "id": "hex-plain-nodots",
       "label": "Hex · plain, no dots",
       "file": "samples/hex-plain-nodots.png",
-      "caption": "203 plain rings on a hex lattice with no origin dots. Without IDs or dots the board is labeled only up to its lattice symmetry (a relative frame); recovering the complete board is the success criterion — board_complete is true here.",
+      "caption": "203 plain rings on a hex lattice with no origin dots. Without IDs or dots the board is labeled only up to its lattice symmetry (a relative frame); recovering the complete board is the success criterion — board_frame.complete is true here.",
       "target": {
         "schema": "ringgrid.target.v6",
         "name": "hex_plain_nodots",
@@ -127,7 +127,7 @@
       "id": "rect-plain-nodots",
       "label": "Rect · plain, no dots",
       "file": "samples/rect-plain-nodots.png",
-      "caption": "576 plain rings on a 24×24 square lattice, no origin dots. Labeled up to the lattice symmetry (relative frame); success means the whole board was recovered — board_complete is true here.",
+      "caption": "576 plain rings on a 24×24 square lattice, no origin dots. Labeled up to the lattice symmetry (relative frame); success means the whole board was recovered — board_frame.complete is true here.",
       "target": {
         "schema": "ringgrid.target.v6",
         "name": "rect_plain_nodots",

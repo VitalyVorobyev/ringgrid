@@ -271,8 +271,10 @@ fn cases() -> Vec<Case> {
 
 // ── Snapshot construction ───────────────────────────────────────────────────
 
+/// The board frame's kind alone (`"absolute"`, …), as the digest has always
+/// recorded it; completeness is its own digest key.
 fn frame_name(frame: Option<BoardFrame>) -> Value {
-    serde_json::to_value(frame).expect("serialize board frame")
+    serde_json::to_value(frame.map(|f| f.kind)).expect("serialize board frame")
 }
 
 /// The shape-independent digest. Reads only facts that every version of the
@@ -305,7 +307,7 @@ fn digest(result: &DetectionResult) -> Value {
         "markers": markers,
         "homography": homography,
         "board_frame": frame_name(result.board_frame),
-        "board_complete": result.board_complete,
+        "board_complete": result.board_frame.map(|f| f.complete),
     })
 }
 

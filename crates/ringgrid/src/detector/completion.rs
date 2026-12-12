@@ -210,7 +210,7 @@ impl CompletionScope {
     fn cell_xy(self, target: &TargetLayout, coord: Coord) -> Option<[f64; 2]> {
         match self {
             Self::Board | Self::BoardPatch => target
-                .cell_xy_mm(coord)
+                .lattice_cell_xy_mm(coord)
                 .map(|xy| [f64::from(xy[0]), f64::from(xy[1])]),
             Self::Relative => Some(crate::pipeline::frame_xy_mm(target, coord)),
         }
@@ -220,10 +220,12 @@ impl CompletionScope {
     /// (if it carries one); anywhere in the relative frame, without.
     fn cell(self, target: &TargetLayout, coord: Coord) -> Option<CompletionCell> {
         match self {
-            Self::Board | Self::BoardPatch => target.cell_xy_mm(coord).map(|_| CompletionCell {
-                coord,
-                id: target.id_of(coord),
-            }),
+            Self::Board | Self::BoardPatch => {
+                target.lattice_cell_xy_mm(coord).map(|_| CompletionCell {
+                    coord,
+                    id: target.lattice_id_of(coord),
+                })
+            }
             Self::Relative => Some(CompletionCell { coord, id: None }),
         }
     }
@@ -242,7 +244,7 @@ impl CompletionScope {
                     .cells()
                     .iter()
                     .map(|cell| CompletionCell {
-                        coord: cell.coord,
+                        coord: cell.coord.lattice(),
                         id: cell.id,
                     })
                     .collect(),
@@ -842,7 +844,7 @@ pub(crate) fn decode_contradicts_cell(
 ) -> bool {
     marker
         .id
-        .is_some_and(|id| Some(id) != cell_id && target.coord_of_id(id).is_some())
+        .is_some_and(|id| Some(id) != cell_id && target.lattice_coord_of_id(id).is_some())
 }
 
 /// Remove and return the pool ring nearest `seed` when it lies within
@@ -991,18 +993,22 @@ mod tests {
             .candidates(&target, &HashSet::new())
             .expect("board sweep");
         assert_eq!(all.len(), target.n_cells());
-        assert!(all.iter().all(|c| c.id == target.id_of(c.coord)));
+        assert!(all.iter().all(|c| c.id == target.lattice_id_of(c.coord)));
         assert_eq!(
             all.iter().filter(|c| c.id.is_some()).count(),
             target.n_coded_cells()
         );
 
-        let seed: HashSet<Coord> = [target.cells()[100].coord].into_iter().collect();
+        let seed: HashSet<Coord> = [target.cells()[100].coord.lattice()].into_iter().collect();
         let grown = CompletionScope::BoardPatch
             .candidates(&target, &seed)
             .expect("patch");
-        assert!(grown.iter().all(|c| target.cell_xy_mm(c.coord).is_some()));
-        assert!(grown.iter().all(|c| c.id == target.id_of(c.coord)));
+        assert!(
+            grown
+                .iter()
+                .all(|c| target.lattice_cell_xy_mm(c.coord).is_some())
+        );
+        assert!(grown.iter().all(|c| c.id == target.lattice_id_of(c.coord)));
         assert!(grown.iter().any(|c| c.id.is_none()));
         assert!(grown.iter().any(|c| c.id.is_some()));
 
@@ -1151,7 +1157,7 @@ mod tests {
         let target_board_xy = board.xy_mm_of_id(target_id).expect("target board xy");
         let hex_grid = crate::pipeline::build_grid_map(&markers, &board);
         let target_xy = [f64::from(target_board_xy[0]), f64::from(target_board_xy[1])];
-        let coord = board.coord_of_id(target_id).expect("target coord");
+        let coord = board.lattice_coord_of_id(target_id).expect("target coord");
         let seed = completion_seed(
             coord,
             target_xy,

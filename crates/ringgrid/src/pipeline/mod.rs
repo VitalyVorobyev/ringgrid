@@ -38,8 +38,8 @@ mod symmetry_order_e2e;
 mod time_compat;
 
 pub use result::{
-    BoardFrame, DetectedMarker, DetectionDiagnostics, DetectionFrame, DetectionResult,
-    MarkerDiagnostics, StageTimings,
+    BoardFrame, BoardFrameKind, DetectedMarker, DetectionDiagnostics, DetectionFrame,
+    DetectionResult, MarkerDiagnostics, StageTimings,
 };
 
 pub(crate) use assign::frame_xy_mm;

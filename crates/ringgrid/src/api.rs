@@ -355,25 +355,13 @@ impl Detector {
     }
 
     /// Convert a finished pipeline result into the public result and
-    /// diagnostics, filling the board-completeness signal.
-    ///
-    /// [`DetectionResult::board_complete`] is *defined* only when grid
-    /// assignment ran (`board_frame.is_some()`); otherwise it stays `None`,
-    /// since completeness of an un-anchored board is meaningless.
+    /// diagnostics; [`PipelineResult::split`](pipeline::PipelineResult::split)
+    /// judges board completeness against the target.
     fn finish(
         &self,
         pipeline: pipeline::PipelineResult,
     ) -> (DetectionResult, DetectionDiagnostics) {
-        let (mut result, diagnostics) = pipeline.split();
-        if result.board_frame.is_some() {
-            let found = result
-                .detected_markers
-                .iter()
-                .filter(|m| m.grid_coord.is_some())
-                .count();
-            result.board_complete = Some(found >= self.config.target.n_cells());
-        }
-        (result, diagnostics)
+        pipeline.split(self.config.target().n_cells())
     }
 }
 
@@ -422,7 +410,6 @@ mod tests {
         let img = GrayImage::new(200, 200);
         let result = det.detect(&img).expect("hex coded target is supported");
         assert!(result.detected_markers.is_empty());
-        assert_eq!(result.center_frame, crate::DetectionFrame::Image);
         assert_eq!(result.homography_frame, crate::DetectionFrame::Image);
         assert!(result.self_undistort.is_none());
     }
@@ -452,7 +439,6 @@ mod tests {
         let img = GrayImage::new(200, 200);
         let mapper = IdentityMapper;
         let result = det.detect_with_mapper(&img, &mapper).expect("supported");
-        assert_eq!(result.center_frame, crate::DetectionFrame::Image);
         assert_eq!(result.homography_frame, crate::DetectionFrame::Working);
         assert!(result.self_undistort.is_none());
         let (rich, _) = det
@@ -642,7 +628,6 @@ mod tests {
         // detect() must return the exact same slim result as detect_with_diagnostics().
         assert_eq!(plain.detected_markers.len(), rich.detected_markers.len());
         assert_eq!(plain.image_size, rich.image_size);
-        assert_eq!(plain.center_frame, rich.center_frame);
         assert_eq!(plain.homography_frame, rich.homography_frame);
         for (a, b) in plain
             .detected_markers

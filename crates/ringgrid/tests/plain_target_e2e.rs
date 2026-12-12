@@ -6,9 +6,9 @@
 
 use image::GrayImage;
 use ringgrid::{
-    BoardFrame, CodebookProfile, CodedRingSpec, DetectConfig, DetectionResult, Detector,
-    HexGeometry, LatticeGeometry, MarkerCoding, OriginFiducials, PageSpec, RectGeometry,
-    RingGeometry, ScaleMode, TargetLayout, TargetRenderOptions,
+    BoardFrameKind, CodedRingSpec, DetectConfig, DetectionResult, Detector, GridCoord, HexGeometry,
+    LatticeGeometry, MarkerCoding, OriginFiducials, PageSpec, RectGeometry, RingGeometry,
+    ScaleMode, TargetLayout, TargetRenderOptions,
 };
 
 /// Count markers assigned a lattice coordinate.
@@ -126,8 +126,8 @@ fn plain_rect_with_dots_detects_anchored() {
     let result = detector.detect(&img).expect("detect");
 
     assert_eq!(
-        result.board_frame,
-        Some(BoardFrame::Absolute),
+        result.board_frame.map(|f| f.kind),
+        Some(BoardFrameKind::Absolute),
         "origin dots must anchor the board frame"
     );
     assert!(
@@ -150,7 +150,7 @@ fn plain_rect_with_dots_detects_anchored() {
     let corner = result
         .detected_markers
         .iter()
-        .find(|m| m.grid_coord == Some([-3, -3]))
+        .find(|m| m.grid_coord == Some(GridCoord::new(-3, -3)))
         .expect("corner cell (-3,-3) detected");
     for m in &result.detected_markers {
         assert!(
@@ -162,7 +162,7 @@ fn plain_rect_with_dots_detects_anchored() {
     let center = result
         .detected_markers
         .iter()
-        .find(|m| m.grid_coord == Some([0, 0]))
+        .find(|m| m.grid_coord == Some(GridCoord::new(0, 0)))
         .expect("cell (0,0) detected");
     assert_eq!(center.board_xy_mm, Some([42.0, 42.0]));
 }
@@ -182,14 +182,17 @@ fn plain_rect_with_dots_anchors_under_image_rotation() {
 
     let result = detector.detect(&rotated).expect("detect");
 
-    assert_eq!(result.board_frame, Some(BoardFrame::Absolute));
+    assert_eq!(
+        result.board_frame.map(|f| f.kind),
+        Some(BoardFrameKind::Absolute)
+    );
     assert!(result.detected_markers.len() >= 60);
     assert_h_consistency(&result, 1.0);
 
     let corner = result
         .detected_markers
         .iter()
-        .find(|m| m.grid_coord == Some([-3, -3]))
+        .find(|m| m.grid_coord == Some(GridCoord::new(-3, -3)))
         .expect("corner cell (-3,-3) detected");
     for m in &result.detected_markers {
         assert!(
@@ -212,8 +215,8 @@ fn plain_rect_without_dots_stays_in_relative_frame() {
     let result = detector.detect(&img).expect("detect");
 
     assert_eq!(
-        result.board_frame,
-        Some(BoardFrame::RelativeCanonical),
+        result.board_frame.map(|f| f.kind),
+        Some(BoardFrameKind::RelativeCanonical),
         "no fiducials ⇒ origin must stay unresolved"
     );
     assert!(result.detected_markers.len() >= 60);
@@ -250,8 +253,8 @@ fn plain_hex_with_dots_detects_anchored() {
     let result = detector.detect(&img).expect("detect");
 
     assert_eq!(
-        result.board_frame,
-        Some(BoardFrame::Absolute),
+        result.board_frame.map(|f| f.kind),
+        Some(BoardFrameKind::Absolute),
         "hex origin dots must anchor the board frame"
     );
     assert!(
@@ -301,7 +304,10 @@ fn plain_hex_detects_in_relative_frame() {
     let result = detector.detect(&img).expect("detect");
     let n_cells = 45; // rows 7,6,7,6,7,6,7
 
-    assert_eq!(result.board_frame, Some(BoardFrame::RelativeCanonical));
+    assert_eq!(
+        result.board_frame.map(|f| f.kind),
+        Some(BoardFrameKind::RelativeCanonical)
+    );
     // Hex labeling drops convex-hull boundary slivers; completion recovers
     // cells inside the labeled patch bbox, so expect solid but not full recall.
     assert!(
@@ -378,7 +384,7 @@ fn assert_labels_orientation_preserving(result: &DetectionResult, target: &Targe
     let by_coord: HashMap<(i32, i32), [f64; 2]> = result
         .detected_markers
         .iter()
-        .filter_map(|m| m.grid_coord.map(|c| ((c[0], c[1]), m.center)))
+        .filter_map(|m| m.grid_coord.map(|c| ((c.u, c.v), m.center)))
         .collect();
     let (mut n_agree, mut n_reversed) = (0usize, 0usize);
     for (&(u, v), &o) in &by_coord {
@@ -459,8 +465,8 @@ fn plain_no_dots_relative_labels_preserve_orientation() {
             );
             let result = detector.detect(&img).expect("detect");
             assert_eq!(
-                result.board_frame,
-                Some(BoardFrame::RelativeCanonical),
+                result.board_frame.map(|f| f.kind),
+                Some(BoardFrameKind::RelativeCanonical),
                 "{} @ {angle_deg}°: no dots ⇒ relative frame",
                 target.name()
             );
@@ -490,12 +496,7 @@ fn coded_rect_detects_absolute_ids() {
             outer_radius_mm: 4.8,
             inner_radius_mm: 3.2,
         },
-        MarkerCoding::Coded16(CodedRingSpec {
-            ring_width_mm: 1.152,
-            codebook_profile: CodebookProfile::Base,
-            code_period: std::num::NonZeroU32::MIN,
-            id_assignment: None,
-        }),
+        MarkerCoding::Coded16(CodedRingSpec::new(1.152)),
         None,
     )
     .expect("valid coded rect target");
@@ -508,7 +509,10 @@ fn coded_rect_detects_absolute_ids() {
 
     let result = detector.detect(&img).expect("detect");
 
-    assert_eq!(result.board_frame, Some(BoardFrame::Absolute));
+    assert_eq!(
+        result.board_frame.map(|f| f.kind),
+        Some(BoardFrameKind::Absolute)
+    );
     assert!(
         result.detected_markers.len() >= 30,
         "expected ≥30/36 coded rect markers, got {}",
@@ -530,7 +534,7 @@ fn coded_rect_detects_absolute_ids() {
         };
         assert_eq!(
             id as i32,
-            (coord[1] + 2) * 6 + (coord[0] + 2),
+            (coord.v + 2) * 6 + (coord.u + 2),
             "decoded id must match its lattice cell"
         );
     }
@@ -549,7 +553,10 @@ fn coded_hex_detects_absolute_ids() {
 
     let result = detector.detect(&img).expect("detect");
 
-    assert_eq!(result.board_frame, Some(BoardFrame::Absolute));
+    assert_eq!(
+        result.board_frame.map(|f| f.kind),
+        Some(BoardFrameKind::Absolute)
+    );
     let n_decoded = result
         .detected_markers
         .iter()
@@ -579,7 +586,7 @@ fn plain_no_dots_reports_board_complete_consistently() {
 
     let complete = labeled_count(&result) >= target.n_cells();
     assert_eq!(
-        result.board_complete,
+        result.board_frame.map(|f| f.complete),
         Some(complete),
         "board_complete must reflect labeled({}) >= n_cells({})",
         labeled_count(&result),
@@ -603,7 +610,7 @@ fn partial_board_is_reported_incomplete() {
         DetectConfig::from_target(target).with_scale(ScaleMode::fixed_diameter_px(hint)),
     );
     let result = detector.detect(&cropped).expect("detect");
-    assert_eq!(result.board_complete, Some(false));
+    assert_eq!(result.board_frame.map(|f| f.complete), Some(false));
 }
 
 #[test]
@@ -614,6 +621,6 @@ fn completeness_is_undefined_when_grid_assignment_never_runs() {
     let target = plain_rect_no_dots();
     let blank = GrayImage::from_pixel(320, 320, image::Luma([255]));
     let result = Detector::new(target).detect(&blank).expect("detect");
-    assert_eq!(result.board_complete, None);
+    assert_eq!(result.board_frame.map(|f| f.complete), None);
     assert!(result.board_frame.is_none());
 }

@@ -180,7 +180,7 @@ impl ScaleTier {
 /// Use the preset constructors for common scenarios:
 ///
 /// - [`ScaleTiers::four_tier_wide`] — 8–220 px, full range (27:1 ratio)
-/// - [`ScaleTiers::two_tier_standard`] — 14–100 px, moderate variation (7:1)
+/// - [`ScaleTiers::two_tier_standard`] — rings of about 20–66 px, moderate variation
 /// - [`ScaleTiers::single`] — single-pass equivalent, no merge overhead
 /// - [`ScaleTiers::from_detected_radii`] — built from a scale-probe result
 ///
@@ -222,15 +222,15 @@ impl ScaleTiers {
         ])
     }
 
-    /// Two overlapping tiers covering 14–100 px (~7:1 diameter ratio).
+    /// Two overlapping tiers for rings of about 20–66 px diameter.
     ///
-    /// Tier boundaries: `[14,42]`, `[36,100]` px. Faster than
+    /// Tier boundaries: `[12,36]`, `[24,72]` px. A tier finds rings from about
+    /// half its upper bound to its upper bound: its proposal stage blurs the
+    /// votes in proportion to its largest radii, which merges the vote peaks
+    /// of neighbouring smaller rings. Faster than
     /// [`four_tier_wide`](Self::four_tier_wide) for moderate scale variation.
     pub fn two_tier_standard() -> Self {
-        Self(vec![
-            ScaleTier::new(14.0, 42.0),
-            ScaleTier::new(36.0, 100.0),
-        ])
+        Self(vec![ScaleTier::new(12.0, 36.0), ScaleTier::new(24.0, 72.0)])
     }
 
     /// Single tier wrapping the given prior — no multi-scale overhead.

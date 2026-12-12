@@ -277,7 +277,7 @@ RinggridStatus ringgrid_default_config_json(const char *target_json, char **out)
 RinggridStatus ringgrid_scale_tiers_four_tier_wide_json(char **out);
 
 /**
- * The two-tier-standard scale-tier preset (≈14–100 px) as JSON.
+ * The two-tier-standard scale-tier preset (rings of ≈20–66 px) as JSON.
  *
  * # Safety
  * `out` must point to a writable `char*` slot.

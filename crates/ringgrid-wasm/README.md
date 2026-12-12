@@ -216,7 +216,7 @@ mapper or self-undistort-specific method.
 | `target_page_size_mm(target_json, options_json)` | JSON `[width_mm, height_mm]` of the printed page |
 | `default_config_json(board_json)` | Default detection config for a target |
 | `scale_tiers_four_tier_wide_json()` | Four-tier preset (8-220 px): the `tiers` array of a `tiers` scale |
-| `scale_tiers_two_tier_standard_json()` | Two-tier preset (14-100 px), same form |
+| `scale_tiers_two_tier_standard_json()` | Two-tier preset (rings of about 20-66 px), same form |
 | `init_panic_hook()` | Route Rust panics to `console.error` (call once, before anything else) |
 | `version()` | Package version string |
 

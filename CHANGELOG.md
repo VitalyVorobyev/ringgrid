@@ -307,6 +307,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **`ScaleTiers::two_tier_standard()` detects the ring sizes it covers.** Its
+  tiers are now `[12, 36]` and `[24, 72]` px (were `[14, 42]` and
+  `[36, 100]`), for rings of about 20–66 px. A tier finds rings from about
+  half its upper bound to that bound, so the old tiers left a hole between
+  36 and 56 px: on `testdata/target_3_split_00.png` (45 px rings) the preset
+  reported 4 markers and no IDs, and now reports 90 IDs. Adaptive detection
+  runs the preset as one of its candidates, so its output changes where that
+  candidate now anchors.
+
 - **The printed scale bar no longer overlaps the board or its own label.**
   The SVG and PNG renderings drew the bar in the bottom margin with its length
   printed across the tick marks; with no margin (the default) and a board as

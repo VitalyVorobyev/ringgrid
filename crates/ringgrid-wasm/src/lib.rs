@@ -400,7 +400,7 @@ pub fn scale_tiers_four_tier_wide_json() -> String {
     scale_tiers_json(&ringgrid::ScaleTiers::four_tier_wide())
 }
 
-/// Two-tier standard scale tiers preset (14-100 px marker diameter) as JSON,
+/// Two-tier standard scale tiers preset (rings of about 20-66 px diameter) as JSON,
 /// in the same form as [`scale_tiers_four_tier_wide_json`].
 #[wasm_bindgen]
 pub fn scale_tiers_two_tier_standard_json() -> String {

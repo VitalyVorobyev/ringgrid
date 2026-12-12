@@ -235,6 +235,9 @@ breaking item: [`docs/migrations/0.19-to-0.20.md`](docs/migrations/0.19-to-0.20.
   book's Configuration & Tuning page.
 - CI checks the user docs with
   `tools/ci/maintainability_guardrails.py --check-user-docs`.
+- The docs state the default scale prior's measured working range: the
+  14–66 px prior detects rings of about 30–56 px reliably; set
+  `ScaleMode::fixed_diameter_px(d)` for a known size, or use `Adaptive`.
 
 ## [0.19.3] - 2026-12-11
 

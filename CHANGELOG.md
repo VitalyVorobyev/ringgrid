@@ -11,6 +11,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Which sparsity to print.** `docs/studies/sparse-coded-targets.md` and
+  `tools/run_sparse_sparsity_study.py`: capacity per `code_period` k = 1..4 on
+  rect and hex, how much of the board a view must show to anchor (about 3k x 3k
+  cells; 0 wrong IDs or cells in 2904 synthetic views), and runtime against k.
+  `gen_synth_target.render_sample` renders a sample through a given homography.
 - **Sparse coded targets.** `CodedRingSpec::code_period` (`k`, a
   `NonZeroU32`, default 1) codes only the cells whose lattice coordinates —
   `(col, row)` on rect, axial `(q, r)` on hex — differ from the first cell's by

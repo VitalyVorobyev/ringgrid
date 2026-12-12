@@ -359,7 +359,7 @@ def build_tables(results):
             if any("rms" not in s[a] for a in ARMS) or not c["paired"]:
                 L.append(f"| {c['d']} | {c['blur']} | {c['pose']} | "
                          f"{'/'.join(str(s[a]['n_scored']) for a in ARMS)} | "
-                         f"{'/'.join(f'{s[a]['recall']:.2f}' for a in ARMS)} | "
+                         f"{'/'.join(format(s[a]['recall'], '.2f') for a in ARMS)} | "
                          f"{'/'.join(str(s[a]['n_wrong']) for a in ARMS)} | "
                          f"{'/'.join(str(s[a]['n_unlabelled']) for a in ARMS)} | "
                          + " | ".join(f"{s[a]['rms']:.3f}±{s[a]['rms_se']:.3f}" if "rms" in s[a]

@@ -390,7 +390,18 @@ def generate_one_sample(idx, out_dir: Path, args, board: Board,
     )
     # Board frame (first cell at origin) -> image pixels.
     H = H_base @ H_center @ H_rot
+    return render_sample(idx, out_dir, args, board, rng, H, theta)
 
+
+def render_sample(idx, out_dir: Path, args, board: Board,
+                  rng: np.random.RandomState, H, theta: float = 0.0) -> dict:
+    """Render ``board`` seen through the board->image homography ``H``.
+
+    Applies blur, illumination and noise (drawn from ``rng``), writes
+    ``img_<idx>.png`` and ``gt_<idx>.json`` and returns the ground truth.
+    ``theta`` is the in-plane rotation (radians) recorded as ``rotation_deg``
+    for callers that built ``H`` from one.
+    """
     img = render_board(
         args.img_w,
         args.img_h,

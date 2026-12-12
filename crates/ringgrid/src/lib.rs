@@ -96,6 +96,9 @@ mod parallel;
 mod pipeline;
 mod pixelmap;
 pub mod proposal;
+// Compiles the README snippets as doctests.
+#[cfg(doctest)]
+mod readme_doctests;
 mod ring;
 mod target;
 mod target_generation;

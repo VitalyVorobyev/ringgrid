@@ -160,3 +160,52 @@ fn fixture_produces_proposals() {
         img.width() as usize * img.height() as usize
     );
 }
+
+/// Passes voted together find what each pass finds alone: on the fixture the
+/// shared vote's `f32` summation order moves no proposal, and the scores agree
+/// to rounding. A pass alone in its gradient-threshold group, or alone in its
+/// chunk of the response budget, is exactly its own pass; a pass that cannot
+/// vote yields nothing.
+#[test]
+fn passes_voted_together_match_each_pass_alone() {
+    let img = load_fixture_image();
+    let gradient = ImageGradient::new(&img);
+    let pass = |r_min: f32, r_max: f32, grad_threshold: f32, radius_step: u32| ProposalConfig {
+        r_min,
+        r_max,
+        min_distance: 0.7 * r_min,
+        grad_threshold,
+        min_vote_frac: 0.1,
+        max_candidates: None,
+        radius_step,
+    };
+    let configs = [
+        pass(4.0, 27.0, 0.05, 1),
+        pass(8.0, 64.0, 0.05, 1),
+        pass(5.0, 38.0, 0.08, 1), // alone at its threshold
+        pass(2.0, 15.0, 0.05, 1),
+        pass(3.0, 40.0, 0.05, 2),
+        pass(20.0, 10.0, 0.05, 1), // r_max < r_min: no vote
+    ];
+    let alone_in_group = [false, false, true, false, false, true];
+    let refs: Vec<&ProposalConfig> = configs.iter().collect();
+    let map_bytes = img.width() as usize * img.height() as usize * size_of::<f32>();
+
+    for budget in [usize::MAX, 2 * map_bytes, 0] {
+        let together = gradient.proposals_together_within(&refs, budget);
+        for (i, (config, shared)) in configs.iter().zip(&together).enumerate() {
+            let alone = gradient.proposals(config);
+            if alone_in_group[i] || budget == 0 {
+                assert_eq!(*shared, alone, "pass {i}, budget {budget}");
+                continue;
+            }
+            assert!(!alone.is_empty(), "pass {i}");
+            assert_eq!(shared.len(), alone.len(), "pass {i}, budget {budget}");
+            for (s, a) in shared.iter().zip(&alone) {
+                assert_eq!((s.x, s.y), (a.x, a.y), "pass {i}, budget {budget}");
+                assert!((s.score - a.score).abs() <= 1e-5 * a.score, "pass {i}");
+            }
+        }
+        assert!(together[5].is_empty());
+    }
+}

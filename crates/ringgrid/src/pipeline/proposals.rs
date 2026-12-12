@@ -32,6 +32,30 @@ struct Level {
     upscale: Option<(f32, f32)>,
 }
 
+/// One proposal pass: a proposal config at a downscale factor.
+#[derive(Debug, Clone)]
+pub(crate) struct ProposalPass {
+    /// Proposal downscale factor, in `[1, MAX_DOWNSCALE]`.
+    factor: u32,
+    /// The pass's config in image-space pixels.
+    config: ProposalConfig,
+}
+
+impl ProposalPass {
+    /// The pass of a detection config: its proposal config and downscale.
+    pub(crate) fn of(config: &DetectConfig) -> Self {
+        Self {
+            factor: downscale_factor(config),
+            config: config.advanced.proposal.clone(),
+        }
+    }
+
+    /// A raw proposal config on the full-resolution image.
+    pub(crate) fn full_resolution(config: ProposalConfig) -> Self {
+        Self { factor: 1, config }
+    }
+}
+
 impl<'a> ProposalImage<'a> {
     pub(crate) fn new(gray: &'a GrayImage) -> Self {
         Self {
@@ -47,19 +71,51 @@ impl<'a> ProposalImage<'a> {
 
     /// Proposal seeds for `config` (its proposal config and downscale).
     pub(crate) fn seeds(&self, config: &DetectConfig) -> Vec<Proposal> {
-        let factor = downscale_factor(config);
-        let level = self.level(factor);
+        let pass = ProposalPass::of(config);
+        let level = self.level(pass.factor);
         match level.upscale {
-            None => level.gradient.proposals(&config.advanced.proposal),
-            Some((scale_x, scale_y)) => {
-                let scaled = scaled_config(&config.advanced.proposal, scale_x, scale_y);
-                rescale_proposals_to_image_space(
-                    level.gradient.proposals(&scaled),
-                    scale_x,
-                    scale_y,
-                )
+            None => level.gradient.proposals(&pass.config),
+            Some((scale_x, scale_y)) => rescale_proposals_to_image_space(
+                level
+                    .gradient
+                    .proposals(&scaled_config(&pass.config, scale_x, scale_y)),
+                scale_x,
+                scale_y,
+            ),
+        }
+    }
+
+    /// Proposal seeds of several passes, in `passes` order, computed
+    /// together: the passes at one downscale factor share their voting
+    /// ([`ImageGradient::proposals_together`]). For a pass alone at its
+    /// factor this is [`Self::seeds`].
+    pub(crate) fn seeds_together(&self, passes: &[ProposalPass]) -> Vec<Vec<Proposal>> {
+        let mut out = vec![Vec::new(); passes.len()];
+        let mut factors: Vec<u32> = passes.iter().map(|p| p.factor).collect();
+        factors.sort_unstable();
+        factors.dedup();
+        for factor in factors {
+            let level = self.level(factor);
+            let indices: Vec<usize> = (0..passes.len())
+                .filter(|&i| passes[i].factor == factor)
+                .collect();
+            let configs: Vec<ProposalConfig> = indices
+                .iter()
+                .map(|&i| match level.upscale {
+                    None => passes[i].config.clone(),
+                    Some((sx, sy)) => scaled_config(&passes[i].config, sx, sy),
+                })
+                .collect();
+            let refs: Vec<&ProposalConfig> = configs.iter().collect();
+            let seeds = level.gradient.proposals_together(&refs);
+            for (i, seeds) in indices.into_iter().zip(seeds) {
+                out[i] = match level.upscale {
+                    None => seeds,
+                    Some((sx, sy)) => rescale_proposals_to_image_space(seeds, sx, sy),
+                };
             }
         }
+        out
     }
 
     /// Proposals and vote heatmap for `config`, in image space.
@@ -82,13 +138,7 @@ impl<'a> ProposalImage<'a> {
         }
     }
 
-    /// Proposals for a raw proposal config on the full-resolution image.
-    pub(crate) fn full_resolution(&self, config: &ProposalConfig) -> Vec<Proposal> {
-        self.level(1).gradient.proposals(config)
-    }
-
     fn level(&self, factor: u32) -> &Level {
-        let factor = factor.clamp(1, MAX_DOWNSCALE as u32);
         self.levels[factor as usize - 1].get_or_init(|| {
             if factor == 1 {
                 return Level {
@@ -121,6 +171,7 @@ fn downscale_factor(config: &DetectConfig) -> u32 {
         .advanced
         .proposal_downscale
         .resolve(config.marker_scale())
+        .clamp(1, MAX_DOWNSCALE as u32)
 }
 
 /// `config` with its pixel distances scaled down to a downscaled image.
@@ -221,6 +272,52 @@ mod tests {
                     proposal_result_for_config(&gray, &config)
                 );
             }
+        }
+    }
+
+    /// Passes computed together are grouped by downscale factor and come back
+    /// in pass order: each pass gets what the passes at its own factor give
+    /// together, and a pass alone is exactly [`ProposalImage::seeds`].
+    #[test]
+    fn seeds_together_groups_by_factor_in_pass_order() {
+        let gray = crate::test_utils::draw_ring_image(200, 160, [90.0, 80.0], 30.0, 15.0, 30, 220);
+        let image = ProposalImage::new(&gray);
+        let configs: Vec<DetectConfig> = [
+            (1u32, 14.0, 66.0),
+            (2, 8.0, 24.0),
+            (1, 36.0, 100.0),
+            (2, 20.0, 80.0),
+        ]
+        .into_iter()
+        .map(|(factor, d_min, d_max)| {
+            let mut config = DetectConfig::from_target(crate::TargetLayout::default_hex())
+                .with_scale(crate::ScaleMode::Fixed(crate::MarkerScalePrior::new(
+                    d_min, d_max,
+                )));
+            config.advanced.proposal_downscale = crate::config::ProposalDownscale::Factor(factor);
+            config
+        })
+        .collect();
+        let passes: Vec<ProposalPass> = configs.iter().map(ProposalPass::of).collect();
+
+        let together = image.seeds_together(&passes);
+        let factor_1 = image.seeds_together(&[passes[0].clone(), passes[2].clone()]);
+        let factor_2 = image.seeds_together(&[passes[1].clone(), passes[3].clone()]);
+        assert_eq!(
+            together,
+            vec![
+                factor_1[0].clone(),
+                factor_2[0].clone(),
+                factor_1[1].clone(),
+                factor_2[1].clone(),
+            ]
+        );
+        assert!(together.iter().any(|seeds| !seeds.is_empty()));
+        for (config, pass) in configs.iter().zip(&passes) {
+            assert_eq!(
+                image.seeds_together(std::slice::from_ref(pass)),
+                vec![image.seeds(config)]
+            );
         }
     }
 }

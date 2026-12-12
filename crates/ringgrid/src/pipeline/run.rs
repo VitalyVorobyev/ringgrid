@@ -13,7 +13,8 @@ use crate::pixelmap::{PixelMapper, SelfUndistortConfig, estimate_self_undistort}
 use crate::proposal::Proposal;
 use std::collections::HashSet;
 
-use super::proposals::{ProposalImage, proposal_seeds_for_config};
+use super::proposals::{ProposalImage, ProposalPass, proposal_seeds_for_config};
+use super::scale_probe::probe_pass;
 
 pub(super) fn run(
     gray: &GrayImage,
@@ -219,23 +220,25 @@ fn with_mapper(
 // ---------------------------------------------------------------------------
 
 /// Run a single scale tier through fit/decode and per-tier finalization
-/// (projective centers), adding the time of each stage to `timings`.
+/// (projective centers) from its proposal seeds, adding the time of each stage
+/// to `timings`.
 ///
 /// Returns a raw marker list **without** grid labeling, completion, or final H
 /// refit. [`multiscale`] merges and finalizes across tiers.
 fn detect_premerge(
-    image: &ProposalImage<'_>,
-    config: &DetectConfig,
+    gray: &GrayImage,
+    tier: &SeededTier,
     timings: &mut StageTimings,
 ) -> Vec<crate::detector::MarkerRecord> {
-    let gray = image.gray();
-    let proposal_start = Instant::now();
-    let proposals = image.seeds(config);
-    timings.proposal_ms += duration_ms(proposal_start.elapsed());
-
+    let (config, proposals) = tier;
     let fit_decode_start = Instant::now();
-    let fit_markers =
-        super::fit_decode::run(gray, config, None, proposals, DetectionSource::FitDecoded);
+    let fit_markers = super::fit_decode::run(
+        gray,
+        config,
+        None,
+        proposals.clone(),
+        DetectionSource::FitDecoded,
+    );
     timings.fit_decode_ms += duration_ms(fit_decode_start.elapsed());
 
     let finalize_start = Instant::now();
@@ -244,20 +247,23 @@ fn detect_premerge(
     markers
 }
 
+/// One scale tier: `config` with the tier's prior, and its proposal seeds.
+type SeededTier = (DetectConfig, Vec<Proposal>);
+
+/// `config` with each tier's scale prior, in tier order.
+fn tier_configs(config: &DetectConfig, tiers: &ScaleTiers) -> Vec<DetectConfig> {
+    tiers
+        .tiers()
+        .iter()
+        .map(|tier| config.clone().with_scale(ScaleMode::Fixed(tier.prior)))
+        .collect()
+}
+
 /// The tier loop and merge of [`Flow::Tiers`].
 ///
-/// For each tier:
-/// 1. Clones `config` and applies the tier's scale prior.
-/// 2. Runs fit/decode + projective centers (`detect_premerge`).
-///
-/// After all tiers:
-/// 3. Merges results with size-consistency-aware dedup
-///    ([`merge_multiscale_markers`]).
-/// 4. Runs grid labeling + anchoring + completion + final H refit once on the
-///    merged pool.
-///
-/// The merge dedup radius is `min_tier_diameter × 0.6`, clamped to at least
-/// `config.advanced.dedup_radius`.
+/// The tiers' proposal passes are computed together (one shared vote per
+/// downscale factor, [`ProposalImage::seeds_together`]), then
+/// [`multiscale_seeded`] runs the tiers and the merge.
 fn multiscale(gray: &GrayImage, config: &DetectConfig, tiers: &ScaleTiers) -> PipelineResult {
     multiscale_on(&ProposalImage::new(gray), config, tiers)
 }
@@ -269,24 +275,53 @@ fn multiscale_on(
     config: &DetectConfig,
     tiers: &ScaleTiers,
 ) -> PipelineResult {
+    let total_start = Instant::now();
+    let configs = tier_configs(config, tiers);
+    let passes: Vec<ProposalPass> = configs.iter().map(ProposalPass::of).collect();
+    let seeds = image.seeds_together(&passes);
+    let proposal_ms = duration_ms(total_start.elapsed());
+
+    let seeded: Vec<SeededTier> = configs.into_iter().zip(seeds).collect();
+    let mut result = multiscale_seeded(image.gray(), config, &seeded);
+    if let Some(timings) = result.timings.as_mut() {
+        timings.proposal_ms += proposal_ms;
+        timings.total_ms = duration_ms(total_start.elapsed());
+    }
+    result
+}
+
+/// The tiers of a multi-scale run, from their proposal seeds, and their merge.
+///
+/// For each tier, fit/decode + projective centers (`detect_premerge`); the
+/// tiers are independent until the merge, so they run as an ordered map (in
+/// parallel with the `parallel` feature). After all tiers:
+/// 1. Merges results with size-consistency-aware dedup
+///    ([`merge_multiscale_markers`]).
+/// 2. Runs grid labeling + anchoring + completion + final H refit once on the
+///    merged pool.
+///
+/// The merge dedup radius is `min_tier_diameter × 0.6`, clamped to at least
+/// `config.advanced.dedup_radius`. The returned timings hold no proposal
+/// time: the seeds' caller adds it.
+fn multiscale_seeded(
+    gray: &GrayImage,
+    config: &DetectConfig,
+    tiers: &[SeededTier],
+) -> PipelineResult {
     warn_center_correction_without_intrinsics(config, false);
-    let gray = image.gray();
 
     let total_start = Instant::now();
 
-    // Tiers are independent until the merge: run them as an ordered map
-    // (in parallel with the `parallel` feature) and concatenate in tier order.
-    let per_tier = map_ordered(tiers.tiers(), |tier| {
-        let tier_config = config.clone().with_scale(ScaleMode::Fixed(tier.prior));
-
+    let per_tier = map_ordered(tiers, |tier| {
+        let scale = tier.0.marker_scale();
         tracing::debug!(
-            d_min = tier.prior.diameter_min_px,
-            d_max = tier.prior.diameter_max_px,
+            d_min = scale.diameter_min_px,
+            d_max = scale.diameter_max_px,
             "running scale tier"
         );
 
         let mut tier_timings = StageTimings::default();
-        let tier_markers = detect_premerge(image, &tier_config, &mut tier_timings);
+        let tier_markers = detect_premerge(gray, tier, &mut tier_timings);
         tracing::debug!(n = tier_markers.len(), "tier produced markers before merge");
         (tier_markers, tier_timings)
     });
@@ -300,9 +335,8 @@ fn multiscale_on(
     // Merge dedup radius: small enough not to suppress neighboring markers,
     // large enough to collapse same-marker duplicates from overlapping tiers.
     let min_tier_d = tiers
-        .tiers()
         .iter()
-        .map(|t| t.prior.diameter_min_px as f64)
+        .map(|(tier_config, _)| tier_config.marker_scale().diameter_min_px as f64)
         .fold(f64::INFINITY, f64::min);
     let dedup_radius = (min_tier_d * 0.6).max(config.advanced.dedup_radius);
 
@@ -311,7 +345,7 @@ fn multiscale_on(
 
     tracing::info!(
         n_merged = merged.len(),
-        n_tiers = tiers.tiers().len(),
+        n_tiers = tiers.len(),
         dedup_radius,
         "merged markers from all tiers"
     );
@@ -339,28 +373,32 @@ pub fn select_adaptive_tiers(gray: &GrayImage, nominal_diameter_px: Option<f32>)
 /// [`select_adaptive_tiers`] on a shared proposal image.
 fn adaptive_tiers(image: &ProposalImage<'_>, nominal_diameter_px: Option<f32>) -> ScaleTiers {
     match nominal_diameter_px {
-        Some(d) => {
-            let d_lo = (d * 0.5).max(4.0);
-            let d_hi = d * 1.5;
-            // Split at nominal with 5 % overlap to avoid a tier boundary gap.
-            let d_split = d * 1.05;
-            ScaleTiers::new(vec![
-                ScaleTier::new(d_lo, d_split),
-                ScaleTier::new(d_split * 0.95, d_hi),
-            ])
-        }
-        None => {
-            let probe_radii = super::scale_probe::scale_probe(image, 64, 16);
-            if probe_radii.is_empty() {
-                tracing::debug!(
-                    "scale probe found no dominant radii; using four_tier_wide fallback"
-                );
-                ScaleTiers::four_tier_wide()
-            } else {
-                tracing::debug!(n = probe_radii.len(), "scale probe succeeded");
-                ScaleTiers::from_detected_radii(&probe_radii)
-            }
-        }
+        Some(d) => hint_tiers(d),
+        None => probe_tiers(&super::scale_probe::scale_probe(image)),
+    }
+}
+
+/// Two tiers bracketing `[0.5×, 1.5×]` a diameter hint.
+fn hint_tiers(d: f32) -> ScaleTiers {
+    let d_lo = (d * 0.5).max(4.0);
+    let d_hi = d * 1.5;
+    // Split at nominal with 5 % overlap to avoid a tier boundary gap.
+    let d_split = d * 1.05;
+    ScaleTiers::new(vec![
+        ScaleTier::new(d_lo, d_split),
+        ScaleTier::new(d_split * 0.95, d_hi),
+    ])
+}
+
+/// Tiers from the scale probe's dominant radii, or
+/// [`ScaleTiers::four_tier_wide`] when the probe found none.
+fn probe_tiers(probe_radii: &[f32]) -> ScaleTiers {
+    if probe_radii.is_empty() {
+        tracing::debug!("scale probe found no dominant radii; using four_tier_wide fallback");
+        ScaleTiers::four_tier_wide()
+    } else {
+        tracing::debug!(n = probe_radii.len(), "scale probe succeeded");
+        ScaleTiers::from_detected_radii(probe_radii)
     }
 }
 
@@ -486,21 +524,32 @@ fn candidate_single_prior(
     }
 }
 
-/// The candidate built from the image's scale probe (or from the diameter
-/// hint), when there is one.
+/// Whether adaptive detection runs the scale probe's proposal pass: with no
+/// diameter hint, on a coded target.
 ///
 /// The scale probe reads the code band's angular variance; a plain ring has no
 /// code band, and the probe's radii then pile up at its largest candidate
 /// radius (IPGS plate: tiers from 68–162 px up to 371 px for ~110 px rings,
-/// zero markers on every view). A diameter hint needs no probe and stays.
+/// zero markers on every view). A diameter hint needs no probe.
+fn runs_scale_probe(config: &DetectConfig, nominal_diameter_px: Option<f32>) -> bool {
+    nominal_diameter_px.is_none() && config.target.is_coded()
+}
+
+/// The candidate built from the diameter hint or, without one, from the scale
+/// probe's proposal seeds (when the probe ran, see [`runs_scale_probe`]).
 fn probe_candidate(
-    image: &ProposalImage<'_>,
-    config: &DetectConfig,
+    gray: &GrayImage,
     nominal_diameter_px: Option<f32>,
+    probe_seeds: Option<&[Proposal]>,
 ) -> Option<AdaptiveCandidate> {
-    (config.target.is_coded() || nominal_diameter_px.is_some()).then(|| AdaptiveCandidate {
+    let tiers = match (nominal_diameter_px, probe_seeds) {
+        (Some(d), _) => hint_tiers(d),
+        (None, Some(seeds)) => probe_tiers(&super::scale_probe::dominant_radii(gray, seeds)),
+        (None, None) => return None,
+    };
+    Some(AdaptiveCandidate {
         label: "probe",
-        tiers: adaptive_tiers(image, nominal_diameter_px),
+        tiers,
     })
 }
 
@@ -539,44 +588,68 @@ fn fixed_adaptive_candidates(config: &DetectConfig) -> Vec<AdaptiveCandidate> {
 /// One adaptive candidate's result and score.
 type CandidateRun = (PipelineResult, AdaptiveCandidateScore);
 
-fn run_candidate(
-    image: &ProposalImage<'_>,
-    config: &DetectConfig,
-    candidate: &AdaptiveCandidate,
-) -> CandidateRun {
-    let result = multiscale_on(image, config, &candidate.tiers);
+fn score_run(result: PipelineResult, config: &DetectConfig) -> CandidateRun {
     let score = AdaptiveCandidateScore::of_reported(&result, config);
     (result, score)
 }
 
 /// Run every adaptive candidate, in candidate order: the probe candidate
 /// first (when there is one), then the fixed candidates whose tier set differs
-/// from it.
+/// from it. Also returns the time of the shared proposal vote (ms).
 ///
-/// Every run is independent until selection, and the fixed candidates do not
-/// need the probe: the probe and its candidate run alongside the fixed ones
-/// (in parallel with the `parallel` feature). A probe tier set equal to a
-/// fixed candidate's reuses that run — the same tiers on the same image give
-/// the same result — and the fixed candidate leaves the list, as it would
-/// have as a duplicate of the probe's.
+/// Every proposal pass known before any candidate runs — the fixed
+/// candidates' tiers and the scale probe's own pass — is computed in one
+/// shared vote ([`ProposalImage::seeds_together`]). The probe candidate's
+/// tiers are known only after the probe; its run computes them together on
+/// its own. Every run is independent until selection: the probe candidate runs
+/// alongside the fixed ones (in parallel with the `parallel` feature). A probe
+/// tier set equal to a fixed candidate's reuses that run — the same tiers on
+/// the same image give the same result — and the fixed candidate leaves the
+/// list, as it would have as a duplicate of the probe's.
 fn run_adaptive_candidates(
     image: &ProposalImage<'_>,
     config: &DetectConfig,
     nominal_diameter_px: Option<f32>,
-) -> Vec<(AdaptiveCandidate, CandidateRun)> {
+) -> (Vec<(AdaptiveCandidate, CandidateRun)>, f64) {
     let fixed = fixed_adaptive_candidates(config);
     let fixed_signatures: Vec<_> = fixed.iter().map(|c| tiers_signature(&c.tiers)).collect();
+    let probe_pass = runs_scale_probe(config, nominal_diameter_px).then(probe_pass);
+
+    let proposal_start = Instant::now();
+    let fixed_configs: Vec<Vec<DetectConfig>> = fixed
+        .iter()
+        .map(|candidate| tier_configs(config, &candidate.tiers))
+        .collect();
+    let mut passes: Vec<ProposalPass> = fixed_configs
+        .iter()
+        .flatten()
+        .map(ProposalPass::of)
+        .collect();
+    passes.extend(probe_pass);
+    let mut seeds = image.seeds_together(&passes).into_iter();
+    let fixed_seeded: Vec<Vec<SeededTier>> = fixed_configs
+        .into_iter()
+        .map(|configs| configs.into_iter().zip(seeds.by_ref()).collect())
+        .collect();
+    let probe_seeds: Option<Vec<Proposal>> = seeds.next();
+    let probe = probe_candidate(image.gray(), nominal_diameter_px, probe_seeds.as_deref());
+    let proposal_ms = duration_ms(proposal_start.elapsed());
+
     let (probe, fixed_runs) = join(
         || {
-            let candidate = probe_candidate(image, config, nominal_diameter_px)?;
+            let candidate = probe?;
             let signature = tiers_signature(&candidate.tiers);
             let duplicate = fixed_signatures.iter().position(|s| *s == signature);
             let run = duplicate
                 .is_none()
-                .then(|| run_candidate(image, config, &candidate));
+                .then(|| score_run(multiscale_on(image, config, &candidate.tiers), config));
             Some((candidate, duplicate, run))
         },
-        || map_ordered(&fixed, |candidate| run_candidate(image, config, candidate)),
+        || {
+            map_ordered(&fixed_seeded, |tiers| {
+                score_run(multiscale_seeded(image.gray(), config, tiers), config)
+            })
+        },
     );
 
     let mut fixed_runs: Vec<Option<CandidateRun>> = fixed_runs.into_iter().map(Some).collect();
@@ -597,7 +670,7 @@ fn run_adaptive_candidates(
             .zip(fixed_runs)
             .filter_map(|(candidate, run)| Some((candidate, run?))),
     );
-    runs
+    (runs, proposal_ms)
 }
 
 /// Run every adaptive candidate, keep the best-scoring result, and join into
@@ -614,7 +687,8 @@ fn adaptive(
     let image = ProposalImage::new(gray);
     // Selection and joining run sequentially in candidate order, exactly as a
     // sequential loop over the candidates would.
-    let runs = run_adaptive_candidates(&image, config, nominal_diameter_px);
+    let (runs, shared_proposal_ms) = run_adaptive_candidates(&image, config, nominal_diameter_px);
+    timings.proposal_ms += shared_proposal_ms;
     let mut results: Vec<PipelineResult> = Vec::with_capacity(runs.len());
     let mut best: Option<(usize, AdaptiveCandidateScore)> = None;
     let mut best_label = "<none>";
@@ -778,7 +852,7 @@ mod tests {
         let image = ProposalImage::new(&gray);
         let mut expected = vec!["probe"];
         expected.extend(fixed_adaptive_candidates(&config).iter().map(|c| c.label));
-        let runs = run_adaptive_candidates(&image, &config, Some(48.0));
+        let (runs, _) = run_adaptive_candidates(&image, &config, Some(48.0));
         assert_eq!(candidate_labels(&runs), expected);
     }
 
@@ -790,7 +864,9 @@ mod tests {
         let gray = GrayImage::new(160, 160);
         let config = DetectConfig::from_target(crate::TargetLayout::default_hex());
         let image = ProposalImage::new(&gray);
-        let probe = probe_candidate(&image, &config, None).expect("coded targets probe");
+        assert!(runs_scale_probe(&config, None), "coded targets probe");
+        let probe_seeds = image.seeds_together(&[probe_pass()]).remove(0);
+        let probe = probe_candidate(&gray, None, Some(&probe_seeds)).expect("probe candidate");
         assert_eq!(
             tiers_signature(&probe.tiers),
             tiers_signature(&ScaleTiers::four_tier_wide())
@@ -802,7 +878,7 @@ mod tests {
                 .map(|c| c.label)
                 .filter(|label| *label != "four_tier_wide"),
         );
-        let runs = run_adaptive_candidates(&image, &config, None);
+        let (runs, _) = run_adaptive_candidates(&image, &config, None);
         assert_eq!(candidate_labels(&runs), expected);
     }
 

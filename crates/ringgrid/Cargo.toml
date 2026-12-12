@@ -35,12 +35,14 @@ schemars = ["dep:schemars"]
 # default and not exposed by the bindings.
 study = []
 # Run independent work on rayon's global thread pool (sized by
-# `RAYON_NUM_THREADS`, default: one thread per core): the photometric
-# refinement's per-marker fits, and the scale tiers and candidates of
-# multi-scale / adaptive detection. Results are bit-identical to the sequential
-# build. Off by default so a library never starts a thread pool unasked and
-# wasm32 stays thread-free; the CLI and the Python and C bindings turn it on.
-parallel = ["dep:rayon"]
+# `RAYON_NUM_THREADS`, default: one thread per core): the proposal stage's
+# radius voting (radsym's `rayon` feature: fixed row partitions and radius
+# segments, summed in a fixed order), the photometric refinement's per-marker
+# fits, and the scale tiers and candidates of multi-scale / adaptive
+# detection. Results are bit-identical to the sequential build. Off by default
+# so a library never starts a thread pool unasked and wasm32 stays
+# thread-free; the CLI and the Python and C bindings turn it on.
+parallel = ["dep:rayon", "radsym/rayon"]
 
 [dependencies]
 nalgebra = { workspace = true }

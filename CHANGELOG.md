@@ -9,347 +9,232 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.20.0] - 2026-12-12
+
+Every detection mode is configuration: `DetectConfig::scale` selects fixed,
+adaptive or tiered detection, `self_undistort` is optional, and each
+`Detector` method honours every config field, in Rust and in every binding.
+The public surface is tiered (`ringgrid::config`, `ringgrid::proposal`),
+derived parameters are read-only, results group what belongs together, and
+sparse coded targets (codes on a sublattice, plain rings elsewhere) are
+generated and detected cell by cell. Adaptive and multi-scale detection run
+in parallel under the new `parallel` feature. Upgrade steps for every
+breaking item: [`docs/migrations/0.19-to-0.20.md`](docs/migrations/0.19-to-0.20.md).
+
+### Breaking
+
+- **One detection entry model** (ADR-031;
+  [migration](docs/migrations/0.19-to-0.20.md#detection-modes-and-config)).
+  - `DetectConfig::scale: ScaleMode` (`Fixed(MarkerScalePrior)` by default,
+    `Adaptive { hint_diameter_px }`, `Tiers { tiers }`; JSON tagged by
+    `mode`) replaces the `marker_scale` field. Set it with `set_scale` /
+    `with_scale`; `ScaleMode::fixed_diameter_px` replaces the diameter-hint
+    helpers and constructors.
+  - `DetectConfig::self_undistort` is `Option<SelfUndistortConfig>` (`None`
+    by default); `SelfUndistortConfig::enable` is removed.
+  - `Detector` keeps `new`, `with_config`, `config`, `update_config`,
+    `detect`, `detect_with_mapper`, `detect_with_diagnostics(image,
+    Option<&dyn PixelMapper>)`, `propose`, `propose_with_heatmap` and
+    `adaptive_tiers`. Removed: `with_marker_scale`,
+    `with_marker_diameter_hint`, `from_target_json_file*`,
+    `detect_adaptive*`, `detect_multiscale`, `detect_with_mapper_diagnostics`,
+    `config_mut` and the adaptive `study` twins.
+  - `DetectError::UnsupportedMode` (adaptive or tiers with a mapper or
+    self-undistort) and `DetectError::ConflictingLensModels` (a mapper plus
+    self-undistort) are returned where a setting used to be silently ignored.
+  - `DetectConfig::require_complete_board`, `DetectError::IncompleteBoard`
+    and the CLI `--strict` flag are removed; gate on
+    `result.board_frame.is_some_and(|f| f.complete)`.
+  - `PixelMapper` requires `Send + Sync`.
+- **Derived parameters are read-only**
+  ([migration](docs/migrations/0.19-to-0.20.md#derived-parameters)).
+  `proposal.{r_min, r_max, min_distance}`, `edge_sample.{r_min, r_max}`,
+  `outer_estimation.search_halfwidth_px`, `marker_spec.r_inner_expected` and
+  `decode.code_band_ratio` are derived from the scale and the target only.
+  In JSON they are output-only (`readOnly`; a document or overlay value is
+  ignored). `Detector::config_mut` is replaced by
+  `Detector::update_config(|cfg| ...)`, and every way into a `Detector`
+  re-derives them. `DetectConfig::target` is private (`target()`,
+  `with_target`). `ProposalConfig::new(r_min, r_max, min_distance)` builds a
+  standalone proposal config.
+- **Module tiers and features**
+  ([migration](docs/migrations/0.19-to-0.20.md#modules-and-features)).
+  Per-stage tuning types moved to `ringgrid::config`, the standalone proposal
+  stage to `ringgrid::proposal`. The cargo feature `std` is renamed `fs`.
+  More public types are `#[non_exhaustive]` (enums need a wildcard arm,
+  structs a constructor or builder).
+- **JSON config is strict**
+  ([migration](docs/migrations/0.19-to-0.20.md#json-config)). Every config
+  section rejects unknown keys, so `marker_scale`, `require_complete_board`,
+  `self_undistort.enable`, the pre-0.8 alias
+  `projective_center.max_center_shift_px` and other removed keys fail to load
+  instead of being ignored. `PhotometricConfig::max_center_shift_px` is
+  renamed `max_correction_shift_px` (Rust, JSON, Python).
+- **Result model**
+  ([migration](docs/migrations/0.19-to-0.20.md#results)).
+  - `DetectionResult::center_frame` is removed: centres are always image
+    pixels.
+  - `board_frame` is `Option<BoardFrame { kind: BoardFrameKind, complete }>`;
+    `board_complete` is removed. JSON:
+    `"board_frame": {"kind": "absolute", "complete": true}`.
+  - `CenterSource::Photometric(PhotometricCenter { cov, systematic_px, blur })`
+    replaces `DetectedMarker::{center_cov, center_systematic_px, blur}`; read
+    it with `DetectedMarker::photometric()`. JSON `center_source` is an object
+    tagged by `kind` for every marker. `CenterSource` is no longer `Eq`/`Hash`.
+  - `DetectedMarker::grid_coord` is a `GridCoord { u, v }` (JSON still
+    `[u, v]`).
+- **Target model**
+  ([migration](docs/migrations/0.19-to-0.20.md#targets)).
+  - `GridCoord` replaces `projective_grid::Coord` in `TargetCell::coord` and
+    `TargetLayout::{cell_xy_mm, id_of, coord_of_id}`; no public item names a
+    `projective_grid` type, and `TargetLayout::lattice_kind` is removed.
+  - `CodedRingSpec` is `#[non_exhaustive]`: build it with
+    `CodedRingSpec::new(ring_width_mm)` and its `with_*` setters.
+  - `TargetLayout::max_marker_id()` returns `Option<usize>` (`None` on a
+    plain target); `marker_bounds_mm()` and `marker_span_mm()` no longer
+    return `Option`.
+  - Target JSON is unchanged (`ringgrid.target.v6`).
+- **Errors** ([migration](docs/migrations/0.19-to-0.20.md#errors)).
+  - `TargetGenerationError` is `#[non_exhaustive]` with the same variants
+    with and without `fs`; `Image` and `PngEncoding` become one
+    `Encoding(Box<dyn Error + Send + Sync>)`. `TargetLoadError::Io` always
+    exists.
+  - `ScreenTargetError` variants carry the offending values, and `Png` becomes
+    `Encoding`.
+  - `TargetValidationError`: the ring-geometry fields are renamed
+    `marker_* → ring_*`; `CodebookCapacityExceeded` reports `n_coded_cells`
+    (was `n_cells`), and `IdAssignmentLength::expected` is the coded-cell
+    count (both equal the cell count on a fully coded target).
+- **Bindings follow the Rust model**
+  ([migration](docs/migrations/0.19-to-0.20.md#bindings)).
+  - Python: the scale is `cfg.scale` (`FixedScale`, `AdaptiveScale`,
+    `TiersScale`), `cfg.self_undistort` may be `None`; `detect_adaptive*`,
+    `detect_multiscale`, `detect_with_mapper_diagnostics`, `marker_scale`, the
+    flat shortcuts (`completion_enable`, `inner_fit_required`,
+    `homography_inlier_threshold_px`, `self_undistort_enable`) and the
+    `ProposalDiagnostics` alias are removed. Results expose `GridCoord`,
+    `CenterSource`, `PhotometricCenter` and `BoardFrame`. `ScaleTier` /
+    `ScaleTiers` serialize in the native form (`ScaleTiers.to_list` /
+    `from_list`).
+  - WebAssembly: `with_marker_scale`, `with_marker_diameter`,
+    `detect_adaptive*` and `detect_multiscale*` are removed; select the mode
+    with `with_config(board, '{"scale": {...}}')` or `update_config`.
+  - C ABI version 2: `ringgrid_detector_with_marker_{scale,diameter}`,
+    `ringgrid_detect_adaptive*`, `ringgrid_detect_multiscale*` and
+    `ringgrid_detect_with_mapper_diagnostics*` are removed;
+    `ringgrid_detect_with_diagnostics(_rgba)` takes a nullable `mapper_json`,
+    and `ringgrid_detector_with_config` a partial config. The C++ wrapper
+    follows.
+  - The scale-tier presets of all bindings return the canonical `ScaleTiers`
+    JSON (`[{"prior": {...}}, ...]`).
+
 ### Added
 
-- **Which sparsity to print.** `docs/studies/sparse-coded-targets.md` and
-  `tools/run_sparse_sparsity_study.py`: capacity per `code_period` k = 1..4 on
-  rect and hex, how much of the board a view must show to anchor (about 3k x 3k
-  cells; 0 wrong IDs or cells in 2904 synthetic views), and runtime against k.
-  `gen_synth_target.render_sample` renders a sample through a given homography.
-- **Sparse coded targets.** `CodedRingSpec::code_period` (`k`, a
-  `NonZeroU32`, default 1) codes only the cells whose lattice coordinates —
-  `(col, row)` on rect, axial `(q, r)` on hex — differ from the first cell's by
-  multiples of `k`, a sublattice that every lattice symmetry about a coded
-  cell preserves. Every other cell is a plain ring filling the coded marker's
-  footprint (hole edge `r − h` to outer edge `R + h`), so all markers share one
-  drawn extent. Capacity scales with `k²`: the codebook bounds the coded cells
-  only (a 100 × 100 rect board at `k = 3` with the `extended` profile has
-  10 000 markers, 1 156 of them coded). ADR-030.
-  - JSON stays `ringgrid.target.v6`: `coding.code_period` is written only when
-    above 1, so existing files round-trip byte for byte.
-  - `TargetLayout::n_coded_cells()`. IDs, sequential or from `id_assignment`,
-    index the coded cells in generation order; plain cells have `id: None`.
-  - SVG, PNG, DXF and fitted-screen rendering draw the filled footprint on
-    plain cells; the CLI recipe takes `code_period`; new `ringgrid example`
-    recipes `hex_coded_k2`, `hex_coded_k3`, `rect_coded_k2`, `rect_coded_k3`
-    and `rect_coded_k3_large`. Python `Coded16.code_period`.
-  - Detection identifies every cell of a sparse target: coded cells decode
-    and anchor the board, and every labeled ring — coded or plain — is
-    reported with its `grid_coord` and `board_xy_mm` in the absolute frame;
-    `id` is the cell's ID, `None` on plain cells. The back half (identify,
-    join, completion, correspondence sync, marker fixup) decides per cell
-    whether an ID is expected instead of per target; a decode on a plain cell,
-    or naming another cell, takes the ring out of the labeling. A view whose
-    codes cannot anchor it is reported without labels. Fully coded and plain
-    targets detect as before (golden snapshots, rtv3d and every plain test
-    scene identical).
-  - Photometric refinement (`CircleRefinementMethod::Photometric`) refines
-    every labelled cell of a sparse target with its own print: cells with an
-    ID with the code band, the others with the filled footprint. Print radii
-    are estimated per edge from the markers that print it: the coded
-    markers' consensus when there is one, else the hole edge from the cells
-    without a code (the code band nominal). Sparse plain cells reach the
-    accuracy of a plain board of the same geometry, coded cells that of a
-    fully coded one; `DetectionDiagnostics::photometric_print_radii_mm` gives
-    the coded marker's radii. Fully coded and plain targets refine as before.
-- `parallel` cargo feature of `ringgrid` (off by default): the photometric
-  stage runs its independent per-marker fits (print-radii subset, centre fits,
-  cubic-background retries) on rayon's global thread pool, sized by
-  `RAYON_NUM_THREADS`. Results are bit-identical to the sequential build. The
-  `cli` feature, `ringgrid-cli`, and the Python and C bindings enable it; the
-  WebAssembly package does not.
+- **Sparse coded targets** (ADR-030). `CodedRingSpec::code_period` (`k`,
+  `NonZeroU32`, default 1) codes only the cells whose lattice coordinates
+  differ from the first cell's by multiples of `k`; every other cell is a
+  plain ring filling the coded marker's footprint. Capacity scales with `k²`
+  (a 100 × 100 rect board at `k = 3` with the extended profile: 10 000
+  markers, 1 156 coded).
+  - Target JSON stays `ringgrid.target.v6` (`coding.code_period` written
+    only above 1). `TargetLayout::n_coded_cells()`,
+    `TargetLayout::with_code_period(k)` (re-codes and re-validates;
+    `TargetValidationError::CodePeriodOnPlainTarget` on a plain target) and
+    `TargetLayout::coded(lattice, ring, spec)` for boards too large to code
+    fully.
+  - SVG, PNG, DXF and screen rendering draw the filled footprint on plain
+    cells; the CLI recipe takes `code_period`, with the example recipes
+    `hex_coded_k2`, `hex_coded_k3`, `rect_coded_k2`, `rect_coded_k3` and
+    `rect_coded_k3_large`. Python `Coded16.code_period`,
+    `TargetLayout.coded_hex` / `coded_rect(code_period=)` and
+    `with_code_period`; WebAssembly `coded_{hex,rect}_target_json` take an
+    optional `code_period`.
+  - Detection identifies every cell: coded cells decode and anchor the board,
+    and every labeled ring is reported with its `grid_coord` and
+    `board_xy_mm`; `id` is the cell's ID, `None` on plain cells. The anchor's
+    chance model counts coded cells, and ID correction never runs on sparse
+    targets. Fully coded and plain targets detect as before.
+  - Photometric refinement refines every labeled cell with its own print
+    (code band or filled footprint) and estimates print radii from the
+    markers that print each edge.
+  - `docs/studies/sparse-coded-targets.md` and
+    `tools/run_sparse_sparsity_study.py`: capacity per `k`, how much of the
+    board a view must show to anchor (about 3k × 3k cells), runtime against
+    `k`.
+- `parallel` cargo feature (off by default): proposal voting, the photometric
+  per-marker fits, and the tiers and candidates of multi-scale and adaptive
+  detection run on rayon's global pool (`RAYON_NUM_THREADS`). Results are
+  bit-identical to the sequential build. The `cli` feature, `ringgrid-cli`
+  and the Python and C bindings enable it; the WebAssembly package does not.
+- `Detector` implements `Debug` and `Clone`.
+- Python detection, proposals and target rendering release the GIL, so one
+  `Detector` serves several threads concurrently. The examples
+  `detect_adaptive.py` and `detect_multiscale.py` become
+  `detect_scale_modes.py`.
+- Photometric fit benchmark (`cargo bench -p ringgrid --features study
+  --bench photometric_fit`, thread CPU time) and a test pinning its fit
+  outputs.
 
 ### Changed
 
-- **radsym 0.5: parallel proposal voting and one shared vote for passes known
-  together.** The `parallel` feature now also enables radsym's `rayon`
-  feature, so the fused radius vote of every proposal pass runs on all cores
-  (fixed row partitions summed in a fixed order: the output does not depend
-  on the thread count). Passes over one image known at the same time — the
-  fixed adaptive candidates' 15 tiers plus the scale probe's pass, the probe
-  candidate's tiers, the tiers of `ScaleMode::Tiers` — are voted in one
-  `rsd_response_fused_bands` call per downscale factor and gradient
-  threshold (each distinct radius voted once), then each pass runs its own
-  peak extraction. On `testdata/target_3_split_00.png` (12 cores, load 5–8,
-  interleaved with `main`): `detect` 38.0 → 30.0 ms (1.27×; one thread
-  unchanged), `detect_adaptive` 75 → 60 ms (1.29×; CPU per call 531 →
-  277 ms; one thread 422 → 228 ms, 1.89×), with `--refine photometric`
-  247 → 229 ms (one thread 1655 → 1447 ms); six rtv3d tiles: adaptive 0.55 →
-  0.34 s, adaptive + photometric 1.53 → 1.35 s. Response maps change by
-  `f32` summation order only (≤ 2e-6 of the peak): the golden snapshots are
-  unchanged; on the rtv3d eval 8299 → 8300 decoded IDs (adaptive), 8777 →
-  8775 (adaptive + photometric, two low-confidence markers 5–8 px off the
-  board homography dropped), every added ID within 4.5 px of its cell's
-  predicted position.
-
-- **Breaking: one detection entry model** (ADR-031; migration in
-  `docs/migrations/0.19-to-0.20.md`). Every detection mode is configuration,
-  and every `Detector` method honours every config field.
-  - `DetectConfig::scale: ScaleMode` (`Fixed(MarkerScalePrior)` by default,
-    `Adaptive { hint_diameter_px }`, `Tiers { tiers }`; JSON tagged by
-    `mode`) replaces the `marker_scale` field. Set it with
-    `set_scale` / `with_scale`; `ScaleMode::fixed_diameter_px` replaces the
-    diameter-hint helpers.
-  - `DetectConfig::self_undistort` is `Option<SelfUndistortConfig>` (`None`
-    by default); `SelfUndistortConfig::enable` is removed.
-  - `Detector` keeps `new`, `with_config`, `config(_mut)`, `detect`,
-    `detect_with_mapper`, `detect_with_diagnostics(image, Option<&dyn
-    PixelMapper>)`, `propose`, `propose_with_heatmap` and `adaptive_tiers`.
-    Removed: `with_marker_scale`, `with_marker_diameter_hint`,
-    `from_target_json_file*`, `detect_adaptive*`, `detect_multiscale`,
-    `detect_with_mapper_diagnostics`, and the adaptive `study` twins.
-  - `DetectError::UnsupportedMode` (adaptive or tiers with a mapper or
-    self-undistort) and `DetectError::ConflictingLensModels` (mapper plus
-    self-undistort) replace silently ignoring a setting. In 0.19
-    `detect_with_mapper` and the adaptive and multi-scale methods skipped
-    `self_undistort`.
-  - `DetectConfig::require_complete_board`, `DetectError::IncompleteBoard` and
-    the `ringgrid detect/batch --strict` flag are removed; gate on
-    `DetectionResult::board_complete`.
-  - `PixelMapper` requires `Send + Sync`.
-  - `DetectConfig` JSON rejects unknown top-level keys, so `marker_scale`,
-    `require_complete_board` and `self_undistort.enable` fail to load instead
-    of being ignored.
-  - The bindings follow in the bindings-parity entry below. Python
-    `DetectConfig.scale` takes `FixedScale`, `AdaptiveScale` or `TiersScale`,
-    and `DetectConfig.self_undistort` may be `None`.
-  - Results are unchanged: the golden snapshots match byte for byte under the
-    new entry points.
-- **Breaking: config hygiene and module tiering** (migration table in
-  `docs/migrations/0.19-to-0.20.md`). Results are unchanged: the golden
-  snapshots match byte for byte.
-  - The crate root keeps the common path. Per-stage tuning moved to
-    `ringgrid::config` (`AdvancedDetectConfig` and its sections,
-    `ProposalDownscale`, `RansacConfig`, `MarkerSpecConfig`, `DecodeConfig`,
-    `AngularAggregator`, `GradPolarity`, `EdgeSampleConfig`,
-    `OuterEstimationConfig`, `SelfUndistortConfig`, ...). The proposal stage
-    on its own moved to `ringgrid::proposal` (`find_ellipse_centers*`,
-    `propose_with_*`, `Proposal`, `ProposalConfig`, `ProposalResult`).
-  - Scale- and target-derived parameters are no longer writable:
-    `proposal.{r_min, r_max, min_distance}`, `edge_sample.{r_min, r_max}`,
-    `outer_estimation.search_halfwidth_px`, `marker_spec.r_inner_expected`
-    and `decode.code_band_ratio`. `ProposalConfig::new(r_min, r_max,
-    min_distance)` and its getters serve standalone proposal use. In JSON they
-    are output-only: serialized (`readOnly`), and a value a document or an
-    overlay gives them is ignored and derived again.
-  - Every way into a `Detector` re-derives them: `Detector::with_config`
-    does, and `Detector::config_mut` is replaced by
-    `Detector::update_config(|cfg| ...)`, which re-derives after the closure.
-    A sub-config replaced wholesale (`cfg.advanced.decode =
-    DecodeConfig::default()`) can no longer bring values derived for another
-    target or scale into detection.
-  - `DetectConfig::target` is private: read it with `target()`, set it with
-    `with_target`.
-  - `#[non_exhaustive]` on `CircleRefinementMethod`, `ProposalDownscale`,
-    `DetectionFrame`, `BoardFrame`, `CodebookProfile`, `MarkerCoding`,
-    `LatticeGeometry`, `OriginDots`, `PageSize`, `DetectionSource`,
-    `InnerFitStatus`, `InnerFitReason`, `ProposalConfig`, `MarkerSpecConfig`,
-    `SelfUndistortConfig`, `RansacStats`, `TargetRenderOptions` and
-    `PageSpec`. Matches need a wildcard arm; structs are built from
-    `Default`, a constructor or the builders.
-  - `TargetGenerationError` is `#[non_exhaustive]` and has the same variants
-    with and without the file-I/O feature (`Io` always exists). The
-    `Image(image::ImageError)` and `PngEncoding(png::EncodingError)` variants
-    become one `Encoding(Box<dyn Error + Send + Sync>)`; `source()` still
-    returns the encoder's error. `TargetLoadError::Io` likewise always exists.
-  - `ScreenTargetError` variants carry the offending values (`Resolution {
-    width_px, height_px }`, `PixelPitch { pixel_pitch_mm }`, ...), and `Png`
-    becomes `Encoding(Box<dyn Error + Send + Sync>)`.
-  - The cargo feature `std` is renamed `fs`: it only gates file I/O.
-  - `PhotometricConfig::max_center_shift_px` is renamed
-    `max_correction_shift_px` (JSON and Python too), so it no longer shares a
-    name with `InnerFitConfig::max_center_shift_px`.
-  - `TargetValidationError` fields describing the ring geometry are renamed
-    `marker_* → ring_*` (`ring_outer_radius_mm`, `ring_inner_radius_mm`,
-    `ring_width_mm`, `ring_outer_diameter_mm`).
-  - Every config section rejects unknown keys (`deny_unknown_fields` on
-    `AdvancedDetectConfig` and all its sections, `ProposalConfig` and
-    `AngularAggregator`, as already on `DetectConfig`, `ScaleMode`, its priors
-    and `SelfUndistortConfig`). Removed keys such as the pre-0.8
-    `projective_center.max_center_shift_px`, `seed_proposals.merge_radius_px`
-    or old `id_correction` fields fail to load instead of being ignored.
-  - `Detector` implements `Debug` and `Clone`.
-  - `cargo test -p ringgrid --no-default-features` builds: the test targets
-    and examples that read files declare `required-features = ["fs"]`.
-- The anchor's chance model counts the target's coded cells (the cells a
-  misread can name) instead of all cells: sparse targets need more agreeing
-  decodes to anchor; fully coded targets are unchanged (ADR-027, ADR-030).
-- ID correction runs only on hex targets whose coded cells have coded
-  neighbours, so never on sparse targets.
-- `DetectedMarker::{id, grid_coord, board_xy_mm}` and `BoardFrame` are
-  documented in terms of cells: on an anchored board every labeled marker has
-  a cell, and the ID is the cell's when it carries one.
-
-- **Breaking: result and target model** (migration tables and JSON before /
-  after in `docs/migrations/0.19-to-0.20.md`). Detection values are unchanged;
-  golden snapshots differ only by the moves below.
-  - `DetectionResult::center_frame` is removed: centres are always image
-    pixels. `DetectionFrame` stays for `homography_frame`.
-  - `DetectionResult::board_frame` is `Option<BoardFrame>`, a struct
-    `{ kind: BoardFrameKind, complete: bool }`; `board_complete` is removed
-    and is `board_frame.complete`. The enum is renamed `BoardFrameKind`. JSON:
-    `"board_frame": {"kind": "absolute", "complete": true}`.
-  - `CenterSource::Photometric(PhotometricCenter)` carries the photometric
-    report (`cov`, `systematic_px`, `blur`, `error_cov()`), replacing
-    `DetectedMarker::{center_cov, center_systematic_px, blur}`; read it with
-    `DetectedMarker::photometric()` / `CenterSource::photometric()`.
-    `CenterSource` is no longer `Eq`/`Hash`. JSON: `center_source` is an
-    object tagged by `kind` for every marker, e.g.
-    `{"kind": "projective_center"}` or
-    `{"kind": "photometric", "cov": …, "systematic_px": …, "blur": …}`.
-  - New `GridCoord { u, v }` (serialized `[u, v]`) is `DetectedMarker::grid_coord`,
-    `TargetCell::coord`, and the argument / result of
-    `TargetLayout::{cell_xy_mm, id_of, coord_of_id}`. No public item names a
-    `projective_grid` type; `TargetLayout::lattice_kind` is removed. Target
-    JSON is byte-identical.
-  - `CodedRingSpec` is `#[non_exhaustive]` with `new`, `with_code_period`,
-    `with_codebook_profile` and `with_id_assignment`.
-    `TargetLayout::with_code_period(k)` re-codes and re-validates a built
-    target (`TargetValidationError::CodePeriodOnPlainTarget` on a plain one).
-  - `TargetLayout::max_marker_id()` is `Option<usize>` (`None` on a plain
-    target, was 0); `marker_bounds_mm()` and `marker_span_mm()` no longer
-    return `Option`.
-  - Python mirrors it: `GridCoord` named tuple, `CenterSource` (`kind`,
-    `photometric`), `PhotometricCenter`, `BoardFrame`;
-    `DetectedMarker.photometric` is a read-only shorthand;
-    `DetectionResult.center_frame` removed. WebAssembly and C
-    return the new JSON.
-- **Breaking: bindings parity** (old → new per language in
-  `docs/migrations/0.19-to-0.20.md#bindings-parity`). Every binding has the Rust
-  detection model: the scale strategy is config (`scale`), and the detect
-  methods differ only in a pixel mapper and diagnostics.
-  - Python: `Detector.detect_adaptive`, `detect_adaptive_with_hint`,
-    `detect_adaptive_with_diagnostics`, `detect_multiscale` and
-    `detect_with_mapper_diagnostics` are removed; set `cfg.scale` to
-    `AdaptiveScale(hint)` / `TiersScale(tiers)` and call `detect`, and use
-    `detect_with_diagnostics(image, mapper=None)`. `DetectConfig.marker_scale`
-    is removed (`cfg.scale = FixedScale(prior)`). `AdaptiveScale` validates its
-    hint and `FixedScale` / `TiersScale` their argument types. `FixedScale()`
-    takes its default prior from the native `MarkerScalePrior::default()`
-    instead of repeating 14-66 px.
-  - Python: one way per setting. The flat shortcuts `cfg.completion_enable`,
-    `cfg.inner_fit_required`, `cfg.homography_inlier_threshold_px` and
-    `cfg.self_undistort_enable` are removed: set the section field
-    (`cfg.completion`, `cfg.inner_fit`, `cfg.ransac_homography`) or
-    `cfg.self_undistort`. The deprecated `ProposalDiagnostics` alias of
-    `ProposalResult` is removed.
-  - Python: `ScaleTier` / `ScaleTiers` serialize in the native form shared with
-    Rust and the other bindings: `ScaleTier.to_dict()` is `{"prior": {...}}`,
-    and `ScaleTiers.to_dict` / `from_dict` (`{"tiers": [{"diameter_min_px":
-    ...}]}`) become `ScaleTiers.to_list` / `from_list`
-    (`[{"prior": {...}}, ...]`).
-    `TargetLayout.coded_hex` / `coded_rect` take `code_period=` and
-    `TargetLayout.with_code_period(k)` re-codes a target. Detection, proposals
-    and target rendering release the GIL, so detections on several Python
-    threads run concurrently. The examples `detect_adaptive.py` and
-    `detect_multiscale.py` become `detect_scale_modes.py`.
-  - WebAssembly: `RinggridDetector.with_marker_scale`, `with_marker_diameter`,
-    `detect_adaptive(_rgba)`, `detect_adaptive_with_hint(_rgba)` and
-    `detect_multiscale(_rgba)` are removed; select the mode with
-    `with_config(board, '{"scale": {...}}')` (a partial config) or
-    `update_config`, then `detect` / `detect_rgba`.
-    `coded_hex_target_json` / `coded_rect_target_json` take an optional
-    `code_period`.
-  - C ABI version 2: `ringgrid_detector_with_marker_scale`,
-    `ringgrid_detector_with_marker_diameter`, `ringgrid_detect_adaptive*`,
-    `ringgrid_detect_multiscale*` and `ringgrid_detect_with_mapper_diagnostics*`
-    are removed; `ringgrid_detector_with_config` takes a partial config and
-    `ringgrid_detect_with_diagnostics(_rgba)` a nullable `mapper_json`. The C++
-    wrapper follows (`Detector::detect_with_diagnostics(pixels, w, h[,
-    mapper_json])`).
-  - The scale-tier presets of all three bindings
-    (`scale_tiers_{four_tier_wide,two_tier_standard}_json`) return the
-    canonical `ScaleTiers` JSON (`[{"prior": {...}}, ...]`), the `tiers` value
-    of a tiers-mode config, instead of the `{"tiers": [{"diameter_min_px":
-    ...}]}` form only `detect_multiscale` took.
-  - New `TargetLayout::coded(lattice, ring, CodedRingSpec)`: a coded target
-    with the generated name of `coded_hex` / `coded_rect`, validated with its
-    full spec. A board too large to code fully is built sparse with it;
-    `coded_rect(..)?.with_code_period(k)` fails on the fully coded
-    intermediate. The bindings' `code_period` arguments use it.
-  - Each binding README documents `RAYON_NUM_THREADS` (the `parallel` feature
-    is on in Python and C, off in WebAssembly) and shows the 0.20 result JSON.
-- **Breaking:** `TargetValidationError::CodebookCapacityExceeded` reports
-  `n_coded_cells` (was `n_cells`), and `IdAssignmentLength::expected` is the
-  coded-cell count. Both equal the cell count when every cell is coded.
-- **Breaking:** `CodedRingSpec` has the new public field `code_period`. It is
-  `#[non_exhaustive]` now (see the result and target model entry below), so
-  build it with `CodedRingSpec::new(ring_width_mm)` and the `with_*` setters.
-- The photometric centre fit (`--refine photometric`) is about 2.1× faster
-  per fit (geometric mean over 18 synthetic scenes, thread CPU time; now
-  2.4–6 ms at a 20 px outer radius, 10–26 ms at 45 px). Its stage on
-  `testdata/target_3_split_00.png` went from 2.2 s to 1.3 s. The pattern's
-  edges are evaluated in board millimetres with per-pass constants hoisted,
-  the code sector comes from comparisons instead of `atan2`, the initial
-  blur search uses a value-only pattern, the normal equations are summed in
-  tiles, and a fit reuses its evaluated Jacobian rows for the robust-scale
-  updates and the covariance instead of evaluating the model again. Fitted
-  centres, blur and covariances change by rounding only: at most 1.6e-10 px
-  in the golden snapshots, no marker added, dropped or relabelled.
-- Adaptive and multi-scale detection run their scale tiers and adaptive
-  candidates in parallel under the `parallel` feature (on in `ringgrid-cli`
-  and the Python and C bindings, off in the WebAssembly package; the scale probe runs
-  alongside the candidates that do not need it), and every proposal pass over
-  one image shares its gradient. Results are bit-identical, with the feature
-  on or off. On `testdata/target_3_split_00.png` (12 cores) `detect_adaptive`
-  goes from 467 ms to 88 ms (5.3×) and with `--refine photometric` from
-  665 ms to 291 ms (2.3×); on six rtv3d tiles from 2.70 s to 0.55 s (4.9×)
-  and 3.66 s to 1.51 s (2.4×). One thread runs as fast as before.
-  Single-pass detection is unchanged.
-- `StageTimings` of multi-scale and adaptive calls: the proposal, fit/decode
-  and finalize fields are documented as work summed over every tier and
-  candidate, which with `parallel` can exceed the wall-clock `total_ms`.
-  `ringgrid-dev bench` reports the entry point, the threads available and this
-  meaning with its numbers.
-- New per-fit benchmark `cargo bench -p ringgrid --features study --bench
-  photometric_fit` (thread CPU time, so it holds under load) and a
-  regression test pinning the fit outputs of its scenes.
+- `radsym` 0.4.4 → 0.5.
+- `StageTimings` of multi-scale and adaptive calls: the stage fields are work
+  summed over every tier and candidate (with `parallel` they can exceed the
+  wall-clock `total_ms`).
 
 ### Fixed
 
-- **`ScaleTiers::two_tier_standard()` detects the ring sizes it covers.** Its
-  tiers are now `[12, 36]` and `[24, 72]` px (were `[14, 42]` and
-  `[36, 100]`), for rings of about 20–66 px. A tier finds rings from about
-  half its upper bound to that bound, so the old tiers left a hole between
-  36 and 56 px: on `testdata/target_3_split_00.png` (45 px rings) the preset
-  reported 4 markers and no IDs, and now reports 90 IDs. Adaptive detection
-  runs the preset as one of its candidates, so its output changes where that
-  candidate now anchors.
+- **`ScaleTiers::two_tier_standard()` covers the ring sizes it is for.** Its
+  tiers are `[12, 36]` and `[24, 72]` px (were `[14, 42]` and `[36, 100]`),
+  for rings of about 20–66 px; the old tiers left a hole between 36 and
+  56 px (45 px rings on `testdata/target_3_split_00.png`: 4 markers and no
+  IDs, now 90 IDs). Adaptive detection runs the preset as one of its
+  candidates, so its output changes where that candidate now anchors.
+- **Non-square rect boards label in every orientation.** On a frontal,
+  axis-aligned view the grid labeling of a non-square board (plain or coded)
+  could be refused when a sub-pixel shift flipped the axis order it was
+  checked in; it is now retried against the quarter-turned bound. On 864
+  views of eight non-square boards, 797 label instead of 760 and 374 anchor
+  instead of 357, with no wrong outputs before or after.
+- **The printed scale bar no longer overlaps the board or its label.** It
+  sits one bar height below the board's lowest ink, with its label to its
+  right. The strip is part of the drawn content: a `FitContent` page grows by
+  it when needed (`rect_24x24` with a 5 mm margin: 343.2 → 351.2 mm square), a
+  fixed page must hold it (`include_scale_bar = false` drops it). Marker
+  geometry in board millimetres is unchanged.
 
-- **The printed scale bar no longer overlaps the board or its own label.**
-  The SVG and PNG renderings drew the bar in the bottom margin with its length
-  printed across the tick marks; with no margin (the default) and a board as
-  tall as it is wide, such as the 24 × 24 rect, the bar landed on the last
-  marker row. The bar now sits in a strip one bar height below the board's
-  lowest ink, left-aligned with it, and its label is set one bar height to its
-  right. The strip is part of the drawn content, so a `FitContent` page grows
-  by it when it has no room to spare (`rect_24x24` with a 5 mm margin:
-  343.2 → 351.2 mm square) and a fixed page must hold it
-  (`ContentExceedsPage` otherwise; `include_scale_bar = false` drops it).
-  Marker geometry in board millimeters is unchanged; their position on the
-  page moves with the strip. The target-render fixtures
-  (`tests/fixtures/target_generation/fixture_compact_hex.{svg,png}`) are
-  regenerated.
-- **Non-square rect boards label in every orientation.** The grid finder
-  checks its labeling against the board's `cols x rows` in an axis order of
-  its own choosing. On a frontal, axis-aligned view, a sub-pixel shift could
-  flip that order and refuse a correct labeling of a non-square board (plain
-  or coded), leaving it unlabeled, for example a 6 x 7 plain board at blur
-  σ 1.5 px (`small_printed_boards_anchor_through_blur`). The labeling is now
-  retried against the quarter-turned bound, and the anchor resolves the
-  placement as before. Upstream: calib-targets-rs#159.
-  `precision_audit::nonsquare_rect_matrix` (864 views of eight non-square
-  boards, plain with and without dots, coded and sparse, through blur, tilt
-  and in-plane rotation) labels 797 of them instead of 760 and anchors 374
-  instead of 357. Every gain is a view rolled 0° or 90°, and there are no
-  wrong outputs before or after.
+### Performance
+
+- The photometric centre fit is about 2.1× faster per fit (2.4–6 ms at a
+  20 px outer radius, 10–26 ms at 45 px); results change by rounding only
+  (≤ 1.6e-10 px in the golden snapshots).
+- Under `parallel`, the photometric stage runs its per-marker fits
+  concurrently (107-marker fixture, 12 cores: 2.4–3.9 s → 0.29–0.79 s).
+- Adaptive and multi-scale detection run their tiers and candidates in
+  parallel, and every proposal pass over one image shares its gradient. On
+  `testdata/target_3_split_00.png` (12 cores) adaptive detection goes from
+  467 to 88 ms, with `--refine photometric` from 665 to 291 ms; one thread
+  runs as fast as before.
+- With radsym 0.5 the proposal vote itself runs in parallel, and the passes
+  known together (the adaptive candidates' tiers and the scale probe, the
+  tiers of `ScaleMode::Tiers`) are voted in one shared call, each distinct
+  radius once. Measured on top of the previous item: `detect` 38 → 30 ms,
+  adaptive 75 → 60 ms (one thread 422 → 228 ms). Response maps change by
+  `f32` summation order only: the golden snapshots are unchanged, and the
+  rtv3d captures give 8300 adaptive IDs (8299 before).
 
 ### Documentation
 
-- README and book illustrations are rendered by `tools/render_doc_assets.py`
-  into `book/src/assets/` (a sparse coded hex board in perspective with its
-  detection overlay, a gallery of four target kinds, an enlarged coded and
-  plain marker with both centre estimates); `docs/assets/` is removed.
+- The README, crate READMEs and book are rewritten around the current API:
+  a 15-page book whose Rust code is compiled examples and whose CLI/JSON
+  output comes from real runs; README Rust snippets compile as doctests.
+- Illustrations are rendered deterministically by
+  `tools/render_doc_assets.py` into `book/src/assets/`.
+- Developer docs (ADRs, studies, performance, backlog, development guide)
+  describe the current state only; `docs/tuning-guide.md` moved into the
+  book's Configuration & Tuning page.
+- CI checks the user docs with
+  `tools/ci/maintainability_guardrails.py --check-user-docs`.
 
 ## [0.19.3] - 2026-12-11
 

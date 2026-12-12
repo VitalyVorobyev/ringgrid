@@ -23,9 +23,9 @@ use std::num::NonZeroU32;
 
 use ringgrid::diagnostics::PhotometricStatus;
 use ringgrid::{
-    BoardFrameKind, CenterSource, CircleRefinementMethod, CodedRingSpec, DetectConfig,
-    DetectionResult, Detector, GridCoord, HexGeometry, LatticeGeometry, MarkerCoding,
-    MarkerScalePrior, RectGeometry, RingGeometry, ScaleMode, TargetLayout,
+    BoardFrameKind, CircleRefinementMethod, CodedRingSpec, DetectConfig, DetectionResult, Detector,
+    GridCoord, HexGeometry, LatticeGeometry, MarkerCoding, MarkerScalePrior, RectGeometry,
+    RingGeometry, ScaleMode, TargetLayout,
 };
 use support::blur_scene::{BoardRaster, Psf, Scene, SceneSpec, expose, radiance_from_reflectance};
 
@@ -711,7 +711,7 @@ impl CentreErrors {
             let err = (m.center[0] - cell.center[0]).hypot(m.center[1] - cell.center[1]);
             let k = usize::from(cell.id.is_none());
             e.labelled[k] += 1;
-            e.photometric[k] += usize::from(m.center_source == CenterSource::Photometric);
+            e.photometric[k] += usize::from(m.center_source.photometric().is_some());
             if k == 0 {
                 e.coded.push(err);
             } else {
@@ -889,8 +889,11 @@ fn an_unanchored_view_is_not_refined() {
         assert!(result.homography.is_none(), "{name}: no homography");
         for (m, d) in result.detected_markers.iter().zip(&diag.markers) {
             assert!(m.grid_coord.is_none() && m.id.is_none(), "{name}: labelled");
-            assert_ne!(m.center_source, CenterSource::Photometric, "{name}");
-            assert!(m.photometric.map(|p| p.cov).is_none(), "{name}: covariance");
+            assert!(m.photometric().is_none(), "{name}");
+            assert!(
+                m.photometric().map(|p| p.cov).is_none(),
+                "{name}: covariance"
+            );
             assert_eq!(
                 d.photometric.as_ref().map(|p| p.status),
                 Some(PhotometricStatus::NoBoardPosition),

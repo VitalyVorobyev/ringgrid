@@ -1161,8 +1161,8 @@ class PhotometricCenter:
     """What the photometric fit reports with a centre it produced: the
     centre's error model and the blur it measured.
 
-    Set as :attr:`DetectedMarker.photometric` exactly when
-    ``center_source == "photometric"``.
+    Carried by a ``"photometric"`` :class:`CenterSource`; read it as
+    :attr:`DetectedMarker.photometric`.
     """
 
     #: 2x2 covariance of the centre (px^2): the statistical part of the
@@ -1205,6 +1205,40 @@ class PhotometricCenter:
 
 
 @dataclass(slots=True)
+class CenterSource:
+    """Which estimator produced a marker's ``center``, with what it reports.
+
+    ``kind`` is ``"outer_ellipse"``, ``"projective_center"`` or
+    ``"photometric"``; ``photometric`` is set exactly for the last. JSON is
+    an object tagged by ``kind`` with the photometric fields beside the tag:
+    ``{"kind": "photometric", "cov": ..., "systematic_px": ..., "blur": ...}``.
+    """
+
+    kind: str = "outer_ellipse"
+    #: The photometric fit's report, for ``kind == "photometric"``.
+    photometric: PhotometricCenter | None = None
+
+    def __post_init__(self) -> None:
+        if (self.kind == "photometric") != (self.photometric is not None):
+            raise ValueError(
+                "CenterSource: a photometric report goes with kind 'photometric' and only with it"
+            )
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, Any]) -> "CenterSource":
+        data = _require_mapping(data, name="data")
+        kind = str(data["kind"])
+        photometric = PhotometricCenter.from_dict(data) if kind == "photometric" else None
+        return cls(kind=kind, photometric=photometric)
+
+    def to_dict(self) -> dict[str, Any]:
+        out: dict[str, Any] = {"kind": str(self.kind)}
+        if self.photometric is not None:
+            out.update(self.photometric.to_dict())
+        return out
+
+
+@dataclass(slots=True)
 class DetectedMarker:
     """Single detected marker: refined geometry plus the board cell it
     identifies.
@@ -1225,12 +1259,9 @@ class DetectedMarker:
     board_xy_mm: list[float] | None = None
     ellipse_outer: Ellipse | None = None
     ellipse_inner: Ellipse | None = None
-    #: Which estimator produced ``center``: ``"outer_ellipse"``,
-    #: ``"projective_center"`` or ``"photometric"``.
-    center_source: str = "outer_ellipse"
-    #: Error model and measured blur of a photometric centre (see
-    #: :class:`PhotometricCenter`); ``None`` for every other centre.
-    photometric: PhotometricCenter | None = None
+    #: Which estimator produced ``center`` (see :class:`CenterSource`); a
+    #: photometric one carries the centre's error model and measured blur.
+    center_source: CenterSource = field(default_factory=CenterSource)
 
     @classmethod
     def from_dict(cls, data: Mapping[str, Any]) -> "DetectedMarker":
@@ -1250,11 +1281,16 @@ class DetectedMarker:
             ellipse_inner=None
             if data.get("ellipse_inner") is None
             else Ellipse.from_dict(data["ellipse_inner"]),
-            center_source=str(data.get("center_source", "outer_ellipse")),
-            photometric=None
-            if data.get("photometric") is None
-            else PhotometricCenter.from_dict(data["photometric"]),
+            center_source=CenterSource()
+            if data.get("center_source") is None
+            else CenterSource.from_dict(data["center_source"]),
         )
+
+    @property
+    def photometric(self) -> PhotometricCenter | None:
+        """The photometric fit's report on ``center`` when it is photometric
+        (``center_source.photometric``); ``None`` otherwise."""
+        return self.center_source.photometric
 
     def center_error_cov(self) -> list[list[float]] | None:
         """Total error covariance of ``center`` (px^2), when the estimator
@@ -1266,11 +1302,8 @@ class DetectedMarker:
         out: dict[str, Any] = {
             "confidence": float(self.confidence),
             "center": [float(self.center[0]), float(self.center[1])],
-            "center_source": str(self.center_source),
+            "center_source": self.center_source.to_dict(),
         }
-        _set_optional(
-            out, "photometric", None if self.photometric is None else self.photometric.to_dict()
-        )
         _set_optional(out, "id", self.id)
         _set_optional(
             out,

@@ -103,25 +103,28 @@ pub struct DetectedMarker {
     /// Inner ellipse parameters.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub ellipse_inner: Option<Ellipse>,
-    /// Estimator that produced [`center`](Self::center).
+    /// Estimator that produced [`center`](Self::center). A
+    /// [`CenterSource::Photometric`] centre carries its error model and the
+    /// blur the fit measured ([`photometric`](Self::photometric)).
     #[serde(default)]
     pub center_source: CenterSource,
-    /// Error model and measured blur of a photometric centre: `Some` exactly
-    /// when [`center_source`](Self::center_source) is
-    /// [`CenterSource::Photometric`]. Weight centres by its
-    /// [`error_cov`](PhotometricCenter::error_cov)
-    /// ([`center_error_cov`](Self::center_error_cov)).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub photometric: Option<PhotometricCenter>,
 }
 
 impl DetectedMarker {
+    /// The photometric fit's report on [`center`](Self::center) — covariance,
+    /// blur-gradient displacement, measured blur — when the centre is
+    /// photometric; `None` otherwise. Shorthand for
+    /// [`CenterSource::photometric`].
+    pub fn photometric(&self) -> Option<&PhotometricCenter> {
+        self.center_source.photometric()
+    }
+
     /// Total error covariance of [`center`](Self::center) in image px²
     /// (row-major 2×2), when the estimator provides one — currently the
     /// photometric fit: [`PhotometricCenter::error_cov`]. This is the
     /// covariance to weight centres by.
     pub fn center_error_cov(&self) -> Option<[[f64; 2]; 2]> {
-        self.photometric.as_ref().map(PhotometricCenter::error_cov)
+        self.photometric().map(PhotometricCenter::error_cov)
     }
 }
 
@@ -439,7 +442,6 @@ fn split_marker_record(record: MarkerRecord) -> (DetectedMarker, MarkerDiagnosti
         decode,
         source,
         center_source,
-        photometric_center,
         photometric,
     } = record;
 
@@ -453,7 +455,6 @@ fn split_marker_record(record: MarkerRecord) -> (DetectedMarker, MarkerDiagnosti
         ellipse_outer,
         ellipse_inner,
         center_source,
-        photometric: photometric_center,
     };
     let diagnostics = MarkerDiagnostics {
         fit,
@@ -662,8 +663,7 @@ mod tests {
     fn result_json_shape() {
         let mut record = marker(Some(5), 0.9, [12.0, 34.0]);
         record.grid_coord = Some([-3, 7]);
-        record.center_source = CenterSource::Photometric;
-        record.photometric_center = Some(PhotometricCenter {
+        record.center_source = CenterSource::Photometric(PhotometricCenter {
             cov: [[0.01, 0.0], [0.0, 0.02]],
             systematic_px: None,
             blur: crate::BlurEstimate {
@@ -672,12 +672,15 @@ mod tests {
                 cov: [[0.0; 3]; 3],
             },
         });
+        let mut projective = marker(Some(6), 0.8, [50.0, 34.0]);
+        projective.center_source = CenterSource::ProjectiveCenter;
+        projective.grid_coord = Some([-2, 7]);
         let pipeline = PipelineResult {
-            markers: vec![record],
+            markers: vec![record, projective],
             board_frame: Some(BoardFrameKind::Absolute),
             ..PipelineResult::default()
         };
-        let (result, _) = pipeline.split(1);
+        let (result, _) = pipeline.split(2);
         let json = serde_json::to_value(&result).unwrap();
         assert_eq!(
             json["board_frame"],
@@ -687,15 +690,20 @@ mod tests {
         assert!(json.get("board_complete").is_none());
         let m = &json["detected_markers"][0];
         assert_eq!(m["grid_coord"], serde_json::json!([-3, 7]));
-        assert_eq!(
-            m["photometric"]["cov"],
-            serde_json::json!([[0.01, 0.0], [0.0, 0.02]])
-        );
-        assert!(m["photometric"].get("systematic_px").is_none());
-        assert_eq!(m["photometric"]["blur"]["sigma_px"], 1.5);
-        for moved in ["center_cov", "center_systematic_px", "blur"] {
+        // Every centre source is an object tagged by `kind`; a photometric
+        // one carries its report beside the tag.
+        let source = &m["center_source"];
+        assert_eq!(source["kind"], "photometric");
+        assert_eq!(source["cov"], serde_json::json!([[0.01, 0.0], [0.0, 0.02]]));
+        assert!(source.get("systematic_px").is_none());
+        assert_eq!(source["blur"]["sigma_px"], 1.5);
+        for moved in ["center_cov", "center_systematic_px", "blur", "photometric"] {
             assert!(m.get(moved).is_none(), "{moved}");
         }
+        assert_eq!(
+            json["detected_markers"][1]["center_source"],
+            serde_json::json!({"kind": "projective_center"})
+        );
         let back: DetectionResult = serde_json::from_value(json).unwrap();
         assert_eq!(
             back.detected_markers[0].grid_coord,
@@ -705,5 +713,18 @@ mod tests {
             back.detected_markers[0].center_error_cov(),
             Some([[0.01, 0.0], [0.0, 0.02]])
         );
+        assert_eq!(
+            back.detected_markers[0].center_source,
+            result.detected_markers[0].center_source
+        );
+        assert_eq!(
+            back.detected_markers[1].center_source,
+            CenterSource::ProjectiveCenter
+        );
+        // A marker without the key reads as an outer-ellipse centre.
+        let bare: DetectedMarker =
+            serde_json::from_value(serde_json::json!({"confidence": 0.5, "center": [1.0, 2.0]}))
+                .unwrap();
+        assert_eq!(bare.center_source, CenterSource::OuterEllipse);
     }
 }

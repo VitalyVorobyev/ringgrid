@@ -9,7 +9,6 @@
 
 use super::time_compat::{Instant, duration_ms};
 use super::*;
-use crate::detector::CenterSource;
 use crate::detector::photometric_refine::{
     ResidualSink, apply_photometric_centers, mark_unrefined,
 };
@@ -112,7 +111,7 @@ fn refine(
     if result
         .markers
         .iter()
-        .any(|m| m.center_source == CenterSource::Photometric)
+        .any(|m| m.center_source.photometric().is_some())
     {
         super::finalize::refit_final_homography(result, config);
     }

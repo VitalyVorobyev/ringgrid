@@ -78,13 +78,8 @@ fn run_cell(
 }
 
 fn print_row(label: &str, blur: f64, s: &CenterStats) {
-    use ringgrid::CenterSource;
     let mut parts = Vec::new();
-    for src in [
-        CenterSource::OuterEllipse,
-        CenterSource::ProjectiveCenter,
-        CenterSource::Photometric,
-    ] {
+    for src in ["OuterEllipse", "ProjectiveCenter", "Photometric"] {
         let e: Vec<f64> = s
             .by_source
             .iter()
@@ -93,7 +88,7 @@ fn print_row(label: &str, blur: f64, s: &CenterStats) {
             .collect();
         if !e.is_empty() {
             let rms = (e.iter().map(|x| x * x).sum::<f64>() / e.len() as f64).sqrt();
-            parts.push(format!("{src:?}:{}@{rms:.3}", e.len()));
+            parts.push(format!("{src}:{}@{rms:.3}", e.len()));
         }
     }
     if !s.with_cov.is_empty() {
@@ -168,7 +163,7 @@ fn photometric_centres_meet_accuracy_targets() {
         let photometric = stats
             .by_source
             .iter()
-            .filter(|(s, _)| *s == ringgrid::CenterSource::Photometric)
+            .filter(|(s, _)| *s == "Photometric")
             .count();
         eprintln!(
             "blur {blur}: {} decoded of {} visible, {photometric} photometric, rms {:.4} px, p95 {:.4} px",
@@ -282,7 +277,7 @@ fn worst_photometric_markers() {
                     e[0].hypot(e[1]),
                     e,
                     m.center,
-                    m.photometric.map(|p| p.cov),
+                    m.photometric().map(|p| p.cov),
                     d.photometric.clone(),
                 ))
             })
@@ -379,7 +374,7 @@ fn scene_covariance_monte_carlo() {
             spec.seed = 1000 + seed;
             let scene = render(&board, &spec);
             for m in det.detect(&scene.image).unwrap().detected_markers {
-                let (Some(id), Some(cov)) = (m.id, m.photometric.map(|p| p.cov)) else {
+                let (Some(id), Some(cov)) = (m.id, m.photometric().map(|p| p.cov)) else {
                     continue;
                 };
                 let e = per_id.entry(id).or_insert((Vec::new(), [[0.0; 2]; 2]));

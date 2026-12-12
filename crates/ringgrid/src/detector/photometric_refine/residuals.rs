@@ -175,7 +175,8 @@ pub(super) fn record_blur_gradient_bias(
     for a in accepted {
         if let Some(r) = sink.iter_mut().find(|r| r.marker_index == a.index) {
             r.blur_gradient_bias = markers[a.index]
-                .photometric_center
+                .center_source
+                .photometric()
                 .and_then(|p| p.systematic_px);
         }
     }

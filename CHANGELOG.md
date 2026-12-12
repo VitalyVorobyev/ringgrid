@@ -190,10 +190,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     `{ kind: BoardFrameKind, complete: bool }`; `board_complete` is removed
     and is `board_frame.complete`. The enum is renamed `BoardFrameKind`. JSON:
     `"board_frame": {"kind": "absolute", "complete": true}`.
-  - `DetectedMarker::photometric: Option<PhotometricCenter>` (`cov`,
-    `systematic_px`, `blur`, `error_cov()`) replaces `center_cov`,
-    `center_systematic_px` and `blur`; it is `Some` exactly when the centre
-    is photometric. JSON nests the three keys under `photometric`.
+  - `CenterSource::Photometric(PhotometricCenter)` carries the photometric
+    report (`cov`, `systematic_px`, `blur`, `error_cov()`), replacing
+    `DetectedMarker::{center_cov, center_systematic_px, blur}`; read it with
+    `DetectedMarker::photometric()` / `CenterSource::photometric()`.
+    `CenterSource` is no longer `Eq`/`Hash`. JSON: `center_source` is an
+    object tagged by `kind` for every marker, e.g.
+    `{"kind": "projective_center"}` or
+    `{"kind": "photometric", "cov": …, "systematic_px": …, "blur": …}`.
   - New `GridCoord { u, v }` (serialized `[u, v]`) is `DetectedMarker::grid_coord`,
     `TargetCell::coord`, and the argument / result of
     `TargetLayout::{cell_xy_mm, id_of, coord_of_id}`. No public item names a
@@ -206,8 +210,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - `TargetLayout::max_marker_id()` is `Option<usize>` (`None` on a plain
     target, was 0); `marker_bounds_mm()` and `marker_span_mm()` no longer
     return `Option`.
-  - Python mirrors it: `GridCoord` named tuple, `PhotometricCenter`,
-    `BoardFrame`; `DetectionResult.center_frame` removed. WebAssembly and C
+  - Python mirrors it: `GridCoord` named tuple, `CenterSource` (`kind`,
+    `photometric`), `PhotometricCenter`, `BoardFrame`;
+    `DetectedMarker.photometric` is a read-only shorthand;
+    `DetectionResult.center_frame` removed. WebAssembly and C
     return the new JSON.
 - **Breaking:** `TargetValidationError::CodebookCapacityExceeded` reports
   `n_coded_cells` (was `n_cells`), and `IdAssignmentLength::expected` is the

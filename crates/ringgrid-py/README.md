@@ -332,7 +332,7 @@ Deeper theory and Rust-side derivation details:
 | Property | Default | Practical notes |
 |---|---|---|
 | `cfg.target` | constructor input | Read-only target layout. Replace the whole config if you need a different target. |
-| `cfg.circle_refinement` | `ringgrid.CircleRefinementMethod.PROJECTIVE_CENTER` | Use `NONE` for raw ellipse centers, keep `PROJECTIVE_CENTER` for the accuracy-oriented default, or choose `PHOTOMETRIC` for the blur-robust fit (markers report `center_source` and, when photometric, `photometric` — a `PhotometricCenter` with `cov`, `systematic_px` and `blur` — and `center_error_cov()`, the total to weight by). |
+| `cfg.circle_refinement` | `ringgrid.CircleRefinementMethod.PROJECTIVE_CENTER` | Use `NONE` for raw ellipse centers, keep `PROJECTIVE_CENTER` for the accuracy-oriented default, or choose `PHOTOMETRIC` for the blur-robust fit (markers report `center_source`, a `CenterSource` whose `kind` names the estimator; a photometric one carries `photometric`, a `PhotometricCenter` with `cov`, `systematic_px` and `blur`, also read as `marker.photometric`; `center_error_cov()` is the total to weight by). |
 | `cfg.dedup_radius` | `6.0` | Final marker merge radius in pixels. Raise only if duplicate fits survive; lower if nearby valid markers merge incorrectly. |
 | `cfg.max_aspect_ratio` | `3.0` | Rejects very elongated ellipses. Tighten when false positives are obviously non-circular; loosen only for extreme perspective. |
 | `cfg.use_global_filter` | `True` | Enables homography-based outlier rejection. Turn it off when debugging local fits or when you want to inspect raw pre-homography detections. |

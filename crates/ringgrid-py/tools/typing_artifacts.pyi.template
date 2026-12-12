@@ -365,6 +365,14 @@ class PhotometricCenter:
     def from_dict(cls, data: Mapping[str, Any]) -> PhotometricCenter: ...
     def to_dict(self) -> dict[str, Any]: ...
 
+class CenterSource:
+    kind: str
+    photometric: PhotometricCenter | None
+    def __init__(self, kind: str = ..., photometric: PhotometricCenter | None = ...) -> None: ...
+    @classmethod
+    def from_dict(cls, data: Mapping[str, Any]) -> CenterSource: ...
+    def to_dict(self) -> dict[str, Any]: ...
+
 class DetectedMarker:
     id: int | None
     grid_coord: GridCoord | None
@@ -374,8 +382,7 @@ class DetectedMarker:
     board_xy_mm: list[float] | None
     ellipse_outer: Ellipse | None
     ellipse_inner: Ellipse | None
-    center_source: str
-    photometric: PhotometricCenter | None
+    center_source: CenterSource
     def __init__(
         self,
         confidence: float,
@@ -386,9 +393,10 @@ class DetectedMarker:
         board_xy_mm: list[float] | None = ...,
         ellipse_outer: Ellipse | None = ...,
         ellipse_inner: Ellipse | None = ...,
-        center_source: str = ...,
-        photometric: PhotometricCenter | None = ...,
+        center_source: CenterSource = ...,
     ) -> None: ...
+    @property
+    def photometric(self) -> PhotometricCenter | None: ...
     def center_error_cov(self) -> list[list[float]] | None: ...
     @classmethod
     def from_dict(cls, data: Mapping[str, Any]) -> DetectedMarker: ...

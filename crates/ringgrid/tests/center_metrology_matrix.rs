@@ -22,8 +22,8 @@ use blur_scene::{BlurForm, Psf, Radiance, Scene, SceneSpec, expose};
 use ringgrid::diagnostics::MarkerDiagnostics;
 use ringgrid::photometric_residuals::{PhotometricResidualMarker, PhotometricStudyOptions};
 use ringgrid::{
-    BoardFrameKind, CenterSource, CircleRefinementMethod, DetectConfig, DetectionResult, Detector,
-    MarkerCoding, OriginDots, ScaleMode, TargetLayout,
+    BoardFrameKind, CircleRefinementMethod, DetectConfig, DetectionResult, Detector, MarkerCoding,
+    OriginDots, ScaleMode, TargetLayout,
 };
 use serde_json::{Value, json};
 
@@ -513,7 +513,7 @@ impl Evaluation<'_> {
                     let marker = &result.detected_markers[index];
                     id = marker.id;
                     raw_center = Some(marker.center);
-                    blur_sigma_px = marker.photometric.map(|p| p.blur).map(|b| b.sigma_px);
+                    blur_sigma_px = marker.photometric().map(|p| p.blur).map(|b| b.sigma_px);
                     source = Some(marker.center_source);
                     let label = match (cell.id, marker.id, result.board_frame.map(|f| f.kind), marker.board_xy_mm) {
                         (Some(expected), Some(actual), _, _) => Some(expected == actual),
@@ -527,8 +527,8 @@ impl Evaluation<'_> {
                     center = match method {
                         "projective" => Some(marker.center),
                         "moment" => moments.get(&index).copied(),
-                        _ if marker.center_source == CenterSource::Photometric => {
-                            cov = marker.photometric.map(|p| p.cov);
+                        _ if marker.center_source.photometric().is_some() => {
+                            cov = marker.photometric().map(|p| p.cov);
                             Some(marker.center)
                         }
                         _ => None,

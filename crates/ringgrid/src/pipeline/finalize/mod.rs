@@ -273,7 +273,7 @@ fn deferred_verification(result: &PipelineResult, config: &DetectConfig) -> Opti
     let photometric: Vec<MarkerRecord> = view
         .iter()
         .zip(&result.markers)
-        .filter(|(_, m)| m.center_source == CenterSource::Photometric)
+        .filter(|(_, m)| m.center_source.photometric().is_some())
         .map(|(v, _)| v.clone())
         .collect();
     let h_current = result

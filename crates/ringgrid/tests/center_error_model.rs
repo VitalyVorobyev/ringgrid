@@ -44,8 +44,8 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use ringgrid::{
-    CenterSource, CircleRefinementMethod, DetectConfig, DetectedMarker, Detector, OriginDots,
-    ScaleMode, TargetLayout,
+    CircleRefinementMethod, DetectConfig, DetectedMarker, Detector, OriginDots, ScaleMode,
+    TargetLayout,
 };
 use support::blur_scene::{BlurForm, BoardRaster, Psf, SceneSpec, apply_h, expose, radiance};
 
@@ -233,13 +233,13 @@ fn quad(e: [f64; 2], c: [[f64; 2]; 2]) -> f64 {
 }
 
 fn hit_of(m: &DetectedMarker, truth: [f64; 2]) -> Option<Hit> {
-    let cov = m.photometric.map(|p| p.cov)?;
+    let cov = m.photometric().map(|p| p.cov)?;
     Some(Hit {
         err: [m.center[0] - truth[0], m.center[1] - truth[1]],
         cov,
         total: m.center_error_cov()?,
-        systematic: m.photometric.and_then(|p| p.systematic_px),
-        sigma: m.photometric.map(|p| p.blur).map(|b| b.sigma_px),
+        systematic: m.photometric().and_then(|p| p.systematic_px),
+        sigma: m.photometric().map(|p| p.blur).map(|b| b.sigma_px),
     })
 }
 
@@ -288,12 +288,12 @@ fn run(cell: &Cell, board: &BoardRaster, detector: &Detector, g: f64, seeds: u64
             if !inside(truth[i]) {
                 continue;
             }
-            if m.center_source != CenterSource::Photometric {
+            if m.center_source.photometric().is_none() {
                 out.n_other += 1;
                 continue;
             }
             // 2 % slack for the perspective scale change across the frame.
-            if m.photometric
+            if m.photometric()
                 .map(|p| p.blur)
                 .is_none_or(|b| b.sigma_px > 0.25 * 1.02 * cell.radius)
             {

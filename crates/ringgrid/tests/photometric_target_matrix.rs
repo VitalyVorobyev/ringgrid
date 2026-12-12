@@ -57,9 +57,9 @@ use ringgrid::diagnostics::{DetectionDiagnostics, PhotometricStatus};
 use std::num::NonZeroU32;
 
 use ringgrid::{
-    BoardFrameKind, CenterSource, CircleRefinementMethod, CodedRingSpec, DetectConfig,
-    DetectedMarker, DetectionResult, Detector, HexGeometry, LatticeGeometry, MarkerCoding,
-    OriginDots, RingGeometry, ScaleMode, TargetLayout,
+    BoardFrameKind, CircleRefinementMethod, CodedRingSpec, DetectConfig, DetectedMarker,
+    DetectionResult, Detector, HexGeometry, LatticeGeometry, MarkerCoding, OriginDots,
+    RingGeometry, ScaleMode, TargetLayout,
 };
 use support::blur_scene::{BoardRaster, Psf, Radiance, SceneSpec, apply_h, expose, radiance};
 
@@ -663,10 +663,10 @@ fn run_cell(board: &BoardRaster, cell: &Cell, n_seeds: u64, size: [u32; 2]) -> C
                 out.n_wrong += 1;
                 continue;
             };
-            if m.center_source != CenterSource::Photometric {
+            if m.center_source.photometric().is_none() {
                 continue;
             }
-            let (Some(cov), Some(p)) = (m.photometric.map(|p| p.cov), d.photometric.as_ref())
+            let (Some(cov), Some(p)) = (m.photometric().map(|p| p.cov), d.photometric.as_ref())
             else {
                 continue;
             };
@@ -1398,8 +1398,8 @@ fn unconverged_fits_keep_their_previous_centre() {
             ),
             "status {status:?}"
         );
-        assert_ne!(m.center_source, CenterSource::Photometric);
-        assert!(m.photometric.map(|p| p.cov).is_none());
+        assert!(m.photometric().is_none());
+        assert!(m.photometric().map(|p| p.cov).is_none());
         assert_eq!(m.center, r.center, "centre kept");
     }
 }
@@ -1600,7 +1600,7 @@ fn photometric_blur_exposure() {
                         continue;
                     }
                     sigmas.push(
-                        m.photometric
+                        m.photometric()
                             .map(|p| p.blur)
                             .expect("accepted fit has a blur")
                             .sigma_px,
@@ -1912,12 +1912,12 @@ fn run_exposure(
             run.n_wrong += 1;
             continue;
         };
-        if m.center_source == CenterSource::Photometric
-            && let (Some(cov), Some(p)) = (m.photometric.map(|p| p.cov), d.photometric.as_ref())
+        if m.center_source.photometric().is_some()
+            && let (Some(cov), Some(p)) = (m.photometric().map(|p| p.cov), d.photometric.as_ref())
         {
             let fit = Fit {
                 center: m.center,
-                sigma: m.photometric.map(|p| p.blur).map(|b| b.sigma_px),
+                sigma: m.photometric().map(|p| p.blur).map(|b| b.sigma_px),
                 cov,
                 masked: p.masked_fraction,
                 n_pixels: p.n_pixels,

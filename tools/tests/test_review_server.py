@@ -46,7 +46,7 @@ TODAY = {
             "board_xy_mm": [8.0, 4.0],
             "ellipse_outer": {"cx": 10.1, "cy": 20.1, "a": 12.0, "b": 10.0, "angle": 0.5},
             "ellipse_inner": {"cx": 10.1, "cy": 20.1, "a": 6.0, "b": 5.0, "angle": 0.5},
-            "center_source": "projective_center",
+            "center_source": {"kind": "projective_center"},
         },
         {"confidence": 0.4, "center": [100.0, 50.0]},
     ],

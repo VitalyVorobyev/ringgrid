@@ -830,10 +830,9 @@ fn attach_blur_gradient_bias(
     gradients: &[Option<[f64; 2]>],
 ) {
     for (a, g) in accepted.iter().zip(gradients) {
-        let centre = markers[a.index]
-            .photometric_center
-            .as_mut()
-            .expect("an accepted fit has a photometric centre");
+        let CenterSource::Photometric(centre) = &mut markers[a.index].center_source else {
+            unreachable!("an accepted fit has a photometric centre");
+        };
         centre.systematic_px =
             g.map(|g| blur_gradient_displacement(a.sigma_px, a.outer_radius_px, g));
     }
@@ -993,12 +992,11 @@ fn refine(
                     m.center = fit.center;
                     let floor_px =
                         config.advanced.photometric.center_floor_rel.max(0.0) * outer_radius_px;
-                    m.photometric_center = Some(PhotometricCenter {
+                    m.center_source = CenterSource::Photometric(PhotometricCenter {
                         cov: with_floor(fit.center_cov, floor_px),
                         systematic_px: None,
                         blur: fit.blur,
                     });
-                    m.center_source = CenterSource::Photometric;
                     if let Some(mapper) = mapper {
                         m.center_mapped = mapper.image_to_working_pixel(fit.center);
                     }
@@ -1106,8 +1104,7 @@ mod tests {
     fn fitted_marker(center: [f64; 2], sigma_px: f64) -> MarkerRecord {
         MarkerRecord {
             center,
-            center_source: CenterSource::Photometric,
-            photometric_center: Some(PhotometricCenter {
+            center_source: CenterSource::Photometric(PhotometricCenter {
                 cov: [[1e-4, 0.0], [0.0, 1e-4]],
                 systematic_px: None,
                 blur: BlurEstimate {
@@ -1143,7 +1140,8 @@ mod tests {
         attach_blur_gradient_bias(&mut markers, &accepted, &gradients);
         for (k, a) in accepted.iter().enumerate() {
             let b = markers[a.index]
-                .photometric_center
+                .center_source
+                .photometric()
                 .and_then(|p| p.systematic_px)
                 .expect("bias");
             let kappa = blur_gradient_coefficient(a.sigma_px, a.outer_radius_px);
@@ -1219,7 +1217,8 @@ mod tests {
                 .map(|g| blur_gradient_displacement(a.sigma_px, a.outer_radius_px, g));
             assert_eq!(
                 markers[a.index]
-                    .photometric_center
+                    .center_source
+                    .photometric()
                     .and_then(|p| p.systematic_px),
                 expected,
                 "marker {}",

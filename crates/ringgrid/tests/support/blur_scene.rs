@@ -1071,6 +1071,19 @@ pub fn render(board: &BoardRaster, spec: &SceneSpec) -> Scene {
     expose(&radiance(board, spec), spec, spec.seed)
 }
 
+/// Name of the estimator behind a centre, for grouping errors by it.
+pub fn source_name(source: &ringgrid::CenterSource) -> &'static str {
+    match source {
+        ringgrid::CenterSource::OuterEllipse => "OuterEllipse",
+        ringgrid::CenterSource::ProjectiveCenter => "ProjectiveCenter",
+        ringgrid::CenterSource::Photometric(_) => "Photometric",
+        // `CenterSource` is non-exhaustive outside ringgrid; this file is also
+        // compiled into the crate's own tests, where the arm is unreachable.
+        #[allow(unreachable_patterns)]
+        _ => "other",
+    }
+}
+
 /// Centre-error statistics against ground truth for decoded markers.
 #[derive(Debug, Clone, Default)]
 pub struct CenterStats {
@@ -1082,7 +1095,7 @@ pub struct CenterStats {
     pub n_wrong_id: usize,
     pub errors: Vec<f64>,
     /// `(centre source, error)` per scored marker.
-    pub by_source: Vec<(ringgrid::CenterSource, f64)>,
+    pub by_source: Vec<(&'static str, f64)>,
     /// `(reported centre covariance, error vector)` for markers that carry one.
     pub with_cov: Vec<([[f64; 2]; 2], [f64; 2])>,
 }
@@ -1166,8 +1179,8 @@ pub fn score(
             continue;
         }
         stats.errors.push(err);
-        stats.by_source.push((m.center_source, err));
-        if let Some(cov) = m.photometric.map(|p| p.cov) {
+        stats.by_source.push((source_name(&m.center_source), err));
+        if let Some(cov) = m.photometric().map(|p| p.cov) {
             stats
                 .with_cov
                 .push((cov, [m.center[0] - gt[0], m.center[1] - gt[1]]));

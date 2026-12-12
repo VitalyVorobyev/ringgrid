@@ -99,7 +99,7 @@ See the [Configuration guide](https://vitalyvorobyev.github.io/ringgrid/book/con
 
 | Field | Meaning |
 |---|---|
-| `detected_markers` | each with `center` (image px), `grid_coord` (a `GridCoord`, accepted by `TargetLayout::cell_xy_mm` / `id_of`), optional decoded `id`, optional `board_xy_mm`, inner/outer `ellipse_*`, and `photometric` (covariance and blur) for a photometric centre |
+| `detected_markers` | each with `center` (image px), `grid_coord` (a `GridCoord`, accepted by `TargetLayout::cell_xy_mm` / `id_of`), optional decoded `id`, optional `board_xy_mm`, inner/outer `ellipse_*`, and `center_source` (the estimator; a photometric one carries its covariance and measured blur, `m.photometric()`) |
 | `homography` | board-to-image 3×3, when enough markers anchor it |
 | `board_frame` | when a board was labeled: `kind` — `Absolute` (origin resolved via codes or dots) or `RelativeCanonical` (labeled up to lattice symmetry) — and `complete`, the success signal for plain, no-dots targets |
 | `image_size`, `homography_frame`, `self_undistort` | frame metadata + optional distortion model |

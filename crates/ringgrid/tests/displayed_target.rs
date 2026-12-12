@@ -47,8 +47,8 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use ringgrid::{
-    CenterSource, CircleRefinementMethod, DetectConfig, DetectedMarker, Detector, OriginDots,
-    ScaleMode, TargetLayout,
+    CircleRefinementMethod, DetectConfig, DetectedMarker, Detector, OriginDots, ScaleMode,
+    TargetLayout,
 };
 use support::blur_scene::{
     BoardRaster, DisplayRaster, DisplaySpec, SceneSpec, apply_h, expose, radiance,
@@ -214,10 +214,10 @@ fn run_job(
             let Some(i) = truth.marker_of(m, &rad.h) else {
                 continue;
             };
-            if m.center_source != CenterSource::Photometric {
+            if m.center_source.photometric().is_none() {
                 continue;
             }
-            let Some(cov) = m.photometric.map(|p| p.cov) else {
+            let Some(cov) = m.photometric().map(|p| p.cov) else {
                 continue;
             };
             let t = truth.centers[i];

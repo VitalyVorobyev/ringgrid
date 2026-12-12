@@ -1,6 +1,6 @@
 # ringgrid-wasm
 
-WebAssembly bindings for [ringgrid](https://github.com/VitalyVorobyev/ringgrid) — a pure-Rust detector for dense ring calibration targets on hex or rectangular lattices (coded 16-sector or plain rings).
+WebAssembly bindings for [ringgrid](https://github.com/VitalyVorobyev/ringgrid) — a pure-Rust detector for dense ring calibration targets on hex or rectangular lattices (coded 16-sector, sparse coded or plain rings).
 
 ## Install
 
@@ -19,38 +19,22 @@ const json = detector.detect_rgba(imageData.data, imageData.width, imageData.hei
 const result = JSON.parse(json);                // a DetectionResult
 ```
 
-## Building from source
-
-```bash
-wasm-pack build crates/ringgrid-wasm --target web --release
-```
-
 ## Demo
 
-The interactive demo now lives at `book/demo/` (single canonical source) and
-is embedded in the mdBook user guide. Build and serve it from the repository
-root:
+The [live demo](https://vitalyvorobyev.github.io/ringgrid/demo/) runs this
+package in the browser:
 
-```bash
-bash book/build.sh
-python3 -m http.server -d book/book
-```
-
-Open [http://localhost:8000/demo/index.html](http://localhost:8000/demo/index.html) in your browser, or visit the
-live demo at <https://vitalyvorobyev.github.io/ringgrid/demo/>.
-
-The demo supports:
-
-- **All six target combinations** — one bundled sample per `{hex, rect}` ×
-  `{coded, plain}` × `{origin dots, no dots}` layout, each carrying its own
-  inline target spec; plus your own uploads via the file picker
-- **Adaptive multi-scale detection** — the detector runs the `adaptive` scale
-  mode, so markers are found without a known pixel size
-- **Visualization** — confidence-colored outer ellipses, center crosshairs, ID
-  or grid-coordinate labels, and the resolved origin (dots + origin cell)
-- **Result chips** — marker count, decoded IDs / labeled cells, homography,
-  origin frame (absolute vs relative), and the `board_frame.complete` signal
-- **Hover inspector** — per-marker id/grid coord, center, confidence, and axes
+- **Every target kind**: one bundled sample per `{hex, rect}` ×
+  `{coded, plain}` × `{origin dots, no dots}` layout, each with its own target
+  spec, plus your own uploads
+- **Adaptive scale**: the detector runs the `adaptive` scale mode, so markers
+  are found without a known pixel size
+- **Visualization**: confidence-coloured outer ellipses, centre crosshairs, ID
+  or grid-coordinate labels, and the resolved origin (dots and origin cell)
+- **Result chips**: marker count, decoded IDs / labelled cells, homography,
+  board frame (absolute or relative) and `board_frame.complete`
+- **Hover inspector**: per-marker id or grid coordinate, centre, confidence
+  and axes
 
 ## Usage
 
@@ -60,7 +44,8 @@ import init, {
   default_board_json,
   rect_24x24_target_json,
   default_config_json,
-} from './pkg/ringgrid_wasm.js';
+  scale_tiers_two_tier_standard_json,
+} from "@vitavision/ringgrid";
 
 await init();
 
@@ -96,7 +81,7 @@ configured.
 const adaptive = RinggridDetector.with_config(targetJson, JSON.stringify({
   scale: { mode: "adaptive", hint_diameter_px: null },
 }));
-const result = JSON.parse(adaptive.detect_rgba(imageData.data, w, h));
+const result = JSON.parse(adaptive.detect_rgba(imageData.data, imageData.width, imageData.height));
 
 // Switch an existing detector to a known marker size...
 detector.update_config(JSON.stringify({

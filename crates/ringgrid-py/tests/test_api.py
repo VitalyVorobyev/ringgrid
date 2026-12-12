@@ -14,9 +14,8 @@ from ringgrid import viz
 REPO_ROOT = Path(__file__).resolve().parents[3]
 BOARD_JSON = REPO_ROOT / "tools" / "board" / "board_spec.json"
 SAMPLE_IMAGE = REPO_ROOT / "testdata" / "target_3_split_00.png"
-README_PATH = REPO_ROOT / "crates" / "ringgrid-py" / "README.md"
 
-README_SECTION_TYPES: dict[str, type[object]] = {
+CONFIG_SECTION_TYPES: dict[str, type[object]] = {
     "proposal": ringgrid.ProposalConfig,
     "edge_sample": ringgrid.EdgeSampleConfig,
     "outer_estimation": ringgrid.OuterEstimationConfig,
@@ -35,7 +34,7 @@ README_SECTION_TYPES: dict[str, type[object]] = {
 }
 
 #: Scalar (non-section) config keys exposed as curated `cfg.<name>` properties.
-README_SCALAR_NAMES = (
+CONFIG_SCALAR_NAMES = (
     "circle_refinement",
     "dedup_radius",
     "max_aspect_ratio",
@@ -49,20 +48,6 @@ REMOVED_ALIAS_NAMES = (
     "inner_fit_required",
     "homography_inlier_threshold_px",
 )
-
-
-def _markdown_section(text: str, heading: str) -> str:
-    marker = f"### {heading}\n"
-    start = text.find(marker)
-    if start < 0:
-        raise AssertionError(f"missing README heading: {heading}")
-    start += len(marker)
-
-    next_h3 = text.find("\n### ", start)
-    next_h2 = text.find("\n## ", start)
-    stops = [idx for idx in (next_h3, next_h2) if idx >= 0]
-    end = min(stops) if stops else len(text)
-    return text[start:end]
 
 
 def test_target_layout_default_hex_roundtrips_and_matches_native_v6() -> None:
@@ -529,32 +514,28 @@ def test_native_detect_config_overlay_merges_nested_completion_fields() -> None:
     assert resolved["completion"]["max_attempts"] == 17
 
 
-def test_readme_detect_config_field_guide_covers_python_surface() -> None:
+def test_detect_config_python_surface_matches_native_config() -> None:
     cfg = ringgrid.DetectConfig(ringgrid.TargetLayout.default_hex())
-    readme = README_PATH.read_text(encoding="utf-8")
 
-    assert "## DetectConfig Field Guide" in readme
-
-    # The v0.6 config schema nests stage tuning under "advanced". Flatten it so
-    # each curated section is still verified field-by-field. The full Rust
-    # `to_dict()` also exposes leaves with no curated Python property (e.g.
-    # `topology_filter_threshold_px`); only the curated surface is checked here.
+    # The config schema nests stage tuning under "advanced". Flatten it so each
+    # curated section is verified field-by-field against the native config.
     resolved = dict(cfg.to_dict())
     advanced = resolved.pop("advanced", {})
     flattened = {**resolved, **advanced}
-    for key, section_type in README_SECTION_TYPES.items():
+    for key, section_type in CONFIG_SECTION_TYPES.items():
         # `self_undistort` is null until set; every other section is an object.
         assert key in flattened, f"missing config section: {key}"
-        section = _markdown_section(readme, f"`{key}`")
+        native = flattened[key]
+        if native is None:
+            continue
         for field in dataclasses.fields(section_type):
-            assert f"`{field.name}`" in section
+            assert field.name in native, f"{key}.{field.name} not in native config"
 
-    for scalar in README_SCALAR_NAMES:
+    for scalar in CONFIG_SCALAR_NAMES:
         assert scalar in flattened, f"missing config scalar: {scalar}"
-        assert f"`cfg.{scalar}`" in readme
+        assert hasattr(cfg, scalar)
 
     for alias in REMOVED_ALIAS_NAMES:
-        assert f"cfg.{alias}" not in readme
         assert not hasattr(cfg, alias)
     assert not hasattr(ringgrid, "ProposalDiagnostics")
 

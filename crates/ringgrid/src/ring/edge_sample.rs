@@ -13,13 +13,13 @@ pub struct EdgeSampleConfig {
     /// Number of radial rays to cast per candidate.
     pub n_rays: usize,
     /// Maximum sampling radius (pixels).
-    /// Derived from the `scale` prior and the target layout; a value supplied in JSON is overwritten when the config is loaded.
+    /// Derived from the `scale` prior and the target layout (read-only): a config document's value is ignored and re-derived, and an overlay may not change it.
     #[cfg_attr(feature = "schemars", schemars(extend("readOnly" = true, "x-unit" = "px")))]
-    pub r_max: f32,
+    pub(crate) r_max: f32,
     /// Minimum sampling radius (pixels).
-    /// Derived from the `scale` prior and the target layout; a value supplied in JSON is overwritten when the config is loaded.
+    /// Derived from the `scale` prior and the target layout (read-only): a config document's value is ignored and re-derived, and an overlay may not change it.
     #[cfg_attr(feature = "schemars", schemars(extend("readOnly" = true, "x-unit" = "px")))]
-    pub r_min: f32,
+    pub(crate) r_min: f32,
     /// Step size along each ray (pixels).
     #[cfg_attr(feature = "schemars", schemars(extend("x-unit" = "px")))]
     pub r_step: f32,

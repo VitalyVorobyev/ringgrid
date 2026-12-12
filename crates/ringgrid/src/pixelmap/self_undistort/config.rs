@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
 #[serde(default, deny_unknown_fields)]
+#[non_exhaustive]
 pub struct SelfUndistortConfig {
     /// Search range `[lambda_min, lambda_max]` for the division-model parameter lambda (units 1/px^2, with radius measured in pixels from the distortion center).
     #[cfg_attr(feature = "schemars", schemars(extend("x-unit" = "1/px^2")))]

@@ -7,7 +7,7 @@
 //! "unsupported schema" error that says how to convert them (load with
 //! ringgrid 0.15 and save again).
 
-#[cfg(feature = "std")]
+#[cfg(feature = "fs")]
 use std::path::Path;
 
 use super::error::{TargetLoadError, TargetValidationError};
@@ -103,7 +103,7 @@ impl TargetLayout {
     }
 
     /// Load a target layout from a `ringgrid.target.v6` JSON file.
-    #[cfg(feature = "std")]
+    #[cfg(feature = "fs")]
     pub fn from_json_file(path: &Path) -> Result<Self, TargetLoadError> {
         let data = std::fs::read_to_string(path)?;
         Self::from_json_str(&data)
@@ -116,7 +116,7 @@ impl TargetLayout {
     }
 
     /// Write the canonical `ringgrid.target.v6` JSON representation to disk.
-    #[cfg(feature = "std")]
+    #[cfg(feature = "fs")]
     pub fn write_json_file(&self, path: &Path) -> Result<(), std::io::Error> {
         if let Some(parent) = path.parent()
             && !parent.as_os_str().is_empty()
@@ -324,7 +324,7 @@ mod tests {
 
     /// Every target JSON checked into the repository loads, validates and
     /// round-trips to the same layout.
-    #[cfg(feature = "std")]
+    #[cfg(feature = "fs")]
     #[test]
     fn checked_in_fixtures_load() {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");

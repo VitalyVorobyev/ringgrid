@@ -71,10 +71,10 @@ pub struct DecodeConfig {
     /// Ratio of code band center radius to outer ellipse semi-major axis.
     /// The code band is sampled at `code_band_ratio * (a, b)` in the
     /// ellipse coordinate frame.
-    /// Derived from the target's ring radii and stroke width; a value supplied in JSON is overwritten when the config is loaded.
+    /// Derived from the target's ring radii and stroke width (read-only): a config document's value is ignored and re-derived, and an overlay may not change it.
     /// Default: `0.76` (see the `Default` impl).
     #[cfg_attr(feature = "schemars", schemars(extend("readOnly" = true)))]
-    pub code_band_ratio: f32,
+    pub(crate) code_band_ratio: f32,
     /// Angular samples per sector. Also the number of sub-sector phases tried
     /// when aligning the sampling grid with the printed sector boundaries
     /// (phase step `1 / samples_per_sector` sector). Clamped to `[2, 32]`.

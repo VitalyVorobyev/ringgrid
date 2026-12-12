@@ -612,14 +612,14 @@ class PhotometricConfig:
     saturation_level: int
     max_iterations: int
     estimate_print_radii: bool
-    max_center_shift_px: float | None
+    max_correction_shift_px: float | None
     center_floor_rel: float
     def __init__(
         self,
         saturation_level: int = ...,
         max_iterations: int = ...,
         estimate_print_radii: bool = ...,
-        max_center_shift_px: float | None = ...,
+        max_correction_shift_px: float | None = ...,
         center_floor_rel: float = ...,
     ) -> None: ...
     @classmethod

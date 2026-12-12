@@ -74,11 +74,11 @@ fn rejects_impossible_fit_and_preserves_explicit_ids_only_on_the_same_grid() {
             INKPAD_PITCH_MM,
             10.752
         )),
-        Err(ScreenTargetError::NoFit)
+        Err(ScreenTargetError::NoFit { margin_px: 8, .. })
     ));
     assert!(matches!(
         template.render_fitted_screen_target(&ScreenTargetOptions::new(400, 500, f64::NAN, 10.752)),
-        Err(ScreenTargetError::PixelPitch)
+        Err(ScreenTargetError::PixelPitch { pixel_pitch_mm }) if pixel_pitch_mm.is_nan()
     ));
     let mut code = template.coding().clone();
     let MarkerCoding::Coded16(spec) = &mut code else {
@@ -108,7 +108,10 @@ fn rejects_impossible_fit_and_preserves_explicit_ids_only_on_the_same_grid() {
             INKPAD_PITCH_MM,
             7.168
         )),
-        Err(ScreenTargetError::ExplicitIds)
+        Err(ScreenTargetError::ExplicitIds {
+            template_grid: [16, 10],
+            ..
+        })
     ));
 }
 

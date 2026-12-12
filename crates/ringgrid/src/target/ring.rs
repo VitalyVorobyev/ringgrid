@@ -27,18 +27,18 @@ impl RingGeometry {
     pub(crate) fn validate(&self) -> Result<(), TargetValidationError> {
         if !self.outer_radius_mm.is_finite() || self.outer_radius_mm <= 0.0 {
             return Err(TargetValidationError::InvalidOuterRadius {
-                marker_outer_radius_mm: self.outer_radius_mm,
+                ring_outer_radius_mm: self.outer_radius_mm,
             });
         }
         if !self.inner_radius_mm.is_finite() || self.inner_radius_mm <= 0.0 {
             return Err(TargetValidationError::InvalidInnerRadius {
-                marker_inner_radius_mm: self.inner_radius_mm,
+                ring_inner_radius_mm: self.inner_radius_mm,
             });
         }
         if self.inner_radius_mm >= self.outer_radius_mm {
             return Err(TargetValidationError::InnerRadiusNotSmallerThanOuter {
-                marker_inner_radius_mm: self.inner_radius_mm,
-                marker_outer_radius_mm: self.outer_radius_mm,
+                ring_inner_radius_mm: self.inner_radius_mm,
+                ring_outer_radius_mm: self.outer_radius_mm,
             });
         }
         Ok(())
@@ -121,6 +121,7 @@ pub(crate) fn is_default_code_period(period: &NonZeroU32) -> bool {
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
 #[serde(tag = "kind", rename_all = "snake_case")]
+#[non_exhaustive]
 pub enum MarkerCoding {
     /// Two stroked rings with a 16-sector code band between them, on every
     /// cell or — with [`CodedRingSpec::code_period`] above 1 — on a periodic
@@ -195,7 +196,7 @@ impl MarkerCoding {
             Self::Coded16(spec) => {
                 if !spec.ring_width_mm.is_finite() || spec.ring_width_mm <= 0.0 {
                     return Err(TargetValidationError::InvalidRingWidth {
-                        marker_ring_width_mm: spec.ring_width_mm,
+                        ring_width_mm: spec.ring_width_mm,
                     });
                 }
 

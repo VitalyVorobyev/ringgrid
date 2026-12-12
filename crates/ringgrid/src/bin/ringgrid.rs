@@ -277,6 +277,7 @@ fn print_target_summary(target: &ringgrid::TargetLayout, render: &cli::RenderRec
         ringgrid::LatticeGeometry::Rect(rect) => {
             format!("rect {}x{}", rect.rows, rect.cols)
         }
+        other => format!("{other:?}"),
     };
     let coding = if target.is_coded() { "coded" } else { "plain" };
     let dots = match target.fiducials() {

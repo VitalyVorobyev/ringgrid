@@ -64,7 +64,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 .try_into()
                 .map_err(|_| "pooled requires four radii")?;
             options = options
-                .with_fixed_radii(&detector.config().target, radii)
+                .with_fixed_radii(detector.config().target(), radii)
                 .ok_or("pooled radii do not describe the target's marker")?;
         }
         detector.detect_with_photometric_study(&image, options)?

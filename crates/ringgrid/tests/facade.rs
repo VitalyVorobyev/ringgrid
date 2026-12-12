@@ -15,16 +15,18 @@
 //! When the facade in `lib.rs` changes intentionally, update the imports below
 //! to match.
 
-// ── Detector facade and proposal-only convenience helpers ───────────────────
-use ringgrid::{
-    DetectError, Detector, propose_with_heatmap_and_marker_scale, propose_with_marker_scale,
+// ── Detector facade ─────────────────────────────────────────────────────────
+use ringgrid::{DetectError, Detector};
+
+// ── Proposal stage (standalone ellipse center detection) ────────────────────
+use ringgrid::proposal::{
+    Proposal, ProposalConfig, ProposalResult, find_ellipse_centers,
+    find_ellipse_centers_with_heatmap, propose_with_heatmap_and_marker_scale,
+    propose_with_marker_scale,
 };
 
-// ── Proposal types (standalone ellipse center detection) ────────────────────
-use ringgrid::{Proposal, ProposalConfig, ProposalResult};
-use ringgrid::{find_ellipse_centers, find_ellipse_centers_with_heatmap};
-
 // ── Slim primary result types ───────────────────────────────────────────────
+use ringgrid::{BlurEstimate, CenterSource};
 use ringgrid::{BoardFrame, DetectedMarker, DetectionFrame, DetectionResult};
 
 // ── Diagnostics channel ─────────────────────────────────────────────────────
@@ -33,17 +35,19 @@ use ringgrid::diagnostics::{
     InnerFitStatus, MarkerDiagnostics, RansacStats, StageTimings,
 };
 
-// ── Configuration ───────────────────────────────────────────────────────────
+// ── Configuration (common path) ─────────────────────────────────────────────
 use ringgrid::{
-    AdvancedDetectConfig, CircleRefinementMethod, CompletionConfig, DetectConfig,
-    IdCorrectionConfig, InnerAsOuterRecoveryConfig, InnerFitConfig, MarkerScalePrior,
-    OuterFitConfig, ProjectiveCenterConfig, ProposalDownscale, RansacConfig, ScaleTier, ScaleTiers,
-    SeedProposalConfig,
+    CircleRefinementMethod, CodebookProfile, DetectConfig, MarkerScalePrior, ScaleMode, ScaleTier,
+    ScaleTiers,
 };
 
-// ── Sub-configs ─────────────────────────────────────────────────────────────
-use ringgrid::{AngularAggregator, CodebookProfile, DecodeConfig, GradPolarity};
-use ringgrid::{EdgeSampleConfig, OuterEstimationConfig};
+// ── Per-stage tuning ────────────────────────────────────────────────────────
+use ringgrid::config::{
+    AdvancedDetectConfig, AngularAggregator, CompletionConfig, DecodeConfig, EdgeSampleConfig,
+    GradPolarity, IdCorrectionConfig, InnerAsOuterRecoveryConfig, InnerFitConfig, MarkerSpecConfig,
+    OuterEstimationConfig, OuterFitConfig, PhotometricConfig, ProjectiveCenterConfig,
+    ProposalDownscale, RansacConfig, SeedProposalConfig, SelfUndistortConfig,
+};
 
 // ── Codebook diagnostics ────────────────────────────────────────────────────
 use ringgrid::codebook::{CodebookInfo, CodewordMatch, codebook_info, decode_word};
@@ -51,18 +55,20 @@ use ringgrid::codebook::{CodebookInfo, CodewordMatch, codebook_info, decode_word
 // ── Geometry ────────────────────────────────────────────────────────────────
 use ringgrid::Ellipse;
 use ringgrid::{
-    CodedRingSpec, HexGeometry, LatticeGeometry, MarkerCoding, OriginFiducials, RectGeometry,
-    RingGeometry, TargetCell, TargetLayout, TargetLoadError, TargetValidationError,
+    CodedRingSpec, HexGeometry, LatticeGeometry, MarkerCoding, OriginDots, OriginFiducials,
+    RectGeometry, RingGeometry, TARGET_SCHEMA_VERSION, TargetCell, TargetLayout, TargetLoadError,
+    TargetValidationError,
 };
 use ringgrid::{
-    MarkerSpecConfig, PageOrientation, PageSize, PageSpec, TargetArtifacts, TargetGenerationError,
+    PageOrientation, PageSize, PageSpec, ScreenTargetArtifacts, ScreenTargetError,
+    ScreenTargetMetadata, ScreenTargetOptions, TargetArtifacts, TargetGenerationError,
     TargetRenderOptions,
 };
 
 // ── Camera / distortion ─────────────────────────────────────────────────────
 use ringgrid::{
     CameraIntrinsics, CameraModel, DivisionModel, PixelMapper, RadialTangentialDistortion,
-    SelfUndistortConfig, SelfUndistortResult, UndistortConfig,
+    SelfUndistortResult, UndistortConfig,
 };
 
 /// Reference every imported name once so an unused-import warning cannot mask a
@@ -102,6 +108,16 @@ fn facade_names_resolve() {
     _assert_named::<ScaleTier>();
     _assert_named::<ScaleTiers>();
     _assert_named::<SeedProposalConfig>();
+    _assert_named::<PhotometricConfig>();
+    _assert_named::<ScaleMode>();
+    _assert_named::<BlurEstimate>();
+    _assert_named::<CenterSource>();
+    _assert_named::<OriginDots>();
+    _assert_named::<ScreenTargetArtifacts>();
+    _assert_named::<ScreenTargetError>();
+    _assert_named::<ScreenTargetMetadata>();
+    _assert_named::<ScreenTargetOptions>();
+    let _: &str = TARGET_SCHEMA_VERSION;
     _assert_named::<AngularAggregator>();
     _assert_named::<CodebookProfile>();
     _assert_named::<DecodeConfig>();

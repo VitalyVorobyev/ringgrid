@@ -29,6 +29,7 @@ pub enum PageOrientation {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
 #[serde(tag = "kind", rename_all = "snake_case")]
+#[non_exhaustive]
 pub enum PageSize {
     /// A square page sized to the drawn content plus the margin.
     ///
@@ -82,6 +83,7 @@ impl PageSize {
 /// sized exactly to the target.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
+#[non_exhaustive]
 pub struct PageSpec {
     /// Physical page size.
     #[serde(default)]

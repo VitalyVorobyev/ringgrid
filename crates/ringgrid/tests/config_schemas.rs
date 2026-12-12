@@ -8,10 +8,11 @@
 #![cfg(feature = "schemars")]
 
 use jsonschema::Validator;
+use ringgrid::config::SelfUndistortConfig;
 use ringgrid::{
     CodebookProfile, CodedRingSpec, DetectConfig, HexGeometry, LatticeGeometry, MarkerCoding,
     MarkerScalePrior, OriginDots, PageOrientation, PageSize, PageSpec, RingGeometry, ScaleMode,
-    ScaleTiers, SelfUndistortConfig, TargetLayout, TargetRenderOptions, target_spec_schema,
+    ScaleTiers, TargetLayout, TargetRenderOptions, target_spec_schema,
 };
 use schemars::schema_for;
 use serde_json::{Value, json};
@@ -537,11 +538,12 @@ fn render_options_schema_rejects_invalid_documents() {
     }
 }
 
-/// Fields the schema marks `readOnly` are re-derived from the `scale` prior and the
-/// target whenever a config is loaded, so a form must not offer them as inputs.
-/// This pins both halves: the annotation is present, and the claim is true.
+/// Fields the schema marks `readOnly` are derived from the `scale` prior and the
+/// target, so a form must not offer them as inputs. This pins both halves: the
+/// annotation is present, and the claim is true — an overlay that changes one
+/// is rejected, and a whole document's value is discarded on load.
 #[test]
-fn read_only_fields_are_overwritten_on_load() {
+fn read_only_fields_cannot_be_set() {
     let schema = schema_for!(DetectConfig).to_value();
     let defs = &schema["$defs"];
     let derived = [
@@ -571,7 +573,14 @@ fn read_only_fields_are_overwritten_on_load() {
             "{def}.{field} must be readOnly in the schema"
         );
         let overlay = json!({ "advanced": { section: { field: value.clone() } } });
-        let loaded = base.with_json_overlay(overlay).unwrap();
+        let err = base
+            .with_json_overlay(overlay.clone())
+            .expect_err("an overlay must not set a derived field");
+        assert!(err.to_string().contains(field), "{err}");
+
+        let mut doc = serde_json::to_value(&base).unwrap();
+        doc["advanced"][section][field] = value.clone();
+        let loaded: DetectConfig = serde_json::from_value(doc).unwrap();
         let after = serde_json::to_value(&loaded).unwrap();
         assert_ne!(
             after["advanced"][section][field], value,

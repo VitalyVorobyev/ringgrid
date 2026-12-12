@@ -200,7 +200,7 @@ pub(crate) struct PhotometricFit {
 /// honest for *differences between markers of one image* (reported over
 /// Monte-Carlo scatter: no cell understated, median 1.005). When print radii
 /// are estimated per image (the default,
-/// [`PhotometricConfig::estimate_print_radii`](crate::PhotometricConfig::estimate_print_radii)),
+/// [`PhotometricConfig::estimate_print_radii`](crate::config::PhotometricConfig::estimate_print_radii)),
 /// all markers of an image additionally share one σ offset that `cov` does
 /// not contain: ≈ 0.001 px on coded targets, 0.008–0.05 px on plain rings
 /// (largest on thin strokes and at low contrast). A consumer fitting blur

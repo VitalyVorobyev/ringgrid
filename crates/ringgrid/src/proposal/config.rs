@@ -8,14 +8,20 @@
 ///
 /// # Primary parameters
 ///
-/// The three parameters that most strongly affect recall and performance:
+/// The three parameters that most strongly affect recall and performance,
+/// set together with [`ProposalConfig::new`]:
 ///
-/// - [`r_min`](Self::r_min) / [`r_max`](Self::r_max) — voting radius range
-///   in pixels. Edges cast votes along the gradient direction at distances
-///   `[r_min, r_max]` from the edge pixel. The range should bracket the
-///   expected radii of the ellipses you are looking for.
-/// - [`min_distance`](Self::min_distance) — minimum distance in pixels
-///   between output proposals. Controls spatial suppression of nearby peaks.
+/// - `r_min` / `r_max` — voting radius range in pixels. Edges cast votes
+///   along the gradient direction at distances `[r_min, r_max]` from the edge
+///   pixel. The range should bracket the expected radii of the ellipses you
+///   are looking for.
+/// - `min_distance` — minimum distance in pixels between output proposals.
+///   Controls spatial suppression of nearby peaks.
+///
+/// In a detector configuration
+/// ([`AdvancedDetectConfig::proposal`](crate::config::AdvancedDetectConfig::proposal))
+/// these three are derived from the target layout and the scale, and are
+/// read-only.
 ///
 /// # Secondary parameters
 ///
@@ -32,23 +38,24 @@
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
 #[serde(default)]
+#[non_exhaustive]
 pub struct ProposalConfig {
     /// Minimum voting radius (pixels).
-    /// Derived from the `scale` prior and the target layout; a value supplied in JSON is overwritten when the config is loaded.
+    /// Derived from the `scale` prior and the target layout (read-only): a config document's value is ignored and re-derived, and an overlay may not change it.
     #[cfg_attr(feature = "schemars", schemars(extend("readOnly" = true, "x-unit" = "px")))]
-    pub r_min: f32,
+    pub(crate) r_min: f32,
     /// Maximum voting radius (pixels).
-    /// Derived from the `scale` prior and the target layout; a value supplied in JSON is overwritten when the config is loaded.
+    /// Derived from the `scale` prior and the target layout (read-only): a config document's value is ignored and re-derived, and an overlay may not change it.
     #[cfg_attr(feature = "schemars", schemars(extend("readOnly" = true, "x-unit" = "px")))]
-    pub r_max: f32,
+    pub(crate) r_max: f32,
     /// Minimum distance between output proposals (pixels).
-    /// Derived from the `scale` prior and the target layout; a value supplied in JSON is overwritten when the config is loaded.
+    /// Derived from the `scale` prior and the target layout (read-only): a config document's value is ignored and re-derived, and an overlay may not change it.
     ///
     /// Internally the module uses a two-step strategy:
     /// 1. NMS peak extraction with a capped radius for efficiency.
     /// 2. Greedy distance suppression at the full `min_distance`.
     #[cfg_attr(feature = "schemars", schemars(extend("readOnly" = true, "x-unit" = "px")))]
-    pub min_distance: f32,
+    pub(crate) min_distance: f32,
     /// Gradient magnitude threshold as a fraction (0 to 1) of the maximum gradient magnitude.
     pub grad_threshold: f32,
     /// Minimum accumulator value for a proposal, as a fraction (0 to 1) of the accumulator maximum.
@@ -70,6 +77,36 @@ pub struct ProposalConfig {
     /// real-world scenes (rtv3d −2.9 %), so the default keeps full coverage.
     #[cfg_attr(feature = "schemars", schemars(range(min = 1), extend("x-unit" = "px")))]
     pub radius_step: u32,
+}
+
+impl ProposalConfig {
+    /// A standalone configuration for [`find_ellipse_centers`](super::find_ellipse_centers)
+    /// voting at radii `[r_min, r_max]` pixels and keeping proposals at least
+    /// `min_distance` pixels apart; the secondary parameters take their
+    /// defaults.
+    pub fn new(r_min: f32, r_max: f32, min_distance: f32) -> Self {
+        Self {
+            r_min,
+            r_max,
+            min_distance,
+            ..Self::default()
+        }
+    }
+
+    /// Minimum voting radius (pixels).
+    pub fn r_min(&self) -> f32 {
+        self.r_min
+    }
+
+    /// Maximum voting radius (pixels).
+    pub fn r_max(&self) -> f32 {
+        self.r_max
+    }
+
+    /// Minimum distance between output proposals (pixels).
+    pub fn min_distance(&self) -> f32 {
+        self.min_distance
+    }
 }
 
 impl Default for ProposalConfig {

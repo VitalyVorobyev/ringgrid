@@ -71,10 +71,11 @@
 
 mod support;
 
+use ringgrid::config::SelfUndistortConfig;
 use ringgrid::diagnostics::DetectionDiagnostics;
 use ringgrid::{
     BoardFrame, CircleRefinementMethod, DetectConfig, DetectionResult, Detector, PixelMapper,
-    ScaleMode, ScaleTiers, SelfUndistortConfig,
+    ScaleMode, ScaleTiers,
 };
 use serde_json::{Value, json};
 use std::collections::BTreeSet;

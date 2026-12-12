@@ -7,6 +7,7 @@
 
 use image::GrayImage;
 
+use crate::DetectionResult;
 use crate::detector::config::{ScaleMode, ScaleTiers, derive_proposal_config};
 #[cfg(feature = "study")]
 use crate::detector::photometric_refine::{
@@ -16,9 +17,9 @@ use crate::detector::{DetectConfig, MarkerScalePrior};
 use crate::pipeline;
 use crate::pipeline::{DetectionDiagnostics, Flow};
 use crate::pixelmap::PixelMapper;
+use crate::proposal::{Proposal, ProposalConfig, ProposalResult};
 use crate::proposal::{find_ellipse_centers, find_ellipse_centers_with_heatmap};
 use crate::target::TargetLayout;
-use crate::{DetectionResult, Proposal, ProposalResult};
 
 /// Result, diagnostics and per-marker fit residuals of
 /// [`Detector::detect_with_photometric_residuals`].
@@ -119,6 +120,7 @@ impl std::error::Error for DetectError {}
 ///     .with_scale(ScaleMode::Adaptive { hint_diameter_px: None });
 /// let result = Detector::with_config(config).detect(&image).unwrap();
 /// ```
+#[derive(Debug, Clone)]
 pub struct Detector {
     config: DetectConfig,
 }
@@ -359,7 +361,7 @@ pub fn propose_with_marker_scale(
     target: &TargetLayout,
     marker_scale: MarkerScalePrior,
 ) -> Vec<Proposal> {
-    let config = derive_proposal_config(target, marker_scale, &crate::ProposalConfig::default());
+    let config = derive_proposal_config(target, marker_scale, &ProposalConfig::default());
     find_ellipse_centers(image, &config)
 }
 
@@ -370,7 +372,7 @@ pub fn propose_with_heatmap_and_marker_scale(
     target: &TargetLayout,
     marker_scale: MarkerScalePrior,
 ) -> ProposalResult {
-    let config = derive_proposal_config(target, marker_scale, &crate::ProposalConfig::default());
+    let config = derive_proposal_config(target, marker_scale, &ProposalConfig::default());
     find_ellipse_centers_with_heatmap(image, &config)
 }
 
@@ -402,10 +404,10 @@ mod tests {
         assert!(result.self_undistort.is_none());
     }
 
-    fn self_undistort_any() -> Option<crate::SelfUndistortConfig> {
-        Some(crate::SelfUndistortConfig {
+    fn self_undistort_any() -> Option<crate::config::SelfUndistortConfig> {
+        Some(crate::config::SelfUndistortConfig {
             min_markers: 0,
-            ..crate::SelfUndistortConfig::default()
+            ..crate::config::SelfUndistortConfig::default()
         })
     }
 
@@ -742,7 +744,7 @@ mod tests {
     #[test]
     fn detector_proposal_apis_honor_proposal_downscale() {
         let mut cfg = DetectConfig::from_target(TargetLayout::default_hex());
-        cfg.advanced.proposal_downscale = crate::ProposalDownscale::Factor(4);
+        cfg.advanced.proposal_downscale = crate::config::ProposalDownscale::Factor(4);
         let detector = Detector::with_config(cfg.clone());
         let img = draw_ring_image(101, 98, [50.0, 49.0], 20.0, 10.0);
 

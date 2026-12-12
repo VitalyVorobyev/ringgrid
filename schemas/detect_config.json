@@ -170,7 +170,7 @@
           "default": {
             "center_floor_rel": 0.0015,
             "estimate_print_radii": true,
-            "max_center_shift_px": null,
+            "max_correction_shift_px": null,
             "max_iterations": 30,
             "saturation_level": 250
           },
@@ -342,7 +342,7 @@
       "properties": {
         "code_band_ratio": {
           "default": 0.76,
-          "description": "Ratio of code band center radius to outer ellipse semi-major axis.\nThe code band is sampled at `code_band_ratio * (a, b)` in the\nellipse coordinate frame.\nDerived from the target's ring radii and stroke width; a value supplied in JSON is overwritten when the config is loaded.\nDefault: `0.76` (see the `Default` impl).",
+          "description": "Ratio of code band center radius to outer ellipse semi-major axis.\nThe code band is sampled at `code_band_ratio * (a, b)` in the\nellipse coordinate frame.\nDerived from the target's ring radii and stroke width (read-only): a config document's value is ignored and re-derived, and an overlay may not change it.\nDefault: `0.76` (see the `Default` impl).",
           "readOnly": true,
           "type": "number"
         },
@@ -400,14 +400,14 @@
         },
         "r_max": {
           "default": 14.0,
-          "description": "Maximum sampling radius (pixels).\nDerived from the `scale` prior and the target layout; a value supplied in JSON is overwritten when the config is loaded.",
+          "description": "Maximum sampling radius (pixels).\nDerived from the `scale` prior and the target layout (read-only): a config document's value is ignored and re-derived, and an overlay may not change it.",
           "readOnly": true,
           "type": "number",
           "x-unit": "px"
         },
         "r_min": {
           "default": 1.5,
-          "description": "Minimum sampling radius (pixels).\nDerived from the `scale` prior and the target layout; a value supplied in JSON is overwritten when the config is loaded.",
+          "description": "Minimum sampling radius (pixels).\nDerived from the `scale` prior and the target layout (read-only): a config document's value is ignored and re-derived, and an overlay may not change it.",
           "readOnly": true,
           "type": "number",
           "x-unit": "px"
@@ -709,7 +709,7 @@
         },
         "r_inner_expected": {
           "default": 0.48809525,
-          "description": "Expected inner edge radius as a fraction of the outer edge radius (dimensionless).\nDerived from the target's ring radii and stroke width; a value supplied in JSON is overwritten when the config is loaded.",
+          "description": "Expected inner edge radius as a fraction of the outer edge radius (dimensionless).\nDerived from the target's ring radii and stroke width (read-only): a config document's value is ignored and re-derived, and an overlay may not change it.",
           "readOnly": true,
           "type": "number"
         },
@@ -770,7 +770,7 @@
         },
         "search_halfwidth_px": {
           "default": 4.0,
-          "description": "Search half-width around the expected outer radius, in pixels (at least 0.5).\nDerived from the `scale` prior and the target layout; a value supplied in JSON is overwritten when the config is loaded.",
+          "description": "Search half-width around the expected outer radius, in pixels (at least 0.5).\nDerived from the `scale` prior and the target layout (read-only): a config document's value is ignored and re-derived, and an overlay may not change it.",
           "minimum": 0.5,
           "readOnly": true,
           "type": "number",
@@ -828,6 +828,7 @@
       "type": "object"
     },
     "PhotometricConfig": {
+      "additionalProperties": false,
       "description": "Photometric centre refinement, used when\n`CircleRefinementMethod::Photometric`\nis selected.",
       "properties": {
         "center_floor_rel": {
@@ -841,7 +842,7 @@
           "description": "Estimate the printed radii of the marker edges from the image instead\nof taking them from the target's nominal geometry: the hole and both\ncode-band edges of coded markers, the inner edge of plain annuli (the\nouter edge sets the scale). On a sparse coded target the cells without\na code share the coded markers' hole and outer edge; with too few coded\nmarkers in view for a consensus, the hole edge is estimated from those\ncells and the code band keeps its nominal edges.\n\nPrinted boards often differ from the nominal stroke width; a model of\nthe code band at the wrong radius biases the centre. When enabled, a\nfirst pass fits the radii per marker and their consensus (the mean\nafter an outlier cut) is used for the final fits. Default: `true`.",
           "type": "boolean"
         },
-        "max_center_shift_px": {
+        "max_correction_shift_px": {
           "default": null,
           "description": "Maximum distance (pixels) between the photometric centre and the\ncentre it starts from; larger moves are rejected and the marker keeps\nits previous centre. The fit is anchored by the board homography and\nthe printed pattern, so it can also repair a grossly wrong ellipse\ncentre. `None` (JSON `null`) means \"auto\": half the marker's outer\nradius.",
           "type": [
@@ -867,11 +868,12 @@
       "type": "object"
     },
     "ProjectiveCenterConfig": {
+      "additionalProperties": false,
       "description": "Projective-only unbiased center recovery from inner/outer conics.",
       "properties": {
         "max_correction_shift_px": {
           "default": null,
-          "description": "Maximum allowed shift (pixels) from the pre-correction center.\n\nCorrections jumping further than this are rejected and the original\ncenter is kept. `None` (JSON `null`) means \"auto\": the gate uses the nominal marker\ndiameter derived from the active `MarkerScalePrior`.\nExplicit values are honored as-is and survive target re-derivation.\n(Renamed from `max_center_shift_px` in 0.8.0 to disambiguate from the\nunrelated inner-fit field of the same name; the old JSON key is still\naccepted as an alias.)",
+          "description": "Maximum allowed shift (pixels) from the pre-correction center.\n\nCorrections jumping further than this are rejected and the original\ncenter is kept. `None` (JSON `null`) means \"auto\": the gate uses the nominal marker\ndiameter derived from the active `MarkerScalePrior`.\nExplicit values are honored as-is and survive target re-derivation.",
           "type": [
             "number",
             "null"
@@ -909,7 +911,7 @@
       "type": "object"
     },
     "ProposalConfig": {
-      "description": "Configuration for ellipse center detection via gradient-based radial\nsymmetry voting.\n\n# Primary parameters\n\nThe three parameters that most strongly affect recall and performance:\n\n- `r_min` / `r_max` — voting radius range\n  in pixels. Edges cast votes along the gradient direction at distances\n  `[r_min, r_max]` from the edge pixel. The range should bracket the\n  expected radii of the ellipses you are looking for.\n- `min_distance` — minimum distance in pixels\n  between output proposals. Controls spatial suppression of nearby peaks.\n\n# Secondary parameters\n\nThese have sensible defaults and rarely need tuning:\n\n- `grad_threshold` — fraction of max gradient\n  magnitude; pixels below this are not used for voting.\n- `min_vote_frac` — fraction of the accumulator\n  peak; candidate centers below this are discarded.\n- `max_candidates` — optional hard cap on the\n  number of returned proposals.\n- `radius_step` — stride between voting radii; raise\n  it to trade accumulator sensitivity for proposal-stage speed.",
+      "description": "Configuration for ellipse center detection via gradient-based radial\nsymmetry voting.\n\n# Primary parameters\n\nThe three parameters that most strongly affect recall and performance,\nset together with `ProposalConfig::new`:\n\n- `r_min` / `r_max` — voting radius range in pixels. Edges cast votes\n  along the gradient direction at distances `[r_min, r_max]` from the edge\n  pixel. The range should bracket the expected radii of the ellipses you\n  are looking for.\n- `min_distance` — minimum distance in pixels between output proposals.\n  Controls spatial suppression of nearby peaks.\n\nIn a detector configuration\n(`AdvancedDetectConfig::proposal`)\nthese three are derived from the target layout and the scale, and are\nread-only.\n\n# Secondary parameters\n\nThese have sensible defaults and rarely need tuning:\n\n- `grad_threshold` — fraction of max gradient\n  magnitude; pixels below this are not used for voting.\n- `min_vote_frac` — fraction of the accumulator\n  peak; candidate centers below this are discarded.\n- `max_candidates` — optional hard cap on the\n  number of returned proposals.\n- `radius_step` — stride between voting radii; raise\n  it to trade accumulator sensitivity for proposal-stage speed.",
       "properties": {
         "grad_threshold": {
           "default": 0.05,
@@ -927,7 +929,7 @@
         },
         "min_distance": {
           "default": 7.0,
-          "description": "Minimum distance between output proposals (pixels).\nDerived from the `scale` prior and the target layout; a value supplied in JSON is overwritten when the config is loaded.\n\nInternally the module uses a two-step strategy:\n1. NMS peak extraction with a capped radius for efficiency.\n2. Greedy distance suppression at the full `min_distance`.",
+          "description": "Minimum distance between output proposals (pixels).\nDerived from the `scale` prior and the target layout (read-only): a config document's value is ignored and re-derived, and an overlay may not change it.\n\nInternally the module uses a two-step strategy:\n1. NMS peak extraction with a capped radius for efficiency.\n2. Greedy distance suppression at the full `min_distance`.",
           "readOnly": true,
           "type": "number",
           "x-unit": "px"
@@ -939,14 +941,14 @@
         },
         "r_max": {
           "default": 12.0,
-          "description": "Maximum voting radius (pixels).\nDerived from the `scale` prior and the target layout; a value supplied in JSON is overwritten when the config is loaded.",
+          "description": "Maximum voting radius (pixels).\nDerived from the `scale` prior and the target layout (read-only): a config document's value is ignored and re-derived, and an overlay may not change it.",
           "readOnly": true,
           "type": "number",
           "x-unit": "px"
         },
         "r_min": {
           "default": 3.0,
-          "description": "Minimum voting radius (pixels).\nDerived from the `scale` prior and the target layout; a value supplied in JSON is overwritten when the config is loaded.",
+          "description": "Minimum voting radius (pixels).\nDerived from the `scale` prior and the target layout (read-only): a config document's value is ignored and re-derived, and an overlay may not change it.",
           "readOnly": true,
           "type": "number",
           "x-unit": "px"
@@ -1341,7 +1343,7 @@
         "photometric": {
           "center_floor_rel": 0.0015,
           "estimate_print_radii": true,
-          "max_center_shift_px": null,
+          "max_correction_shift_px": null,
           "max_iterations": 30,
           "saturation_level": 250
         },

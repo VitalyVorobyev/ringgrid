@@ -41,6 +41,7 @@ pub struct TargetCell {
 /// [`TargetLayout::plain_rect`] / [`TargetLayout::plain_hex`]; coded targets
 /// take no dots at all, so this type does not appear in their constructors.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
 pub enum OriginDots {
     /// Auto-place a rotation-asymmetric dot triad in the lattice gaps near the
     /// board center (see [`OriginFiducials::auto`]). Detection resolves an
@@ -114,7 +115,7 @@ impl TargetLayout {
         if marker.outer_radius_mm * 2.0 >= min_center_spacing {
             return Err(
                 TargetValidationError::OuterDiameterExceedsMinCenterSpacing {
-                    marker_outer_diameter_mm: marker.outer_radius_mm * 2.0,
+                    ring_outer_diameter_mm: marker.outer_radius_mm * 2.0,
                     min_center_spacing_mm: min_center_spacing,
                 },
             );

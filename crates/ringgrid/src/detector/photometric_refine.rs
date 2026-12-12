@@ -959,7 +959,7 @@ fn refine(
         let max_shift_px = config
             .advanced
             .photometric
-            .max_center_shift_px
+            .max_correction_shift_px
             .unwrap_or(0.5 * nominal[3] * t.px_per_mm);
         let metrics = match fit {
             Err(f) => status_only(failure_status(f)),
@@ -1031,7 +1031,7 @@ fn blur_is_measured(sigma_px: f64, outer_radius_px: f64) -> bool {
 }
 
 /// A fit's centre covariance plus the isotropic floor `floor_px²`
-/// ([`PhotometricConfig::center_floor_rel`](crate::PhotometricConfig::center_floor_rel)).
+/// ([`PhotometricConfig::center_floor_rel`](crate::config::PhotometricConfig::center_floor_rel)).
 fn with_floor(cov: [[f64; 2]; 2], floor_px: f64) -> [[f64; 2]; 2] {
     let f2 = floor_px * floor_px;
     [[cov[0][0] + f2, cov[0][1]], [cov[1][0], cov[1][1] + f2]]

@@ -51,18 +51,19 @@ pub enum AngularAggregator {
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
 #[serde(default)]
+#[non_exhaustive]
 pub struct MarkerSpecConfig {
     /// Expected inner edge radius as a fraction of the outer edge radius (dimensionless).
-    /// Derived from the target's ring radii and stroke width; a value supplied in JSON is overwritten when the config is loaded.
+    /// Derived from the target's ring radii and stroke width (read-only): a config document's value is ignored and re-derived, and an overlay may not change it.
     #[cfg_attr(feature = "schemars", schemars(extend("readOnly" = true)))]
-    pub r_inner_expected: f32,
+    pub(crate) r_inner_expected: f32,
     /// Half-width of the inner-edge search window, in outer-normalized radius units (dimensionless), around `r_inner_expected`.
     pub inner_search_halfwidth: f32,
     /// Expected sign of dI/dr at the inner edge.
     pub inner_grad_polarity: GradPolarity,
     /// Number of radii samples per theta.
     ///
-    /// Same convention as [`crate::OuterEstimationConfig::radial_samples`], calibrated
+    /// Same convention as [`OuterEstimationConfig::radial_samples`](crate::config::OuterEstimationConfig::radial_samples), calibrated
     /// independently for the inner estimation stage.
     #[cfg_attr(feature = "schemars", schemars(range(min = 5)))]
     pub radial_samples: usize,
@@ -75,18 +76,18 @@ pub struct MarkerSpecConfig {
     pub theta_samples: usize,
     /// Aggregator across theta.
     ///
-    /// Same convention as [`crate::OuterEstimationConfig::aggregator`], applied to the
+    /// Same convention as [`OuterEstimationConfig::aggregator`](crate::config::OuterEstimationConfig::aggregator), applied to the
     /// inner radial profile.
     pub aggregator: AngularAggregator,
     /// Minimum fraction of theta samples required for a valid estimate.
     ///
-    /// Same convention as [`crate::OuterEstimationConfig::min_theta_coverage`], calibrated
+    /// Same convention as [`OuterEstimationConfig::min_theta_coverage`](crate::config::OuterEstimationConfig::min_theta_coverage), calibrated
     /// independently for the inner estimation stage.
     pub min_theta_coverage: f32,
     /// Minimum fraction of theta samples that must agree on the inner edge
     /// location (used as a quality gate).
     ///
-    /// Same convention as [`crate::OuterEstimationConfig::min_theta_consistency`]; the
+    /// Same convention as [`OuterEstimationConfig::min_theta_consistency`](crate::config::OuterEstimationConfig::min_theta_consistency); the
     /// inner estimator uses a more permissive default (0.25) than the outer (0.35)
     /// because the inner edge is less anchored to a scale prior.
     ///

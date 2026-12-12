@@ -430,6 +430,7 @@ fn nominal_radii(target: &TargetLayout) -> [f64; 4] {
             [inner - half, inner + half, outer - half, outer + half]
         }
         MarkerCoding::Plain => [inner, outer, outer, outer],
+        _ => unreachable!("not a coding of this matrix"),
     }
 }
 

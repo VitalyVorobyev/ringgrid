@@ -8,19 +8,17 @@
 //!
 //! # Standalone usage
 //!
-//! The module is self-contained and has no dependencies on ringgrid-specific
-//! types (board layouts, marker specs, etc.).
+//! [`find_ellipse_centers`] and [`find_ellipse_centers_with_heatmap`] are
+//! self-contained and take no ringgrid-specific types (board layouts, marker
+//! specs, etc.). [`propose_with_marker_scale`] and
+//! [`propose_with_heatmap_and_marker_scale`] derive the configuration from a
+//! target layout and a marker scale prior instead, as the detector does.
 //!
 //! ```no_run
-//! use ringgrid::{find_ellipse_centers, ProposalConfig};
+//! use ringgrid::proposal::{find_ellipse_centers, ProposalConfig};
 //!
 //! let image = image::open("photo.png").unwrap().to_luma8();
-//! let config = ProposalConfig {
-//!     r_min: 5.0,
-//!     r_max: 25.0,
-//!     min_distance: 10.0,
-//!     ..ProposalConfig::default()
-//! };
+//! let config = ProposalConfig::new(5.0, 25.0, 10.0);
 //! let centers = find_ellipse_centers(&image, &config);
 //! for c in &centers {
 //!     println!("center at ({:.1}, {:.1}), score={:.1}", c.x, c.y, c.score);
@@ -29,6 +27,7 @@
 
 mod config;
 
+pub use crate::api::{propose_with_heatmap_and_marker_scale, propose_with_marker_scale};
 pub use config::ProposalConfig;
 
 use image::GrayImage;

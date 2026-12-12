@@ -537,7 +537,7 @@ struct CliDetectArgs {
     /// Proposal-stage image downscale mode.
     ///
     /// `auto` derives the factor from the marker-scale prior (see
-    /// `ringgrid::ProposalDownscale::Auto`). `off` disables downscaling. A
+    /// `ringgrid::config::ProposalDownscale::Auto`). `off` disables downscaling. A
     /// number (1–4) sets an explicit factor. Default: from config.
     #[arg(long)]
     proposal_downscale: Option<ProposalDownscaleArg>,
@@ -753,18 +753,19 @@ impl CodebookProfileArg {
     }
 }
 
-/// CLI representation of [`ringgrid::ProposalDownscale`].
+/// CLI representation of [`ringgrid::config::ProposalDownscale`].
 ///
 /// Accepts `auto`, `off`, or an integer factor (1–4).
 #[derive(Debug, Clone, Copy)]
-struct ProposalDownscaleArg(ringgrid::ProposalDownscale);
+struct ProposalDownscaleArg(ringgrid::config::ProposalDownscale);
 
 impl std::fmt::Display for ProposalDownscaleArg {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self.0 {
-            ringgrid::ProposalDownscale::Auto => write!(f, "auto"),
-            ringgrid::ProposalDownscale::Off => write!(f, "off"),
-            ringgrid::ProposalDownscale::Factor(n) => write!(f, "{n}"),
+            ringgrid::config::ProposalDownscale::Auto => write!(f, "auto"),
+            ringgrid::config::ProposalDownscale::Off => write!(f, "off"),
+            ringgrid::config::ProposalDownscale::Factor(n) => write!(f, "{n}"),
+            other => write!(f, "{other:?}"),
         }
     }
 }
@@ -774,11 +775,11 @@ impl std::str::FromStr for ProposalDownscaleArg {
 
     fn from_str(s: &str) -> Result<Self, Self::Err> {
         match s.to_ascii_lowercase().as_str() {
-            "auto" => Ok(Self(ringgrid::ProposalDownscale::Auto)),
-            "off" | "none" => Ok(Self(ringgrid::ProposalDownscale::Off)),
+            "auto" => Ok(Self(ringgrid::config::ProposalDownscale::Auto)),
+            "off" | "none" => Ok(Self(ringgrid::config::ProposalDownscale::Off)),
             other => other
                 .parse::<u32>()
-                .map(|n| Self(ringgrid::ProposalDownscale::Factor(n)))
+                .map(|n| Self(ringgrid::config::ProposalDownscale::Factor(n)))
                 .map_err(|_| format!("expected 'auto', 'off', or integer 1-4, got '{s}'")),
         }
     }
@@ -831,7 +832,7 @@ struct DetectOverrides {
     self_undistort_lambda_min: Option<f64>,
     self_undistort_lambda_max: Option<f64>,
     self_undistort_min_markers: Option<usize>,
-    proposal_downscale: Option<ringgrid::ProposalDownscale>,
+    proposal_downscale: Option<ringgrid::config::ProposalDownscale>,
 }
 
 impl CliDetectArgs {
@@ -1015,7 +1016,7 @@ fn build_detect_config(
     // otherwise, never silently ignored. Whether self-undistort composes with
     // the camera and scale mode is the detector's call (`DetectError`).
     if overrides.self_undistort_enable && config.self_undistort.is_none() {
-        config.self_undistort = Some(ringgrid::SelfUndistortConfig::default());
+        config.self_undistort = Some(ringgrid::config::SelfUndistortConfig::default());
     }
     let tunes_self_undistort = overrides.self_undistort_lambda_min.is_some()
         || overrides.self_undistort_lambda_max.is_some()
@@ -1059,14 +1060,14 @@ struct DetectionJsonOutput<'a> {
     #[serde(skip_serializing_if = "Option::is_none")]
     proposal_count: Option<usize>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    proposals: Option<&'a [ringgrid::Proposal]>,
+    proposals: Option<&'a [ringgrid::proposal::Proposal]>,
 }
 
 fn serialize_detection_output(
     result: &ringgrid::DetectionResult,
     diagnostics: &ringgrid::diagnostics::DetectionDiagnostics,
     camera: Option<ringgrid::CameraModel>,
-    proposals: Option<&[ringgrid::Proposal]>,
+    proposals: Option<&[ringgrid::proposal::Proposal]>,
 ) -> Result<String, serde_json::Error> {
     serde_json::to_string_pretty(&DetectionJsonOutput {
         result,
@@ -1146,6 +1147,7 @@ fn run_board_info() -> CliResult<()> {
             println!("  rows:           {}", r.rows);
             println!("  cols:           {}", r.cols);
         }
+        other => println!("  lattice:        {other:?}"),
     }
     println!(
         "  coding:         {}",
@@ -1224,6 +1226,7 @@ fn write_target_outputs(
             format!("hex rows={} long_row_cols={}", h.rows, h.long_row_cols)
         }
         ringgrid::LatticeGeometry::Rect(r) => format!("rect rows={} cols={}", r.rows, r.cols),
+        other => format!("{other:?}"),
     };
     let coding = if target.is_coded() {
         "coded16"
@@ -1854,7 +1857,7 @@ mod tests {
     fn serialize_detection_output_includes_proposals_when_present() {
         let result = ringgrid::DetectionResult::empty(1280, 960);
         let diagnostics = ringgrid::diagnostics::DetectionDiagnostics::default();
-        let proposals = vec![ringgrid::Proposal {
+        let proposals = vec![ringgrid::proposal::Proposal {
             x: 10.0,
             y: 20.0,
             score: 30.0,
@@ -1932,7 +1935,7 @@ mod tests {
         // Untouched advanced fields keep their scale-derived/default values.
         assert_eq!(cfg.advanced.inner_fit.min_points, 20);
         // The target is re-attached and re-derives geometry.
-        assert!(cfg.target.n_cells() > 0);
+        assert!(cfg.target().n_cells() > 0);
     }
 
     fn parse_detect_args(extra: &[&str]) -> CliDetectArgs {
@@ -2012,7 +2015,7 @@ mod tests {
         assert!(adv.inner_fit.require_inner_fit, "require_inner_fit");
         assert!(matches!(
             adv.proposal_downscale,
-            ringgrid::ProposalDownscale::Auto
+            ringgrid::config::ProposalDownscale::Auto
         ));
         assert!(matches!(
             cfg.circle_refinement,

@@ -868,7 +868,7 @@ fn bundle_to_js(bundle: &ringgrid::TargetArtifacts) -> Result<JsValue, JsValue> 
 #[derive(serde::Serialize)]
 struct ProposalPayload<'a> {
     image_size: [u32; 2],
-    proposals: &'a [ringgrid::Proposal],
+    proposals: &'a [ringgrid::proposal::Proposal],
 }
 
 /// Combined payload for the diagnostics-returning detection entry points.

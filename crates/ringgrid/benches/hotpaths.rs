@@ -296,17 +296,14 @@ fn make_proposal_fixture(width: u32, height: u32, seed: u64) -> GrayImage {
     img
 }
 
-fn proposal_config() -> ringgrid::ProposalConfig {
-    ringgrid::ProposalConfig {
-        r_min: 4.0,
-        r_max: 18.0,
-        grad_threshold: 0.04,
-        min_distance: 5.0,
-        min_vote_frac: 0.06,
-        max_candidates: Some(600),
-        // Match the production default so the bench reflects shipped behavior.
-        radius_step: 1,
-    }
+fn proposal_config() -> ringgrid::proposal::ProposalConfig {
+    let mut cfg = ringgrid::proposal::ProposalConfig::new(4.0, 18.0, 5.0);
+    cfg.grad_threshold = 0.04;
+    cfg.min_vote_frac = 0.06;
+    cfg.max_candidates = Some(600);
+    // Match the production default so the bench reflects shipped behavior.
+    cfg.radius_step = 1;
+    cfg
 }
 
 fn bench_proposal(c: &mut Criterion) {
@@ -316,14 +313,16 @@ fn bench_proposal(c: &mut Criterion) {
 
     c.bench_function("proposal_1280x1024", |b| {
         b.iter(|| {
-            let proposals = ringgrid::find_ellipse_centers(black_box(&img_1280), black_box(&cfg));
+            let proposals =
+                ringgrid::proposal::find_ellipse_centers(black_box(&img_1280), black_box(&cfg));
             black_box(proposals.len())
         })
     });
 
     c.bench_function("proposal_1920x1080", |b| {
         b.iter(|| {
-            let proposals = ringgrid::find_ellipse_centers(black_box(&img_1920), black_box(&cfg));
+            let proposals =
+                ringgrid::proposal::find_ellipse_centers(black_box(&img_1920), black_box(&cfg));
             black_box(proposals.len())
         })
     });

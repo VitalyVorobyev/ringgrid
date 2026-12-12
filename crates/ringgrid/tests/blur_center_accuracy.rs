@@ -41,6 +41,7 @@ fn method_name(method: CircleRefinementMethod) -> &'static str {
         CircleRefinementMethod::None => "none",
         CircleRefinementMethod::ProjectiveCenter => "projective-center",
         CircleRefinementMethod::Photometric => "photometric",
+        _ => unreachable!("not a method of this study"),
     }
 }
 

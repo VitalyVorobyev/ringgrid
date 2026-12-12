@@ -99,10 +99,7 @@ fn photometry(img: &mut GrayImage, variant: Variant, seed: u64) {
 fn run(v: &View, seed: u64) -> Outcome {
     let target = layout(v);
     let dpi = v.ring_diameter_px / (2.0 * OUTER_MM) * 25.4;
-    let options = TargetRenderOptions {
-        png_dpi: dpi,
-        ..TargetRenderOptions::default()
-    };
+    let options = TargetRenderOptions::default().with_png_dpi(dpi);
     let sharp = target.render_target_png(&options).expect("render");
     let mut img = if v.blur_px > 0.0 {
         image::imageops::blur(&sharp, v.blur_px)

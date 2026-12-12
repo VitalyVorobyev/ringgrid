@@ -93,7 +93,7 @@ impl Default for CompletionConfig {
 /// Projective-only unbiased center recovery from inner/outer conics.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
-#[serde(default)]
+#[serde(default, deny_unknown_fields)]
 #[non_exhaustive]
 pub struct ProjectiveCenterConfig {
     /// Use `marker_spec.r_inner_expected` as an eigenvalue prior when selecting the center.
@@ -107,10 +107,6 @@ pub struct ProjectiveCenterConfig {
     /// center is kept. `None` (JSON `null`) means "auto": the gate uses the nominal marker
     /// diameter derived from the active [`MarkerScalePrior`](super::MarkerScalePrior).
     /// Explicit values are honored as-is and survive target re-derivation.
-    /// (Renamed from `max_center_shift_px` in 0.8.0 to disambiguate from the
-    /// unrelated inner-fit field of the same name; the old JSON key is still
-    /// accepted as an alias.)
-    #[serde(alias = "max_center_shift_px")]
     #[cfg_attr(feature = "schemars", schemars(extend("x-unit" = "px")))]
     pub max_correction_shift_px: Option<f64>,
     /// Optional maximum accepted projective-selection residual (dimensionless); higher values are less strict, `null` disables the gate.
@@ -136,7 +132,7 @@ impl Default for ProjectiveCenterConfig {
 /// is selected.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
-#[serde(default)]
+#[serde(default, deny_unknown_fields)]
 #[non_exhaustive]
 pub struct PhotometricConfig {
     /// Grey level (0 to 255) at or above which a pixel counts as saturated.
@@ -167,7 +163,7 @@ pub struct PhotometricConfig {
     /// centre. `None` (JSON `null`) means "auto": half the marker's outer
     /// radius.
     #[cfg_attr(feature = "schemars", schemars(extend("x-unit" = "px")))]
-    pub max_center_shift_px: Option<f64>,
+    pub max_correction_shift_px: Option<f64>,
     /// Per-axis standard deviation of the centre error the fit cannot see,
     /// as a fraction of the marker's outer radius in pixels; added
     /// isotropically (in quadrature) to every photometric
@@ -195,7 +191,7 @@ impl Default for PhotometricConfig {
             saturation_level: 250,
             max_iterations: 30,
             estimate_print_radii: true,
-            max_center_shift_px: None,
+            max_correction_shift_px: None,
             center_floor_rel: 0.0015,
         }
     }
@@ -451,15 +447,26 @@ mod tests {
     }
 
     #[test]
-    fn projective_center_accepts_pre_0_8_shift_key() {
-        // 0.7.x configs used `max_center_shift_px`; the alias must keep them
-        // loading into the renamed field.
-        let cfg: ProjectiveCenterConfig =
-            serde_json::from_str(r#"{"max_center_shift_px": 7.5}"#).expect("deserialize");
-        assert_eq!(cfg.max_correction_shift_px, Some(7.5));
-
+    fn projective_center_rejects_pre_0_8_shift_key() {
+        // The 0.8.0 rename's alias is gone: the old key fails loudly.
+        assert!(
+            serde_json::from_str::<ProjectiveCenterConfig>(r#"{"max_center_shift_px": 7.5}"#)
+                .is_err()
+        );
         let cfg: ProjectiveCenterConfig =
             serde_json::from_str(r#"{"max_correction_shift_px": 3.0}"#).expect("deserialize");
         assert_eq!(cfg.max_correction_shift_px, Some(3.0));
+    }
+
+    #[test]
+    fn photometric_rejects_pre_0_20_shift_key() {
+        // Renamed to `max_correction_shift_px` in 0.20; the old key fails
+        // loudly instead of silently dropping the setting.
+        assert!(
+            serde_json::from_str::<PhotometricConfig>(r#"{"max_center_shift_px": 2.0}"#).is_err()
+        );
+        let cfg: PhotometricConfig =
+            serde_json::from_str(r#"{"max_correction_shift_px": 2.0}"#).expect("deserialize");
+        assert_eq!(cfg.max_correction_shift_px, Some(2.0));
     }
 }

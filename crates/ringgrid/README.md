@@ -166,7 +166,8 @@ When you want to inspect candidate centers before fit/decode, use the proposal
 API directly:
 
 ```rust,no_run
-use ringgrid::{DetectConfig, Detector, ProposalConfig, ScaleMode, TargetLayout};
+use ringgrid::proposal::{ProposalConfig, find_ellipse_centers_with_heatmap};
+use ringgrid::{DetectConfig, Detector, ScaleMode, TargetLayout};
 use std::path::Path;
 
 let target = TargetLayout::from_json_file(Path::new("target.json")).unwrap();
@@ -178,15 +179,8 @@ let detector = Detector::with_config(
 let proposals = detector.propose(&image);
 let diagnostics = detector.propose_with_heatmap(&image);
 
-let result = ringgrid::find_ellipse_centers_with_heatmap(
-    &image,
-    &ProposalConfig {
-        r_min: 4.0,
-        r_max: 18.0,
-        min_distance: 12.0,
-        ..ProposalConfig::default()
-    },
-);
+// Voting radii 4-18 px, proposals at least 12 px apart.
+let result = find_ellipse_centers_with_heatmap(&image, &ProposalConfig::new(4.0, 18.0, 12.0));
 
 println!("{}", proposals.len());
 println!("{:?}", diagnostics.image_size);
@@ -320,7 +314,8 @@ When camera calibration is unavailable, ringgrid can estimate a single-parameter
 division-model distortion correction from the detected markers:
 
 ```rust,no_run
-use ringgrid::{DetectConfig, Detector, SelfUndistortConfig, TargetLayout};
+use ringgrid::config::SelfUndistortConfig;
+use ringgrid::{DetectConfig, Detector, TargetLayout};
 use std::path::Path;
 
 let target = TargetLayout::from_json_file(Path::new("target.json")).unwrap();

@@ -15,15 +15,16 @@ keywords = ["computer-vision", "calibration", "fiducial", "marker", "homography"
 include = ["src/**", "examples/**", "README.md", "LICENSE-*", "Cargo.toml"]
 
 [features]
-default = ["std"]
+default = ["fs"]
 # Filesystem I/O only: the `from_json_file` / `write_*_file` helpers. Rendering,
-# including PNG encoding, works with the feature off (see `png` below).
-std = []
+# including PNG encoding, works with the feature off (see `png` below), and the
+# error types have the same variants either way.
+fs = []
 # Build the `ringgrid` command-line tool (target generation + detection).
 # Off by default so library users get a clean dependency graph; enable with
 # `cargo install ringgrid --features cli`. An application, so it runs the
 # independent detection work in parallel.
-cli = ["std", "parallel", "dep:clap", "dep:toml", "dep:tracing-subscriber"]
+cli = ["fs", "parallel", "dep:clap", "dep:toml", "dep:tracing-subscriber"]
 # Derive `schemars::JsonSchema` for the detector config, target spec and
 # render-options types, and expose `target_spec_schema()`. Off by default; the
 # JSON Schemas shipped in `schemas/` (and in the npm package) are generated
@@ -49,7 +50,7 @@ serde_json = { workspace = true }
 tracing = { workspace = true }
 rand = { workspace = true }
 # Not optional: `render_target_artifacts` encodes PNG bytes in memory on every
-# target, including wasm32 builds that disable `std`. `image`'s png codec already
+# target, including wasm32 builds that disable `fs`. `image`'s png codec already
 # links this crate, so it costs nothing extra.
 png = { workspace = true }
 projective-grid = { workspace = true }

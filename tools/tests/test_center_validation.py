@@ -6,7 +6,7 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from compare_center_accuracy import MODES, score, summarize
+from compare_center_accuracy import MODES, by_tilt, score, summarize
 from gen_center_validation import CAMERA
 from gen_synth import distort_pixel, undistort_pixel
 
@@ -50,4 +50,14 @@ def test_paired_coverage():
         "unlabelled": [0, 2],
         "fallback": [0, 0],
     }
+    assert result["condition_coverage"] == [result["coverage"]]
     assert result["rms_px"] == result["delta_ci95_px"] == [0, 0]
+
+
+def test_roll_aligned_bias_and_empty_tilt():
+    pair = [({1: [1, 0]}, []), ({1: [0, 0]}, [])]
+    empty = [({}, []), ({}, [])]
+    h = [[0, -2, 0], [2, 0, 0], [0, 0, 1]]
+    rows = by_tilt([pair, empty], [{"tilt_deg": t, "homography": h} for t in (15, 45)])
+    assert rows[15]["signed_mean_px"] == [-1, 0]
+    assert rows[45] == {"common": 0, "images_without_pairs": 1}

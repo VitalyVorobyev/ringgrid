@@ -1,4 +1,5 @@
-//! Photometric centre refinement: the pipeline's last stage.
+//! Final centre refinement. Photometric fits can rescue markers before
+//! the output contract. The joint projective fit only moves retained centres.
 //!
 //! Each public entry point in [`super::run`] finishes its result here, exactly
 //! once per call. The per-marker fits cost milliseconds each, so the stage runs
@@ -49,6 +50,15 @@ pub(super) fn finish(
         }
     }
     let new_index = super::finalize::apply_output_contract(&mut result, config);
+    if config.circle_refinement == crate::detector::CircleRefinementMethod::ProjectiveCenter {
+        let start = Instant::now();
+        super::joint_center::refine(gray, config, mapper, &mut result);
+        if let Some(t) = result.timings.as_mut() {
+            let elapsed = duration_ms(start.elapsed());
+            t.finalize_ms += elapsed;
+            t.total_ms += elapsed;
+        }
+    }
     reindex_residuals(residuals, &new_index);
     result
 }

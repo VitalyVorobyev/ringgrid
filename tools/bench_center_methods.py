@@ -56,12 +56,18 @@ def main():
         "--image", type=Path, default=Path("testdata/target_3_split_00.png")
     )
     parser.add_argument("--pairs", type=int, default=12)
+    parser.add_argument(
+        "--methods",
+        nargs="+",
+        choices=("projective-center", "photometric"),
+        default=("projective-center", "photometric"),
+    )
     args = parser.parse_args()
     binaries = {"baseline": args.baseline, "candidate": args.candidate}
     with tempfile.TemporaryDirectory() as tmp:
         path = Path(tmp) / "bench.json"
         for threads in (1, 8):
-            for method in ("projective-center", "photometric"):
+            for method in args.methods:
                 rows = {name: [] for name in binaries}
                 for i in range(args.pairs):
                     for name in reversed(binaries) if i % 2 else binaries:
@@ -77,12 +83,12 @@ def main():
                     }
                     print(
                         json.dumps(
-                            dict(
-                                method=method,
-                                threads=threads,
-                                version=name,
-                                median_p95=stats,
-                            )
+                            {
+                                "method": method,
+                                "threads": threads,
+                                "version": name,
+                                "median_p95": stats,
+                            }
                         ),
                         flush=True,
                     )

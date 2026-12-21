@@ -13,7 +13,6 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import numpy as np
-
 from run_synth_eval import camera_cli_args_from_gt
 from score_detect_target import match_by_center
 
@@ -79,6 +78,36 @@ def compare_image(pair):
     return d, [counts_l, counts_r]
 
 
+def by_tilt(pairs, scenes):
+    """Pool matched errors in the renderer's roll-aligned image axes."""
+    groups = {}
+    for pair, gt in zip(pairs, scenes, strict=True):
+        if "tilt_deg" not in gt or "homography" not in gt:
+            return {}
+        x, y = np.asarray(gt["homography"])[:2, 0]
+        axis = np.array([-y, x]) / np.hypot(x, y)
+        errors, _ = compare_image(pair)
+        groups.setdefault(gt["tilt_deg"], []).append((errors, errors @ axis))
+
+    report = {}
+    for tilt, rows in sorted(groups.items()):
+        errors, signed = (np.concatenate(items) for items in zip(*rows))
+        norms = np.linalg.norm(errors, axis=2)
+        stats = {
+            "common": len(errors),
+            "images_without_pairs": sum(len(e) == 0 for e, _ in rows),
+        }
+        if len(errors):
+            stats.update(
+                rms_px=np.sqrt(np.mean(norms**2, axis=0)).tolist(),
+                signed_mean_px=signed.mean(axis=0).tolist(),
+                max_px=norms.max(axis=0).tolist(),
+                over_01_px=(norms > 0.1).sum(axis=0).tolist(),
+            )
+        report[tilt] = stats
+    return report
+
+
 def summarize(pairs, n_images):
     deltas, counts = zip(*(compare_image(p) for p in pairs))
     # modes x blur levels x images x [count, sum squared left, sum squared right]
@@ -95,7 +124,7 @@ def summarize(pairs, n_images):
     ]:
         group = sums[indices]
 
-        def rms(totals):
+        def rms(totals, label=label):
             if np.any(totals[..., 0] == 0):
                 raise ValueError(
                     f"No paired detections in a {label} condition or resample"
@@ -130,6 +159,10 @@ def summarize(pairs, n_images):
             "bias_xy_px": rows.mean(axis=0).tolist(),
             "p95_px": np.percentile(np.linalg.norm(rows, axis=2), 95, axis=0).tolist(),
             "coverage": dict(zip(keys, totals.T.tolist())),
+            "condition_coverage": [
+                dict(zip(keys, row.T.tolist()))
+                for row in counts[indices].sum(axis=(0, 2))
+            ],
         }
     return result
 
@@ -189,7 +222,13 @@ def main():
                 for i, files in enumerate(scenes)
                 for f in files
             ]
-            report[method] = summarize(list(pool.map(evaluate, tasks)), len(seeds[0]))
+            pairs = list(pool.map(evaluate, tasks))
+            report[method] = summarize(pairs, len(seeds[0]))
+            truth = [json.loads(f.read_text()) for files in scenes for f in files]
+            for i, mode in enumerate(MODES):
+                block = pairs[i * len(truth) : (i + 1) * len(truth)]
+                if table := by_tilt(block, truth):
+                    report[method][mode]["by_tilt_deg"] = table
     text = json.dumps(report, indent=2)
     (args.out / "summary.json").write_text(text + "\n")
     print(text)

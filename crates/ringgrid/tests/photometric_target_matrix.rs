@@ -1370,17 +1370,23 @@ fn unconverged_fits_keep_their_previous_centre() {
         ScaleMode::fixed_diameter_px((2.0 * cell.outer_radius_px) as f32),
     );
     config.circle_refinement = CircleRefinementMethod::Photometric;
+    // Suppress even converged moves in the control. ProjectiveCenter has
+    // its own final joint fit and no longer exposes the photometric seed.
+    let mut frozen = config.clone();
+    frozen.advanced.photometric.max_correction_shift_px = Some(1e-12);
+    let reference = Detector::with_config(frozen)
+        .detect(&scene.image)
+        .expect("detect");
+    assert!(
+        reference
+            .detected_markers
+            .iter()
+            .all(|m| m.photometric().is_none())
+    );
     config.advanced.photometric.max_iterations = 1;
     let (res, diag) = Detector::with_config(config)
         .detect_with_diagnostics(&scene.image, None)
         .expect("detect");
-    let reference = detector(
-        &target,
-        cell.outer_radius_px,
-        CircleRefinementMethod::ProjectiveCenter,
-    )
-    .detect(&scene.image)
-    .expect("detect");
 
     assert!(res.detected_markers.len() >= 10, "markers detected");
     assert_eq!(res.detected_markers.len(), reference.detected_markers.len());

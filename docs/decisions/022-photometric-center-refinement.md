@@ -11,7 +11,7 @@
 ## Context
 
 At contrast 80 on synthetic 33 px markers the projective RMS increases
-from 0.069 px at blur 0.8 to 0.409 px at blur 3.0. Blurred paper
+from 0.020 px at blur 0.8 to 0.168 px at blur 3.0. Blurred paper
 sectors can move each ray's edge point in or out depending on the
 neighbouring sector's bit. Rim balancing reduces the effect. Printed boards
 do not necessarily follow the nominal stroke width, so a model of the code band

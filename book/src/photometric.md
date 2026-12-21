@@ -8,7 +8,9 @@ depends on the marker's code and the blur, so it does not average out over
 the board. [Rim balancing](math.md#projective-centre-recovery) reduces
 this error. Residual shifts can still be large under heavy blur.
 
-`CircleRefinementMethod::Photometric` adds a last stage that fits each
+Both centre estimators start from the conic estimate. The default method
+jointly fits the two rims once the board pose is available.
+`CircleRefinementMethod::Photometric` uses a separate final stage that fits each
 marker's pixels with a model of its blurred print. It is opt-in because it
 costs milliseconds per marker. It covers every target kind: the model is
 derived from the target, so coded, sparse and plain markers on either lattice
@@ -161,12 +163,12 @@ adaptive detection. Centre RMS / p95 over decoded markers, px:
 
 | Blur σ | Contrast | Projective centre | Photometric |
 |---:|---:|---:|---:|
-| 0.8 | 40 | 0.085 / 0.148 | 0.014 / 0.023 |
-| 1.5 | 40 | 0.140 / 0.230 | 0.023 / 0.040 |
-| 0.8 | 80 | 0.069 / 0.109 | 0.008 / 0.015 |
-| 1.5 | 80 | 0.095 / 0.120 | 0.013 / 0.022 |
-| 2.5 | 80 | 0.220 / 0.401 | 0.027 / 0.047 |
-| 3.0 | 80 | 0.409 / 1.131 | 0.038 / 0.067 |
+| 0.8 | 40 | 0.036 / 0.057 | 0.014 / 0.023 |
+| 1.5 | 40 | 0.080 / 0.108 | 0.023 / 0.040 |
+| 0.8 | 80 | 0.020 / 0.031 | 0.008 / 0.015 |
+| 1.5 | 80 | 0.037 / 0.055 | 0.013 / 0.022 |
+| 2.5 | 80 | 0.099 / 0.190 | 0.027 / 0.047 |
+| 3.0 | 80 | 0.168 / 0.323 | 0.038 / 0.067 |
 
 The methods can retain different markers. At contrast 80 and blur 3,
 projective detection retained 959 of 1,001 visible markers and photometric
@@ -176,8 +178,7 @@ detection retained 991. At blur 4 these counts fell to 774 and 807.
 without dots and a thin plain ring, at outer radius 8/17/33 px, blur
 0.8/1.5/3, contrast 40/80, tilt 0/20/30°: for 17–33 px markers the
 photometric RMS is 0.012–0.016 px (median over cells) and at most 0.045 px
-(one detection-limited coded rect cell excepted), where projective centres
-err by 0.05–1.3 px. Sparse coded cells are as precise as on a fully coded
+(one detection-limited coded rect cell excepted). Sparse coded cells are as precise as on a fully coded
 board, and a sparse board's plain cells as on a plain board.
 
 **Real images.** A precision plain plate (58 × 58 rings, rect 2 mm pitch,

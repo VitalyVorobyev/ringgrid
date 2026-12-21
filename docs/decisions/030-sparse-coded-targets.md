@@ -196,25 +196,23 @@ target is refined, each with its own cell's print
   its coded cells 0.96–1.10× (0.80–1.03×).
 
 Accuracy against ground truth (`photometric_sparse_matrix`, hex `k = 3`,
-720×540, contrast 80, tilt 0/30°, 6 seeds; photometric RMS, projective RMS
-of seed 0 in parentheses):
+720×540, contrast 80, tilt 0/30°, 6 seeds, photometric RMS in pixels):
 
 | outer radius, blur | sparse coded cells | sparse plain cells | fully coded board | plain footprint board |
 |---|---|---|---|---|
-| 17 px, 1.0 | 0.0081–0.0087 (0.075–0.110) | 0.0098–0.0100 (0.090–0.141) | 0.0087–0.0094 (0.080–0.121) | 0.0098–0.0099 (0.082–0.119) |
-| 17 px, 2.5 | 0.0209–0.0217 (0.314–0.358) | 0.0181–0.0196 (0.322–0.335) | 0.0209–0.0216 (0.332–0.414) | 0.0178–0.0192 (0.290–0.352) |
-| 25 px, 1.0 | 0.0065–0.0074 (0.069–0.158) | 0.0079–0.0082 (0.083–0.205) | 0.0066–0.0074 (0.078–0.200) | 0.0078–0.0079 (0.088–0.173) |
-| 25 px, 2.5 (tilt 0) | 0.0157 (0.262) | 0.0153 (0.318) | 0.0161 (0.335) | 0.0166 (0.321) |
+| 17 px, 1.0 | 0.0081–0.0087 | 0.0098–0.0100 | 0.0087–0.0094 | 0.0098–0.0099 |
+| 17 px, 2.5 | 0.0209–0.0217 | 0.0181–0.0196 | 0.0209–0.0216 | 0.0178–0.0192 |
+| 25 px, 1.0 | 0.0065–0.0074 | 0.0079–0.0082 | 0.0066–0.0074 | 0.0078–0.0079 |
+| 25 px, 2.5 (tilt 0) | 0.0157 | 0.0153 | 0.0161 | 0.0166 |
 
 Sparse plain cells match the plain footprint board and sparse coded cells
 the fully coded one. At 25 px, blur 2.5, tilt 30° the sparse board is not
-anchored (too few codes read; the fully coded board is). Under projective
-centres the sparse board's plain cells are 3–6 % worse than the footprint
-board's (`projective_centres_by_origin_study` in `sparse_target_e2e`, 16
-views, tilt 0/30°, blur 1/2): already on
-fit-decode rings (0.227 vs 0.215 px at tilt 0), and under tilt more of them
-come from completion (215 vs 46 of ~1400), whose rings are worse (0.250 px).
-The photometric centres do not show the gap.
+anchored (too few codes read; the fully coded board is). With joint projective centres, sparse plain cells and
+the footprint board have similar RMS in the 16-view
+`projective_centres_by_origin_study` in `sparse_target_e2e` (blur 1/2).
+At 0° their respective errors are 0.0233 and 0.0236 px. At 30° they are
+0.0239 and 0.0242 px, even though 219 of 1,369 sparse plain cells come
+from completion compared with 44 of 1,422 footprint cells.
 
 ### Alternatives rejected
 
@@ -264,9 +262,7 @@ The photometric centres do not show the gap.
 
 Tracked in the [backlog](../backlog.md): the blur-gradient coefficient of the
 filled footprint (ALGO-033; widening the envelope or making it per marker kind
-changes `center_systematic_px` of existing targets), and the projective-centre
-gap of plain cells on a sparse board (ALGO-032; the photometric centres do not
-show it).
+changes `center_systematic_px` of existing targets).
 
 ## Affected Modules
 

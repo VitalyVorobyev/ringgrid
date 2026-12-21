@@ -9,7 +9,6 @@ import json
 from pathlib import Path
 
 import numpy as np
-
 from gen_synth import (
     apply_anisotropic_blur,
     apply_illumination_gradient,
@@ -19,7 +18,7 @@ from gen_synth import (
     undistort_pixel,
     write_png_gray,
 )
-from gen_synth_target import Board, PAPER, ink_marker
+from gen_synth_target import PAPER, Board, ink_marker
 from run_coding_ablation import arm_spec
 
 SIDE = 480
@@ -30,10 +29,10 @@ CAMERA = {
 }
 
 
-def rays(samples):
+def rays(samples, camera):
     coords = (np.arange(SIDE * samples) + 0.5) / samples - 0.5
     x, y = np.meshgrid(coords, coords)
-    u, v = undistort_pixel(CAMERA, x, y)
+    u, v = undistort_pixel(camera, x, y)
     return np.stack((u.ravel(), v.ravel(), np.ones(u.size)))
 
 
@@ -52,14 +51,14 @@ def pose(board, tilt, rng):
     return k @ plane @ center
 
 
-def render(board, h, grid, samples):
+def render(board, h, grid, samples, camera):
     world = np.linalg.inv(h) @ grid
     x, y = (world[:2] / world[2]).reshape(2, SIDE * samples, SIDE * samples)
     canvas = np.full(x.shape, PAPER)
     truth = []
     for (_, _, mx, my), word, marker_id in zip(board.cells, board.codewords, board.ids):
         u, v = project_point(h, mx, my)
-        ix, iy = distort_pixel(CAMERA, u, v)
+        ix, iy = distort_pixel(camera, u, v)
         truth.append(
             {
                 "id": marker_id,
@@ -94,16 +93,29 @@ def main():
     parser.add_argument("out", type=Path)
     parser.add_argument("--samples", type=int, default=3)
     parser.add_argument("--seed", type=int, default=45317)
+    parser.add_argument(
+        "--no-distortion",
+        action="store_true",
+        help="Render a pinhole control with the same poses",
+    )
+    parser.add_argument(
+        "--repeats", type=int, default=3, help="Independent poses per tilt"
+    )
     args = parser.parse_args()
+    if args.samples < 1 or args.repeats < 1:
+        parser.error("--samples and --repeats must be positive")
+    camera = CAMERA.copy()
+    if args.no_distortion:
+        camera["distortion"] = dict.fromkeys(CAMERA["distortion"], 0.0)
     spec = arm_spec("C")
     spec["lattice"].update(rows=7, cols=7)
     board = Board(spec)
-    grid = rays(args.samples)
+    grid = rays(args.samples, camera)
     args.out.mkdir(parents=True, exist_ok=False)
-    for i, tilt in enumerate([0, 15, 30, 45] * 3):
+    for i, tilt in enumerate([0, 15, 30, 45] * args.repeats):
         seed = args.seed + i
         h = pose(board, tilt, np.random.RandomState(seed))
-        image, truth = render(board, h, grid, args.samples)
+        image, truth = render(board, h, grid, args.samples, camera)
         for blur in [1, 2, 3]:
             folder = args.out / str(blur)
             folder.mkdir(exist_ok=True)
@@ -113,16 +125,16 @@ def main():
             gray = apply_noise(apply_illumination_gradient(gray, rng), rng, 0.01)
             name = f"img_{i:04d}.png"
             write_png_gray(str(folder / name), gray)
-            gt = dict(
-                seed=seed,
-                image_file=name,
-                markers=truth,
-                camera=CAMERA,
-                tilt_deg=tilt,
-                blur_px=blur,
-                homography=h.tolist(),
-                target="target.json",
-            )
+            gt = {
+                "seed": seed,
+                "image_file": name,
+                "markers": truth,
+                "camera": camera,
+                "tilt_deg": tilt,
+                "blur_px": blur,
+                "homography": h.tolist(),
+                "target": "target.json",
+            }
             (folder / f"gt_{i:04d}.json").write_text(json.dumps(gt))
 
 

@@ -135,12 +135,12 @@ a saturated glare blob and σ = 2 noise. Centre RMS / p95 over decoded markers
 
 | blur σ | contrast | projective-center | photometric |
 |---:|---:|---:|---:|
-| 0.8 | 40 | 0.085 / 0.148 | 0.014 / 0.023 |
-| 1.5 | 40 | 0.140 / 0.230 | 0.023 / 0.040 |
-| 0.8 | 80 | 0.069 / 0.109 | 0.008 / 0.015 |
-| 1.5 | 80 | 0.095 / 0.120 | 0.013 / 0.022 |
-| 2.5 | 80 | 0.220 / 0.401 | 0.027 / 0.047 |
-| 3.0 | 80 | 0.409 / 1.131 | 0.038 / 0.067 |
+| 0.8 | 40 | 0.036 / 0.057 | 0.014 / 0.023 |
+| 1.5 | 40 | 0.080 / 0.108 | 0.023 / 0.040 |
+| 0.8 | 80 | 0.020 / 0.031 | 0.008 / 0.015 |
+| 1.5 | 80 | 0.037 / 0.055 | 0.013 / 0.022 |
+| 2.5 | 80 | 0.099 / 0.190 | 0.027 / 0.047 |
+| 3.0 | 80 | 0.168 / 0.323 | 0.038 / 0.067 |
 
 At contrast 80 and blur 3, projective and photometric outputs include 959
 and 991 of 1,001 visible markers respectively. At blur 4, counts fall to
@@ -161,18 +161,19 @@ coded rect (14 mm, band 3.7–5.1 mm), plain hex with and without origin dots
 with a thin 1 mm annulus; each detected with its own target. 720×540, clean
 illumination gradient, σ = 2 noise, no glare; 6 noise seeds per cell; marker
 outer radius 8/17/33 px × blur 0.8/1.5/3 × contrast 40/80 × tilt 0/20/30°.
-Medium and large markers (17 and 33 px), blur ≤ 3, cells where markers are
-detected:
+The table covers the photometric fit on detected medium and large markers
+(17 and 33 px outer radius) at blur ≤ 3. For the default estimator see
+[the joint fit study](joint-rims.md).
 
-| kind | projective RMS | photometric RMS median / max | scatter ratio |
-|---|---|---|---|
-| coded hex | 0.07–0.87 | 0.012 / 0.045 | 0.91–1.61 |
-| coded rect | 0.06–0.82 | 0.012 / 0.246 | 0.81–1.59 |
-| plain hex, dots | 0.06–0.87 | 0.016 / 0.034 | 0.95–1.38 |
-| plain hex, no dots | 0.06–1.29 | 0.016 / 0.042 | 0.95–1.24 |
-| plain rect, dots | 0.05–0.88 | 0.015 / 0.024 | 0.94–1.55 |
-| plain rect, no dots | 0.05–1.12 | 0.015 / 0.024 | 0.94–1.53 |
-| plain rect, thin | 0.07–0.59 | 0.014 / 0.028 | 0.97–1.43 |
+| kind | photometric RMS median / max | scatter ratio |
+|---|---|---|
+| coded hex | 0.012 / 0.045 | 0.91–1.61 |
+| coded rect | 0.012 / 0.246 | 0.81–1.59 |
+| plain hex, dots | 0.016 / 0.034 | 0.95–1.38 |
+| plain hex, no dots | 0.016 / 0.042 | 0.95–1.24 |
+| plain rect, dots | 0.015 / 0.024 | 0.94–1.55 |
+| plain rect, no dots | 0.015 / 0.024 | 0.94–1.53 |
+| plain rect, thin | 0.014 / 0.028 | 0.97–1.43 |
 
 Cells outside the acceptance (RMS ≤ 0.05 px, scatter ratio 0.8–1.25):
 
@@ -902,39 +903,39 @@ least 300 commonly scored markers (ranks arms; not a physical quantity):
 
 | slice | method | C | P1 | P2 |
 |---|---|---|---|---|
-| all (26) | projective-center | 0.085 | 0.081 | 0.084 |
+| all (26) | projective-center | 0.055 | 0.050 | 0.048 |
 | all (26) | photometric | 0.055 | 0.052 | 0.054 |
-| frontal (13) | projective-center | 0.061 | 0.058 | 0.066 |
+| frontal (13) | projective-center | 0.052 | 0.049 | 0.048 |
 | frontal (13) | photometric | 0.050 | 0.049 | 0.050 |
-| tilted (13) | projective-center | 0.119 | 0.112 | 0.106 |
+| tilted (13) | projective-center | 0.059 | 0.051 | 0.048 |
 | tilted (13) | photometric | 0.060 | 0.056 | 0.058 |
-| D ≥ 24, blur ≤ 1 (12) | projective-center | 0.077 | 0.075 | 0.079 |
+| D ≥ 24, blur ≤ 1 (12) | projective-center | 0.051 | 0.049 | 0.046 |
 | D ≥ 24, blur ≤ 1 (12) | photometric | 0.054 | 0.057 | 0.057 |
-| blur ≥ 2 (10) | projective-center | 0.096 | 0.090 | 0.090 |
+| blur ≥ 2 (10) | projective-center | 0.055 | 0.048 | 0.046 |
 | blur ≥ 2 (10) | photometric | 0.050 | 0.045 | 0.044 |
 
 On the same sweep with unbalanced conics and separable blur the coded
 projective RMS is 0.152 overall, 0.214 tilted and 0.289 at blur ≥ 2.
 Photometric RMS is 0.059, 0.067 and 0.053 respectively. Both runs qualify
 the same 26 conditions. Marker sets can change between runs. See the
-[distorted camera experiment](center-validation.md) for paired comparisons
+[joint fit study](joint-rims.md) for paired comparisons
 between estimators on identical markers and confidence intervals.
 
 Paired RMS ratios, `projective-center` (significance counts for C/P1 and C/P2)
 
 | slice | C/P1 | C/P2 | P1/P2 | conditions (sig<1 / sig>1 for C/P1, C/P2) |
 |---|---|---|---|---|
-| all | 1.06 [1.05, 1.07]* | 1.02 [1.00, 1.03]* | 0.96 [0.95, 0.97]* | 26 (1/16, 11/7) |
-| D=16 | 1.16 [1.11, 1.22]* | 1.05 [1.00, 1.10] | 0.90 [0.88, 0.92]* | 4 (0/4, 1/1) |
-| D=24 | 1.04 [1.03, 1.05]* | 1.01 [0.99, 1.03] | 0.97 [0.95, 0.99]* | 6 (0/4, 3/2) |
-| D=32 | 1.04 [1.02, 1.05]* | 0.99 [0.97, 1.02] | 0.96 [0.94, 0.99]* | 8 (0/3, 3/2) |
-| D=48 | 1.05 [1.02, 1.07]* | 1.03 [1.00, 1.06] | 0.98 [0.97, 1.00]* | 8 (1/5, 4/2) |
-| blur=0.5 | 1.07 [1.05, 1.10]* | 1.00 [0.97, 1.03] | 0.93 [0.92, 0.94]* | 8 (0/6, 3/1) |
-| blur=1.0 | 1.03 [1.02, 1.04]* | 0.97 [0.96, 0.99]* | 0.95 [0.93, 0.96]* | 8 (0/3, 3/1) |
-| blur=2.0 | 1.03 [1.02, 1.04]* | 1.00 [0.98, 1.03] | 0.97 [0.95, 0.99]* | 6 (1/4, 3/3) |
-| blur=3.0 | 1.13 [1.08, 1.19]* | 1.17 [1.10, 1.26]* | 1.04 [0.99, 1.09] | 4 (0/3, 2/2) |
-| pose=frontal | 1.05 [1.05, 1.06]* | 0.93 [0.91, 0.94]* | 0.88 [0.87, 0.89]* | 13 (0/8, 9/2) |
-| pose=tilted | 1.06 [1.04, 1.09]* | 1.12 [1.09, 1.15]* | 1.05 [1.03, 1.07]* | 13 (1/8, 2/5) |
+| all | 1.10 [1.08, 1.12]* | 1.15 [1.13, 1.17]* | 1.05 [1.04, 1.05]* | 26 (2/19, 4/20) |
+| D=16 | 1.18 [1.09, 1.28]* | 1.12 [1.03, 1.21]* | 0.95 [0.93, 0.97]* | 4 (0/4, 2/2) |
+| D=24 | 1.07 [1.06, 1.07]* | 1.11 [1.10, 1.13]* | 1.04 [1.03, 1.06]* | 6 (0/6, 0/6) |
+| D=32 | 1.13 [1.09, 1.17]* | 1.28 [1.24, 1.32]* | 1.13 [1.11, 1.15]* | 8 (1/5, 0/8) |
+| D=48 | 1.06 [1.04, 1.09]* | 1.08 [1.05, 1.11]* | 1.02 [1.00, 1.03]* | 8 (1/4, 2/4) |
+| blur=0.5 | 1.14 [1.08, 1.20]* | 1.17 [1.10, 1.23]* | 1.03 [1.01, 1.04]* | 8 (0/6, 2/6) |
+| blur=1.0 | 1.03 [1.02, 1.03]* | 1.08 [1.06, 1.09]* | 1.05 [1.04, 1.06]* | 8 (2/5, 2/6) |
+| blur=2.0 | 1.09 [1.08, 1.10]* | 1.17 [1.15, 1.19]* | 1.07 [1.06, 1.09]* | 6 (0/4, 0/5) |
+| blur=3.0 | 1.22 [1.18, 1.25]* | 1.26 [1.22, 1.30]* | 1.03 [1.01, 1.06]* | 4 (0/4, 0/3) |
+| pose=frontal | 1.05 [1.04, 1.06]* | 1.09 [1.08, 1.10]* | 1.03 [1.02, 1.05]* | 13 (2/8, 4/7) |
+| pose=tilted | 1.16 [1.12, 1.20]* | 1.22 [1.18, 1.26]* | 1.06 [1.04, 1.07]* | 13 (0/11, 0/13) |
 
 Paired RMS ratios, `photometric`
 
@@ -953,8 +954,8 @@ Paired RMS ratios, `photometric`
 | pose=tilted | 1.06 [1.04, 1.08]* | 1.03 [1.01, 1.05]* | 0.97 [0.96, 0.98]* | 13 (5/7, 4/5) |
 
 Filling the code band (P1) reduces the geometric mean projective error by
-about 6% and photometric error by about 5% relative to C. A thin ring (P2)
-is better under tilt and worse in frontal views for the projective method.
+about 9% and photometric error by about 5% relative to C. A thin ring (P2)
+has lower aggregate projective error in both frontal and tilted views.
 P1 and C share outer and hole edges. Comparing P1 and P2 also changes the
 inked footprint.
 
@@ -968,12 +969,12 @@ Projective centres
 
 | arm | slice | S/C, coded cells | S/P1, plain cells | conditions (coded, plain) |
 |---|---|---|---|---|
-| S2 | all | 1.00 [0.98, 1.02] | 1.02 [1.01, 1.03]* | 26, 26 |
-| S2 | pose=frontal | 1.00 [0.99, 1.01] | 1.01 [1.01, 1.02]* | 13, 13 |
-| S2 | pose=tilted | 1.00 [0.95, 1.04] | 1.02 [1.01, 1.04]* | 13, 13 |
-| S3 | all | 0.99 [0.98, 1.00] | 1.03 [1.02, 1.04]* | 18, 26 |
-| S3 | pose=frontal | 1.00 [0.99, 1.01] | 1.01 [1.01, 1.02]* | 11, 13 |
-| S3 | pose=tilted | 0.98 [0.95, 1.01] | 1.05 [1.04, 1.07]* | 7, 13 |
+| S2 | all | 1.00 [1.00, 1.01] | 1.00 [1.00, 1.00] | 26, 26 |
+| S2 | pose=frontal | 1.00 [1.00, 1.01] | 1.00 [1.00, 1.00]* | 13, 13 |
+| S2 | pose=tilted | 1.00 [0.99, 1.01] | 1.00 [1.00, 1.00] | 13, 13 |
+| S3 | all | 0.97 [0.94, 1.01] | 1.00 [1.00, 1.00]* | 18, 26 |
+| S3 | pose=frontal | 1.00 [0.99, 1.01] | 1.00 [1.00, 1.00] | 11, 13 |
+| S3 | pose=tilted | 0.94 [0.86, 1.01] | 1.00 [1.00, 1.01]* | 7, 13 |
 
 Photometric centres
 
@@ -997,8 +998,8 @@ Recall and anchoring for projective centres across all 32 conditions
 | S3 | 320 | 101 | 0.828 | 9338 | 0 | 0 |
 
 The sparse boards' coded cells have similar RMS to C. Their plain cells
-have 2–3% higher projective RMS than P1 overall. The photometric ratios
-round to 1.00. Sparse coding primarily costs anchoring coverage. The board
+have nearly the same RMS as P1, with overall ratios rounding to 1.00
+for both methods. Sparse coding primarily costs anchoring coverage. The board
 was unresolved on 58 images for C, 77 for S2 and 101 for S3, compared with
 zero for P1 and one for P2. Unlabelled markers are excluded from the RMS.
 See [anchoring](anchoring.md#sparse-coded-targets).

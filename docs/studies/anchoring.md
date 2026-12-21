@@ -529,10 +529,10 @@ Known costs:
   coefficient of the filled footprint exceeds the envelope's by up to 12 % in
   9 of 17 cells; the total error covariance still covers the error).
 
-What sparsity does not cost: centre precision. A sparse board's coded cells
-match a fully coded board's under both refinement methods (S/C 0.99–1.02); its
-plain cells match a uniform plain board's under `photometric` (S/P1
-1.00–1.01) and are 3–4 % worse under `projective-center`. The benefit of sparse
+In the [centre sweep](center-precision.md#sparse-boards), the overall
+sparse-to-uniform RMS ratios for plain cells round to 1.00 under both
+methods. For coded cells the overall ratios range from 0.97 to 1.00.
+The benefit of sparse
 coding is capacity; the cost is that a view must show about 3k x 3k cells to be
 placed.
 

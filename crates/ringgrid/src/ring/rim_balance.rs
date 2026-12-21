@@ -81,6 +81,12 @@ fn balanced(
     })
 }
 
+/// Width is the full ramp, roughly 2.5 sigma. Stay within a quarter
+/// of the hole radius and leave half a pixel for the secant.
+pub(super) fn paper_offset(width: f64, hole_minor: f64) -> f64 {
+    (0.45 * width - 0.55).clamp(0.0, 0.25 * hole_minor)
+}
+
 /// The two translations must both be supported by image evidence.
 /// On a sharp, nearly circular ring the original fit is already precise.
 /// Increase the influence of balancing with edge width and foreshortening.
@@ -94,9 +100,7 @@ pub(crate) fn refine(
     let weight = ((width - 1.8) / 1.5)
         .max((outer.aspect_ratio() - 1.0) * 8.0)
         .clamp(0.25, 1.0);
-    // Width is the full ramp, roughly 2.5 sigma. Stay within a quarter
-    // of the hole radius and leave half a pixel for the secant.
-    let offset = (0.45 * width - 0.55).clamp(0.0, 0.25 * inner.b);
+    let offset = paper_offset(width, inner.b);
     let update = |rim: &Ellipse, polarity| {
         let fit = balanced(sampler, rim, offset, polarity)?;
         Some(Ellipse {

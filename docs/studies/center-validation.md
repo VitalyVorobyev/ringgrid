@@ -6,6 +6,11 @@ diameter and layout. This experiment holds nominal diameter at 32 px,
 integrates over each pixel, and varies blur, tilt and camera information on
 the same images. All tables report pixels unless noted.
 
+This study isolates the conic seed and the separate photometric estimator.
+All projective rows here stop at the seed, with the post-grid update
+disabled. See [joint fitting of both rims](joint-rims.md) for the default
+detector's measured accuracy, recall and runtime.
+
 ## Where the error enters
 
 - The conic solver recovers exact projected centres to within 0.0001 px in
@@ -203,6 +208,10 @@ for variant in base only projective both; do
         *) root="$PWD" ;;
     esac
     (cd "$root" && git ls-files -z --cached --others --exclude-standard | tar -cf - --null -T -) | (cd "$src" && tar -xf -)
+    # Isolate the pre-grid estimate in the two balanced builds.
+    if [ "$root" = "$PWD" ]; then
+        sed -i.bak '/super::joint_center::refine(gray, config, mapper, &mut result);/d' "$src/crates/ringgrid/src/pipeline/photometric.rs"
+    fi
     if [ "$variant" = only ]; then cp "$photo" "$src/$photo"; fi
     if [ "$variant" = projective ]; then cp "$BASE/$photo" "$src/$photo"; fi
     (cd "$src" && cargo build --release -p ringgrid-cli --bin ringgrid-dev)

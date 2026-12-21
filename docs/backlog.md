@@ -51,15 +51,6 @@ goes to `CHANGELOG.md`, and a measured negative result to
   existing targets and the golden photometric snapshots. Evidence:
   [centre precision](studies/center-precision.md#κ-the-blur-gradient-coefficient).
 
-- `ALGO-032` · P3 — **Projective-centre gap of plain cells on a sparse
-  board.** Under `projective-center` a sparse board's plain cells have 3–4 %
-  higher centre RMS than the same cells of a uniform plain board (S2 / P1
-  1.03, S3 / P1 1.04; 1.05–1.06 tilted), with identical ink; under
-  `photometric` the gap is 0–1 %. S and P1 differ in neighbouring code bands
-  and origin dots; separate the two before deciding whether detection should
-  treat plain cells of a coded target differently. Evidence:
-  [centre precision](studies/center-precision.md#sparse-boards).
-
 - `DOCS-004` · P3 — **A k = 4 example recipe.** Validation and the generator
   accept k = 4 everywhere; the shipped examples stop at `*_coded_k3`. Add
   `*_coded_k4` (a copy of the k = 3 recipe with the period changed) and its

@@ -31,6 +31,8 @@ the whole circumference instead of being read from one corner.
 is not the centre of the fitted ellipse. A marker has two concentric rings,
 and a pair of ideal conics determines the true projected centre exactly, without
 camera intrinsics ([projective centre](math.md#projective-centre-recovery)).
+With a board homography the detector uses the plane's vanishing line to
+constrain a shared centre fitted to the brightness profiles of both rims.
 For defocused images an opt-in [photometric fit](photometric.md) of the whole
 blurred marker goes further: on blurred synthetic views it locates centres to
 0.008–0.038 px RMS at contrast 80 and blur σ 0.8–3 px, and it reports

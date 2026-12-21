@@ -17,3 +17,4 @@ pub(crate) const MAD_TO_SIGMA: f64 = 1.4826;
 
 pub use edge_sample::EdgeSampleConfig;
 pub use outer_estimate::OuterEstimationConfig;
+pub(crate) mod joint;

@@ -9,6 +9,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.20.2] - 2026-12-21
+
+### Changed
+
+- The default projective estimator jointly fits both rims using the board
+  vanishing line. On matched synthetic 32 px rings with lens distortion,
+  RMS fell from 0.141 to 0.027 px without calibration and from 0.132 to
+  0.027 px with calibration. Labels and counts stayed fixed. Strong glare
+  under heavy blur still produces larger errors. See the
+  [joint fit study](docs/studies/joint-rims.md).
+
 ## [0.20.1] - 2026-12-21
 
 ### Changed

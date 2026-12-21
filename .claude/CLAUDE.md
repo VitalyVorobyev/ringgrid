@@ -266,9 +266,11 @@ Single-choice selector `DetectConfig::circle_refinement` (`CircleRefinementMetho
 
 CLI (both `ringgrid` and `ringgrid-dev`): `--refine {none,projective-center,photometric}`; when absent the config/default applies. `ringgrid-dev` keeps `--circle-refine-method` as an alias (tools use it).
 
-Projective center correction is applied once per marker: before grid labeling for fit-decode markers, and after completion for newly refitted markers only. Logic is in `pipeline/finalize/`.
+The conic seed is computed once per marker: before grid labeling for fit-decode markers, and after completion for newly refitted markers only. Logic is in `pipeline/finalize/`.
 
-`Photometric` runs on top of projective-center correction: a per-marker fit of the blurred printed pattern (`ring/photometric_center.rs`, stage wrapper `detector/photometric_refine.rs`). It is opt-in because it costs milliseconds per marker, and it is the pipeline's last stage (`pipeline/photometric.rs`): `detect_into` in `pipeline/run.rs` (behind `detect` and the `study` variant) runs it exactly once per `Detector` call, on the finished result (after adaptive candidate selection, never per pass/tier/candidate), then refits the final homography and its `RansacStats` from the refined centers via finalize's `phase_final_h`. Its research-only API (per-pixel residuals, covariance diagnostics) is behind the non-default `study` cargo feature.
+After applying the output contract, `ProjectiveCenter` uses the final homography's vanishing line to fit one physical center to both rims (`pipeline/joint_center.rs`, `ring/joint.rs`). A failed fit preserves the seed. Successful updates trigger a homography refit.
+
+`Photometric` starts from the same conic seed and uses its own final estimator, a per-marker fit of the blurred printed pattern (`ring/photometric_center.rs`, stage wrapper `detector/photometric_refine.rs`). It is opt-in because it costs milliseconds per marker, and it is the pipeline's last stage (`pipeline/photometric.rs`): `detect_into` in `pipeline/run.rs` (behind `detect` and the `study` variant) runs it exactly once per `Detector` call, on the finished result (after adaptive candidate selection, never per pass/tier/candidate), then refits the final homography and its `RansacStats` from the refined centers via finalize's `phase_final_h`. Its research-only API (per-pixel residuals, covariance diagnostics) is behind the non-default `study` cargo feature.
 
 ## Camera / Distortion Support
 

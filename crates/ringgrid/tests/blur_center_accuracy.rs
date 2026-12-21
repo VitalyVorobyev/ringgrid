@@ -189,6 +189,21 @@ fn photometric_centres_meet_accuracy_targets() {
     }
 }
 
+/// A strong off-centre reflection breaks opposite-pair symmetry. Keep
+/// coverage high so dropping the glare-affected rings cannot pass the test.
+#[test]
+fn joint_rims_under_tilt_and_glare() {
+    let board = BoardRaster::new(wide_code_print());
+    let scene = render(&board, &SceneSpec::with_contrast(1.5, 30., 2, 80.));
+    let result = detector(CircleRefinementMethod::ProjectiveCenter)
+        .detect(&scene.image)
+        .unwrap();
+    let stats = score(&scene, &board.target, &result.detected_markers, false);
+    assert_eq!(stats.n_wrong_id, 0);
+    assert!(stats.n_decoded >= 165, "decoded {}", stats.n_decoded);
+    assert!(stats.rms() < 0.05, "RMS {} px", stats.rms());
+}
+
 #[test]
 #[ignore = "benchmark; run in release with --ignored --nocapture"]
 fn blur_center_benchmark() {

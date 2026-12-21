@@ -105,9 +105,11 @@ For a plain board without dots, gate on
 
 ## Centre accuracy
 
-The default centre (`ProjectiveCenter`) comes from the fitted inner and outer
-ellipses. The detector balances opposite points on both rims to reduce
-the bias from blurred code sectors. `CircleRefinementMethod::Photometric`
+The default estimator (`ProjectiveCenter`) starts from the fitted inner and
+outer ellipses. Once the board pose is available, it fits one physical centre
+to the brightness profiles of both rims. Each rim has its own perspective
+offset. If the fit lacks support, the detector keeps the initial estimate.
+`CircleRefinementMethod::Photometric`
 fits each marker's pixels with a model of the blurred print (Gaussian PSF,
 affine illumination, a local board-to-image map) and reports the centre with a
 2 × 2 covariance (`m.photometric()`). Centre RMS / p95 in px over decoded
@@ -117,9 +119,9 @@ gradient, a glare blob, contrast 80 grey levels, noise σ = 2).
 
 | blur σ (px) | projective centre | photometric |
 |---:|---:|---:|
-| 0.8 | 0.069 / 0.109 | 0.008 / 0.015 |
-| 1.5 | 0.095 / 0.120 | 0.013 / 0.022 |
-| 3.0 | 0.409 / 1.131 | 0.038 / 0.067 |
+| 0.8 | 0.020 / 0.031 | 0.008 / 0.015 |
+| 1.5 | 0.037 / 0.055 | 0.013 / 0.022 |
+| 3.0 | 0.168 / 0.323 | 0.038 / 0.067 |
 
 ![An enlarged coded and plain marker with fitted ellipses and the projective and photometric centres](book/src/assets/marker-zoom.png)
 

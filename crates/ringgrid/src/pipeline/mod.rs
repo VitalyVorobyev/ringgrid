@@ -23,6 +23,7 @@ mod axis_ratio_filter;
 mod finalize;
 mod fit_decode;
 mod geometric_verify;
+mod joint_center;
 mod lattice_basis;
 mod photometric;
 mod prelude;

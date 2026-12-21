@@ -174,9 +174,34 @@ If either update is unreliable, the solver uses the original ellipses.
 With balanced rims, the detector blends the conic solution toward the
 midpoint of the two adjusted ellipse centres as the edge width grows
 relative to the hole. This reduces sensitivity to unequal edge errors.
-It can leave some perspective bias under strong tilt. The reported
-ellipses retain their original fits. The optional [photometric fit](photometric.md)
-uses image intensities and the printed pattern for a further correction.
+This seed can retain perspective bias because the two ellipse centres
+move in the same direction under tilt.
+
+**Joint fit after board detection.** The default estimator uses the board
+homography to compute the vanishing line `l = H⁻ᵀ (0,0,1)ᵀ`. For each measured
+ellipse with centre `e` and axis matrix `A = R diag(a,b)`, its pole is
+
+```text
+p = e − A Aᵀ l.xy / (l · [e,1]).
+```
+
+Holding the axes and this offset fixed, the detector solves for one physical
+centre `p` using 48 opposing sample pairs per rim. It samples along the
+ellipse normals on the paper side. A shared illumination gradient accounts
+for brightness differences across the patch. The fit reduces its influence
+when the estimated ramp is small relative to the edge slopes.
+
+In the presence of a smooth residual
+warp it also corrects the displacement common to opposite samples using
+local curvature estimated from board residuals. The board supplies geometry.
+The pixels of each ring determine its centre.
+
+The fit runs in the homography's frame and samples the original image
+through the pixel mapper when needed. Missing geometry, insufficient edge
+support or an unstable solution leaves the seed in place. The detector
+refits the homography after centre updates. Reported ellipses keep their
+original fits. The optional [photometric fit](photometric.md) starts from
+the same seed and fits the printed pattern over the entire patch.
 
 ## Division distortion model
 

@@ -11,10 +11,12 @@
 pub enum CircleRefinementMethod {
     /// Disable center correction.
     None,
-    /// Run projective-center recovery from inner/outer conics.
+    /// Recover the projective center from the inner and outer conics.
+    /// With a board homography, jointly refine their common physical center
+    /// on the retained markers. Unsupported fits keep the conic estimate.
     #[default]
     ProjectiveCenter,
-    /// Projective-center recovery, then a per-marker photometric fit of the
+    /// Conic recovery, then a per-marker photometric fit of the
     /// blurred marker pattern for every marker with a board position — a
     /// decoded id on a coded target, a lattice label on a plain one — on any
     /// lattice, whenever the result has a board homography.

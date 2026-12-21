@@ -90,6 +90,24 @@ change also lowers supplied RMS from .0251 to .0206 and uncalibrated RMS
 from .0490 to .0448. Paired populations vary between rows. Subtracting
 rows would confound estimator changes with which labels survived.
 
+### Comparing the two output modes on identical markers
+
+Intersect the candidate projective and candidate photometric outputs using
+the same matcher and weighting. This asks how much accuracy the additional
+fit buys on rings that both modes return with the correct ID. The last
+column is the paired 95% interval for photometric minus projective RMS.
+
+| Camera | Common | Projective | Photometric | 95% interval for Δ |
+|---|---:|---:|---:|---:|
+| Supplied | 1100 | .1402 | .0189 | [−.1730, −.0822] |
+| Raw | 1112 | .1337 | .0560 | [−.1173, −.0434] |
+| Self | 1106 | .1361 | .0274 | [−.1468, −.0743] |
+| Uncalibrated | 2218 | .1349 | .0441 | [−.1302, −.0552] |
+
+These are synthetic same-ring comparisons. A comparison with chessboard
+corners would need matched image formation, feature scale, coverage, pose
+and error definitions.
+
 ### Difficult cases and coverage
 
 Pooled RMS within each slice. Peripheral means more than 130 px from the

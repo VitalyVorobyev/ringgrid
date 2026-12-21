@@ -106,28 +106,29 @@ For a plain board without dots, gate on
 ## Centre accuracy
 
 The default centre (`ProjectiveCenter`) comes from the fitted inner and outer
-ellipses. Under defocus the blurred code sectors bias those edges, and the
-error does not average out across markers. `CircleRefinementMethod::Photometric`
+ellipses. The detector balances opposite points on both rims to reduce
+the bias from blurred code sectors. `CircleRefinementMethod::Photometric`
 fits each marker's pixels with a model of the blurred print (Gaussian PSF,
 affine illumination, a local board-to-image map) and reports the centre with a
 2 × 2 covariance (`m.photometric()`). Centre RMS / p95 in px over decoded
-markers, on synthetic 720 × 540 frames of the default hex board (≈ 33 px
-markers, tilts 0–30°, an illumination gradient, a glare blob, contrast 80 grey
-levels, noise σ = 2):
+markers for each method, on synthetic 720 × 540 frames of the default hex
+board (0.84 mm strokes, ≈ 33 px markers, tilts 0–30°, an illumination
+gradient, a glare blob, contrast 80 grey levels, noise σ = 2).
 
 | blur σ (px) | projective centre | photometric |
 |---:|---:|---:|
-| 0.8 | 0.614 / 0.924 | 0.008 / 0.014 |
-| 1.5 | 0.715 / 1.095 | 0.013 / 0.022 |
-| 3.0 | 0.736 / 1.387 | 0.040 / 0.073 |
+| 0.8 | 0.069 / 0.109 | 0.008 / 0.015 |
+| 1.5 | 0.095 / 0.120 | 0.013 / 0.022 |
+| 3.0 | 0.409 / 1.131 | 0.038 / 0.067 |
 
 ![An enlarged coded and plain marker with fitted ellipses and the projective and photometric centres](book/src/assets/marker-zoom.png)
 
 ## Performance
 
-On a 720 × 540 frame with 110 markers (12-core Apple M4 Pro, release build):
-a single pass takes 30 ms, the adaptive scale search 60 ms, and adaptive
-search with photometric refinement 229 ms. The `parallel` cargo feature runs
+On a 720 × 540 frame of the coded hex target, a fixed-scale pass took
+31 ms with projective centres and 278 ms with photometric refinement
+(median of 12 warmed runs, Apple M4 Pro, eight workers, release build).
+The passes returned 102 and 110 markers respectively. The `parallel` cargo feature runs
 proposal voting, scale tiers and photometric fits on rayon's thread pool
 (`RAYON_NUM_THREADS` sets its size) with results identical to the sequential
 build; it is on in the CLI, Python and C builds and off in the library default

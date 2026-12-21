@@ -357,8 +357,9 @@ def fit_ellipse_from_points(pts: np.ndarray) -> dict:
 
     Returns dict with cx, cy, a, b, angle.
     """
-    x = pts[:, 0]
-    y = pts[:, 1]
+    # Center before forming fourth moments to avoid cancellation far from the origin.
+    origin = pts.mean(axis=0)
+    x, y = (pts - origin).T
     D = np.column_stack([x*x, x*y, y*y, x, y, np.ones_like(x)])
 
     S = D.T @ D
@@ -371,8 +372,8 @@ def fit_ellipse_from_points(pts: np.ndarray) -> dict:
     try:
         S22_inv = np.linalg.inv(S22)
     except np.linalg.LinAlgError:
-        cx = float(np.mean(x))
-        cy = float(np.mean(y))
+        cx = float(origin[0])
+        cy = float(origin[1])
         return {"cx": cx, "cy": cy, "a": 1.0, "b": 1.0, "angle": 0.0}
 
     M = S11 - S12 @ S22_inv @ S12.T
@@ -390,8 +391,8 @@ def fit_ellipse_from_points(pts: np.ndarray) -> dict:
                 best_idx = i
 
     if best_idx is None:
-        cx = float(np.mean(x))
-        cy = float(np.mean(y))
+        cx = float(origin[0])
+        cy = float(origin[1])
         return {"cx": cx, "cy": cy, "a": 1.0, "b": 1.0, "angle": 0.0}
 
     a1 = eigvecs[:, best_idx].real
@@ -401,10 +402,10 @@ def fit_ellipse_from_points(pts: np.ndarray) -> dict:
     A, B, C, D_c, E, F = coeffs
     denom = B**2 - 4*A*C
     if abs(denom) < 1e-15:
-        return {"cx": float(np.mean(x)), "cy": float(np.mean(y)), "a": 1.0, "b": 1.0, "angle": 0.0}
+        return {"cx": float(origin[0]), "cy": float(origin[1]), "a": 1.0, "b": 1.0, "angle": 0.0}
 
-    cx_e = (2*C*D_c - B*E) / (-denom)
-    cy_e = (2*A*E - B*D_c) / (-denom)
+    cx_e = (2*C*D_c - B*E) / denom
+    cy_e = (2*A*E - B*D_c) / denom
 
     # Rotation angle
     if abs(A - C) < 1e-15:
@@ -420,12 +421,12 @@ def fit_ellipse_from_points(pts: np.ndarray) -> dict:
     f_prime = A*cx_e**2 + B*cx_e*cy_e + C*cy_e**2 + D_c*cx_e + E*cy_e + F
 
     if abs(f_prime) < 1e-15 or lam1 == 0 or lam2 == 0:
-        return {"cx": cx_e, "cy": cy_e, "a": 1.0, "b": 1.0, "angle": angle}
+        return {"cx": origin[0] + cx_e, "cy": origin[1] + cy_e, "a": 1.0, "b": 1.0, "angle": angle}
 
     a_sq = -f_prime / lam1
     b_sq = -f_prime / lam2
     if a_sq <= 0 or b_sq <= 0:
-        return {"cx": cx_e, "cy": cy_e, "a": 1.0, "b": 1.0, "angle": angle}
+        return {"cx": origin[0] + cx_e, "cy": origin[1] + cy_e, "a": 1.0, "b": 1.0, "angle": angle}
 
     semi_a = math.sqrt(a_sq)
     semi_b = math.sqrt(b_sq)
@@ -439,7 +440,7 @@ def fit_ellipse_from_points(pts: np.ndarray) -> dict:
     while angle <= -math.pi / 2:
         angle += math.pi
 
-    return {"cx": float(cx_e), "cy": float(cy_e), "a": float(semi_a), "b": float(semi_b), "angle": float(angle)}
+    return {"cx": float(origin[0] + cx_e), "cy": float(origin[1] + cy_e), "a": float(semi_a), "b": float(semi_b), "angle": float(angle)}
 
 
 def render_board(

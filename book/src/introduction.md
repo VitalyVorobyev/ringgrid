@@ -27,13 +27,13 @@ way round. The detector samples dozens to hundreds of edge points per ring
 and fits an ellipse to all of them at once, so the centre is averaged over
 the whole circumference instead of being read from one corner.
 
-**A centre that perspective does not bias.** The centre of a projected circle
+**Correcting for perspective.** The centre of a projected circle
 is not the centre of the fitted ellipse. A marker has two concentric rings,
-and the pair of conics determines the true projected centre exactly, without
+and a pair of ideal conics determines the true projected centre exactly, without
 camera intrinsics ([projective centre](math.md#projective-centre-recovery)).
 For defocused images an opt-in [photometric fit](photometric.md) of the whole
 blurred marker goes further: on blurred synthetic views it locates centres to
-0.008–0.04 px RMS where edge-based centres err by 0.45–0.74 px, and it reports
+0.008–0.038 px RMS at contrast 80 and blur σ 0.8–3 px, and it reports
 each centre's error covariance.
 
 **Identity without corners.** Coded rings carry one of 893 codewords (2180

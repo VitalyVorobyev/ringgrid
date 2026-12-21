@@ -165,9 +165,18 @@ the eigenvalues are not separated (`min_eig_separation`), the residual exceeds
 `max_selected_residual` (0.25), or the centre moves more than
 `max_correction_shift_px` (by default the marker's nominal diameter).
 
-The projective centre removes the perspective bias but inherits any bias of
-the two ellipses, notably the code-dependent pull of blurred code sectors on
-edge points. The [photometric fit](photometric.md) does not use ellipses.
+For measured ellipses the detector first balances the brightness at 32 pairs
+of opposite points on each rim. Two translation updates use the local slope
+of each edge. Samples are taken on the paper side to reduce interference
+from the code band. Both rims need sufficient support in two dimensions.
+If either update is unreliable, the solver uses the original ellipses.
+
+With balanced rims, the detector blends the conic solution toward the
+midpoint of the two adjusted ellipse centres as the edge width grows
+relative to the hole. This reduces sensitivity to unequal edge errors.
+It can leave some perspective bias under strong tilt. The reported
+ellipses retain their original fits. The optional [photometric fit](photometric.md)
+uses image intensities and the printed pattern for a further correction.
 
 ## Division distortion model
 

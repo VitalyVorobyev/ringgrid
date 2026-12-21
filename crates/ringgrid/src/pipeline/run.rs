@@ -242,7 +242,7 @@ fn detect_premerge(
     timings.fit_decode_ms += duration_ms(fit_decode_start.elapsed());
 
     let finalize_start = Instant::now();
-    let markers = super::finalize::finalize_premerge(fit_markers, config);
+    let markers = super::finalize::finalize_premerge(gray, None, fit_markers, config);
     timings.finalize_ms += duration_ms(finalize_start.elapsed());
     markers
 }

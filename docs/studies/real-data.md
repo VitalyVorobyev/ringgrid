@@ -40,49 +40,47 @@ doc names tiles by file name only and reports aggregates.
 
 Runtime is wall clock per CLI process (start-up, PNG load, detection, JSON
 write), strategies run one after another on one machine (Apple M4 Pro, release
-build, the `parallel` feature as the CLIs enable it).
+build, the `parallel` feature as the CLIs enable it). Concurrent validation
+work increased contention. Use the [interleaved measurements](center-validation.md#runtime-and-real-captures) for timing comparisons.
 
 ## Results (102 tiles)
 
 | strategy | decoded IDs | IDs / tile (mean, median) | tiles with 0 IDs | tiles < 10 IDs | top / middle / bottom | runtime / tile (median, max) | total |
 |---|---|---|---|---|---|---|---|
-| **adaptive** | **8299** | 81.4, 97.5 | 0 | 0 | 1568 / 4056 / 2675 | 125 ms, 318 ms | 13.4 s |
-| adaptive + photometric | **8777** | 86.0, 105 | 0 | 0 | 1765 / 4139 / 2873 | 446 ms, 750 ms | 46.1 s |
-| A [20, 56] px | 5890 | 57.8, 86 | 42 | 42 | 642 / 3016 / 2232 | 53 ms, 242 ms | 5.4 s |
-| B [14, 66] px | 4945 | 48.5, 71.5 | 40 | 42 | 346 / 2487 / 2112 | 50 ms, 82 ms | 4.9 s |
-| D per strip | 3520 | 34.5, 0 | 58 | 60 | 323 / 1747 / 1450 | 45 ms, 85 ms | 4.7 s |
+| **adaptive** | 8238 | 80.8, 99.5 | 0 | 0 | 1526 / 4069 / 2643 | 206 ms, 731 ms | 22.4 s |
+| adaptive + photometric | 8804 | 86.3, 105.5 | 0 | 0 | 1780 / 4146 / 2878 | 752 ms, 1529 ms | 81.3 s |
+| A [20, 56] px | 5890 | 57.8, 85.5 | 42 | 42 | 648 / 3003 / 2239 | 79 ms, 197 ms | 7.8 s |
+| B [14, 66] px | 4905 | 48.1, 71.5 | 40 | 42 | 331 / 2490 / 2084 | 73 ms, 144 ms | 7.4 s |
+| D per strip | 3513 | 34.4, 0 | 58 | 60 | 309 / 1766 / 1438 | 67 ms, 137 ms | 7.0 s |
 
 Per strip (sum over six cameras):
 
 | strip | adaptive | adaptive + photometric | A | B | D |
 |---|---:|---:|---:|---:|---:|
-| target_1 | 310 | 338 | 0 | 0 | 0 |
-| target_2 | 467 | 489 | 416 | 441 | 441 |
-| target_3 | 606 | 646 | 563 | 562 | 562 |
-| target_4 | 725 | 768 | 651 | 588 | 588 |
-| target_5 | 760 | 795 | 648 | 468 | 468 |
-| target_6 | 217 | 237 | 0 | 0 | 0 |
-| target_8 | 226 | 253 | 0 | 0 | 0 |
-| target_9 | 184 | 225 | 0 | 0 | 0 |
-| target_10 | 242 | 267 | 0 | 0 | 0 |
-| target_11 | 216 | 241 | 0 | 15 | 15 |
-| target_12 | 219 | 241 | 0 | 0 | 0 |
-| target_14 | 697 | 727 | 613 | 510 | 0 |
-| target_16 | 705 | 728 | 611 | 479 | 479 |
-| target_17 | 640 | 651 | 545 | 450 | 0 |
-| target_18 | 742 | 778 | 649 | 494 | 494 |
-| target_19 | 676 | 689 | 593 | 465 | 0 |
-| target_20 | 667 | 704 | 601 | 473 | 473 |
+| target_1 | 305 | 329 | 0 | 0 | 0 |
+| target_2 | 459 | 495 | 423 | 434 | 434 |
+| target_3 | 600 | 648 | 568 | 558 | 558 |
+| target_4 | 732 | 771 | 662 | 579 | 579 |
+| target_5 | 762 | 803 | 665 | 469 | 469 |
+| target_6 | 210 | 244 | 0 | 0 | 0 |
+| target_8 | 229 | 247 | 0 | 0 | 0 |
+| target_9 | 187 | 217 | 0 | 0 | 0 |
+| target_10 | 238 | 252 | 0 | 0 | 0 |
+| target_11 | 201 | 242 | 0 | 16 | 16 |
+| target_12 | 220 | 238 | 0 | 0 | 0 |
+| target_14 | 707 | 734 | 613 | 498 | 0 |
+| target_16 | 686 | 738 | 595 | 489 | 489 |
+| target_17 | 634 | 666 | 537 | 445 | 0 |
+| target_18 | 739 | 774 | 653 | 498 | 498 |
+| target_19 | 667 | 700 | 593 | 449 | 0 |
+| target_20 | 662 | 706 | 581 | 470 | 470 |
 
-- **Single-pass strategies lose seven whole strips** (1, 6, 8, 9, 10, 11, 12):
-  the marker size there is outside their scale prior. Adaptive finds IDs on
-  every tile; its weakest tiles are `target_9_02` (17), `target_9_01` (20) and
-  `target_12_04` (26).
-- **Photometric refinement** reports 643 IDs the projective adaptive run does
-  not (227 top, 147 middle, 269 bottom; 154 of them without an inner ellipse,
-  which only a photometric centre can report) and drops 165 it reports. It
-  costs 3.6× the runtime: acceptable for offline calibration, not for
-  interactive use.
+- Adaptive finds IDs on every tile. Its weakest three tiles retain 18,
+  22 and 23 IDs. The single-pass strategies have at least 40 empty tiles.
+- Photometric refinement adds 704 IDs (278 top, 131 middle, 295 bottom),
+  including 199 without an inner ellipse, and drops 138. See the
+  [centre comparison](center-validation.md#runtime-and-real-captures)
+  for the effect of added blur on the same IDs.
 
 ## Precision proxies
 
@@ -90,17 +88,18 @@ There is no ground truth, so these are proxies; none can rule out a wrong ID.
 
 - **No duplicate IDs** within a tile, in any strategy.
 - **No ID disagreements between strategies.** Every ring that adaptive and
-  another strategy both report within 3 px carries the same ID: 8092 pairs
-  (photometric), 5695 (A), 4876 (B), 3471 (D), 0 disagreements.
+  another strategy both report within 3 px carries the same ID: 8065 pairs
+  (photometric), 5658 (A), 4825 (B), 3454 (D), 0 disagreements.
 - **Centre consistency (LOO).** For each decoded marker a homography (board mm
   → image px) is fitted to its 8 nearest decoded neighbours (all within 30 mm),
-  leaving the marker out, and the residual of its centre is measured. The
+  using centred coordinates and linear least squares. The residual is
+  measured on the omitted marker. The
   display's pixel snapping floors this proxy, so only gross values count:
 
   | | markers | median | p95 | over 2 px |
   |---|---:|---:|---:|---:|
-  | adaptive | 7911 | 0.38 px | 1.24 px | 59 |
-  | adaptive + photometric | 8503 | 0.22 px | 0.78 px | 19 |
+  | adaptive | 7813 | 0.37 px | 1.22 px | 31 |
+  | adaptive + photometric | 8519 | 0.21 px | 0.73 px | 10 |
 
 - A cubic-warp proxy over 20 neighbours, which absorbs the display's smooth
   curvature, puts the photometric centres at a median 0.047 px
@@ -111,12 +110,12 @@ There is no ground truth, so these are proxies; none can rule out a wrong ID.
 
 ## Known failure modes
 
-1. **Top band.** The top band holds 19 % of the adaptive IDs (1568 of 8299)
+1. **Top band.** The top band holds 19 % of the adaptive IDs (1526 of 8238)
    against 32 % in the bottom band, which is defocused as well. The top band
    also has the lowest contrast (79 against 131 grey levels); contrast and blur
    together are the likely cause (not tested).
 2. **Low tile contrast is not the tile-level factor.** Tile contrast (p98−p2)
-   does not predict the adaptive ID count (r = 0.01); the weakest tiles sit at
+   does not predict the adaptive ID count (r = −0.02); the weakest tiles sit at
    both ends of the contrast range.
 3. **Rings at the image border.** On the skipped `target_0` strip most in-frame
    cells next to a detection that stay missing fail the outer estimate

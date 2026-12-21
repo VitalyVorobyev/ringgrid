@@ -10,12 +10,10 @@
 
 ## Context
 
-Edge-based centres degrade badly under defocus blur: on synthetic 33 px
-markers the projective centre scatters by 0.45–0.74 px RMS at every blur level
-from 0.8 to 3.0 px. The dominant mechanism is the code band: the blurred paper
-sectors move each ray's edge point in or out depending on the neighbouring
-sector's bit, a code- and blur-dependent offset that does not average out
-across markers and that every edge-based estimator shares. Printed boards also
+At contrast 80 on synthetic 33 px markers the projective RMS increases
+from 0.069 px at blur 0.8 to 0.409 px at blur 3.0. Blurred paper
+sectors can move each ray's edge point in or out depending on the
+neighbouring sector's bit. Rim balancing reduces the effect. Printed boards
 do not necessarily follow the nominal stroke width, so a model of the code band
 must use the printed radii
 ([study](../studies/center-precision.md#why-edge-based-centres-fail-under-blur)).

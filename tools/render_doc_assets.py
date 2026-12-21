@@ -509,7 +509,7 @@ def render_targets(cli: Cli, work: Path) -> None:
 
 # ── marker-zoom.png ─────────────────────────────────────────────────────
 
-ZOOM_PANEL_PX = 600  # side of each enlarged marker (an integer zoom of its crop)
+ZOOM_PANEL_PX = 540  # minimum side of each enlarged marker (an integer zoom of its crop)
 DETAIL_PX = 220  # side of each centre detail
 DETAIL_WINDOW_PX = 1.0  # image pixels across a centre detail
 
@@ -588,7 +588,7 @@ def render_marker_zoom(view: View) -> None:
     pairs = [marker_pair(view, coded) for coded in (True, False)]
     half = math.ceil(1.3 * max(max(m["ellipse_outer"]["a"], m["ellipse_outer"]["b"])
                                for m, _ in pairs))
-    zoom = ZOOM_PANEL_PX // (2 * half + 1)
+    zoom = math.ceil(ZOOM_PANEL_PX / (2 * half + 1))
     side = (2 * half + 1) * zoom
 
     pad, gutter = 32, 48

@@ -286,7 +286,7 @@ fn phase_grid_completion(
         .take_while(|m| m.source == DetectionSource::Completion)
         .count();
     if n_refit > 0 {
-        apply_projective_centers(&mut added[..n_refit], config);
+        apply_projective_centers(gray, mapper, &mut added[..n_refit], config);
     }
     let n_added = added.len();
     restore_unreportable(markers, unreportable, &config.target);

@@ -14,7 +14,7 @@ from pathlib import Path
 
 import numpy as np
 
-from run_reference_benchmark import camera_cli_args_from_gt
+from run_synth_eval import camera_cli_args_from_gt
 from score_detect_target import match_by_center
 
 MODES = ("raw", "calibrated", "self")

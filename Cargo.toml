@@ -28,7 +28,7 @@ clap = { version = "4", features = ["derive"] }
 approx = "0.5"
 rand = "0.10"
 png = "0.18"
-projective-grid = "0.15"
+projective-grid = "0.15.1"
 radsym = { version = "0.5", features = ["unsafe-opt"] }
 web-time = "1"
 rayon = "1.10"

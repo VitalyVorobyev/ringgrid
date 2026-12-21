@@ -22,9 +22,9 @@
 //!   (the outer edges of neighbouring markers, origin fiducial dots). Each
 //!   edge contributes a normal-CDF step of its signed image-space distance
 //!   (the board-space distance divided by the local gradient norm); code
-//!   sectors are the product of a radial band and an angular indicator whose
-//!   sector transitions are blurred the same way. A plain marker is the same
-//!   model without a code band.
+//!   sectors use radial and angular steps with a first-order correction
+//!   for correlated blur across their boundaries. A plain marker has no
+//!   code band.
 //! - `B` (paper) and `A` (paper minus ink) are affine in the image, which absorbs
 //!   vignetting and illumination gradients.
 //!
@@ -337,6 +337,34 @@ fn step_curved<const D: bool>(d: f64, s: f64, inv_s: f64, inv_radius: f64) -> St
         slope,
         dlog_sigma: pdf * darg_dls,
         dradius: pdf * darg_dr,
+    }
+}
+
+/// Derivatives of the radial step's slope for the mixed edge term.
+/// The radius derivative includes the change in signed distance.
+struct SlopeGradient {
+    distance: f64,
+    log_sigma: f64,
+    radius: f64,
+}
+
+fn slope_gradient(step: Step, d: f64, edge: &Edge, inv_radius: f64) -> SlopeGradient {
+    let curvature = edge.s * inv_radius;
+    let eps = curvature.min(MAX_EDGE_CURVATURE);
+    let width = 1.0 - 0.25 * eps * eps;
+    let z = d * edge.inv_s;
+    let arg = z * width + 0.5 * eps;
+    let distance = -step.slope * arg * width * edge.inv_s;
+    // d log(slope) / d log(eps), holding z and the leading 1/s fixed.
+    let bend = if curvature <= MAX_EDGE_CURVATURE {
+        -0.5 * eps * (eps / width + arg * (1.0 - z * eps))
+    } else {
+        0.0
+    };
+    SlopeGradient {
+        distance,
+        log_sigma: step.slope * (bend - 1.0) - d * distance,
+        radius: -distance - step.slope * bend * inv_radius,
     }
 }
 
@@ -756,18 +784,23 @@ impl PatternAt<'_> {
             let s2 = s(2);
             let band = s1.value - s2.value;
             if band > 1e-9 || s1.slope != 0.0 || s2.slope != 0.0 {
-                let ang = code.angular::<D>(u, reach_mm, self.reach_sq, &local);
-                out.p -= band * ang.theta;
+                let ang = code.angular::<D>(u, reach_mm, self.reach_sq, &local, g);
+                let db = s1.slope - s2.slope;
+                let cross = &ang.cross;
+                out.p -= band * ang.theta + db * cross.value;
                 if D {
-                    radial_slope -= (s1.slope - s2.slope) * ang.theta;
+                    let q1 = slope_gradient(s1, rho - r[1], &er, self.inv_radii[1]);
+                    let q2 = slope_gradient(s2, rho - r[2], &er, self.inv_radii[2]);
+                    radial_slope -= db * ang.theta + (q1.distance - q2.distance) * cross.value;
+                    radial_dls -= (q1.log_sigma - q2.log_sigma) * cross.value;
                     radial_dls -= (s1.dlog_sigma - s2.dlog_sigma) * ang.theta;
-                    out.dlog_sigma -= band * ang.dlog_sigma;
+                    out.dlog_sigma -= band * ang.dlog_sigma + db * cross.dlog_sigma;
                     for k in 0..2 {
-                        out.grad_y[k] -= band * ang.grad_y[k];
-                        out.d_aniso[k] -= band * ang.d_aniso[k];
+                        out.grad_y[k] -= band * ang.grad_y[k] + db * cross.grad_y[k];
+                        out.d_aniso[k] -= band * ang.d_aniso[k] + db * cross.d_aniso[k];
                     }
-                    out.d_radii[1] = (s1.slope - s1.dradius) * ang.theta;
-                    out.d_radii[2] = (s2.dradius - s2.slope) * ang.theta;
+                    out.d_radii[1] = (s1.slope - s1.dradius) * ang.theta - q1.radius * cross.value;
+                    out.d_radii[2] = (s2.dradius - s2.slope) * ang.theta + q2.radius * cross.value;
                 }
             }
         }
@@ -822,8 +855,51 @@ fn add_ink_discs<const D: bool>(
     }
 }
 
+/// First-order term of the bivariate Gaussian CDF in the correlation
+/// between a radial edge and a sector boundary. For straight edges this
+/// is covariance times the two marginal slopes. Accumulate the angular
+/// half here, then multiply by the difference of radial slopes once.
+/// As for the independent steps, spatial derivatives freeze the local map.
+#[derive(Default)]
+struct MixedEdge {
+    value: f64,
+    grad_y: [f64; 2],
+    dlog_sigma: f64,
+    d_aniso: [f64; 2],
+}
+
+impl MixedEdge {
+    fn add<const D: bool>(
+        &mut self,
+        blur: &Blur,
+        radial: [f64; 2],
+        angular: [f64; 2],
+        edge: &Edge,
+        distance: f64,
+        signed_slope: f64,
+    ) {
+        let [x, y] = radial;
+        let [u, v] = angular;
+        let dc = [x * u - y * v, x * v + y * u];
+        let [a, b] = blur.aniso;
+        let scale = blur.sigma.powi(2) * signed_slope;
+        let term = scale * (x * u + y * v + a * dc[0] + b * dc[1]);
+        self.value += term;
+        if D {
+            let z = distance * edge.inv_s;
+            let dls = term * (z * z - 1.0);
+            self.dlog_sigma += 2.0 * term + dls;
+            for (k, dc_k) in dc.into_iter().enumerate() {
+                self.grad_y[k] -= term * z * edge.inv_s * edge.v[k];
+                self.d_aniso[k] += scale * dc_k + dls * edge.dlog_aniso[k];
+            }
+        }
+    }
+}
+
 /// The blurred paper indicator of a code band at one board point.
 struct Angular {
+    cross: MixedEdge,
     theta: f64,
     grad_y: [f64; 2],
     dlog_sigma: f64,
@@ -839,8 +915,10 @@ impl CodeBand {
         reach_mm: f64,
         reach_sq: f64,
         local: &Local<'_>,
+        radial: [f64; 2],
     ) -> Angular {
         let mut out = Angular {
+            cross: MixedEdge::default(),
             theta: self.bits[self.sector(u)],
             grad_y: [0.0; 2],
             dlog_sigma: 0.0,
@@ -866,6 +944,8 @@ impl CodeBand {
                 continue;
             };
             let st = step_curved::<D>(t_mm, e.s, e.inv_s, 0.0);
+            out.cross
+                .add::<D>(local.blur, radial, g, &e, t_mm, tr.delta * st.slope);
             let heaviside = if t_mm >= 0.0 { 1.0 } else { 0.0 };
             out.theta += tr.delta * (st.value - heaviside);
             if !D {
@@ -1773,6 +1853,39 @@ mod tests {
     use super::*;
 
     #[test]
+    fn coded_blur_and_radius_derivatives_match_finite_differences() {
+        let scene = SyntheticFit::new(true, 2.0, true, false, 1.1);
+        let (fit, mut prm, _) = Fitting::new(&scene.problem()).unwrap();
+        prm.log_sigma = 2.0_f64.ln();
+        prm.aniso = [0.35, -0.27];
+        let h = 1e-5;
+        let pat = fit.model.at(&prm);
+        for px in fit.pixels.iter().step_by(7) {
+            let eval = pat.eval(px.x).unwrap();
+            let check = |analytic: f64, perturb: &dyn Fn(&mut Params, f64)| {
+                let value = |d| {
+                    let mut trial = prm;
+                    perturb(&mut trial, d);
+                    fit.model.at(&trial).value(px.x).unwrap()
+                };
+                let numeric = (value(h) - value(-h)) / (2.0 * h);
+                assert!(
+                    (analytic - numeric).abs() < 2e-5,
+                    "{analytic} vs {numeric} at {:?}",
+                    px.x
+                );
+            };
+            check(eval.dlog_sigma, &|p, d| p.log_sigma += d);
+            for k in 0..2 {
+                check(eval.d_aniso[k], &|p, d| p.aniso[k] += d);
+            }
+            for k in 0..3 {
+                check(eval.d_radii[k], &|p, d| p.radii[k] += d);
+            }
+        }
+    }
+
+    #[test]
     fn step_curved_derivatives_match_finite_differences() {
         let h = 1e-6;
         for &(d, sigma, radius) in &[
@@ -2349,24 +2462,24 @@ mod regression {
         ]
     }
 
-    /// Reference outputs, recorded on aarch64-apple-darwin before the A2
-    /// performance work (`PHOTOMETRIC_REGRESSION_PRINT=1` prints a fresh
+    /// Reference outputs, recorded on aarch64-apple-darwin
+    /// (`PHOTOMETRIC_REGRESSION_PRINT=1` prints a fresh
     /// table).
     #[rustfmt::skip]
     const REFERENCE: [[f64; N_OUT]; 18] = [
-        [44.310431572439285, 43.60241564422752, 1.036468679792307, -0.02198594807010741, -0.017567521999242455, 2.624, 3.776, 4.224, 7.065400433824391e-5, 3.2621960995938398e-6, 7.183650595340696e-5, 7.351652282722103e-5, 7.474693301838558e-5, 6.604693301019446e-5, 6.0],
-        [44.310606263534254, 43.602410587580955, 1.0415446513701683, -0.021365761298212514, -0.01796782530734167, 2.627416715002799, 3.7728249636688016, 4.225895317999177, 7.125890280083856e-5, 3.4064386766800504e-6, 7.193458498593012e-5, 7.412973035624915e-5, 7.483263394048408e-5, 9.393026329713914e-5, 7.0],
-        [44.28435153965655, 43.61014741011623, 3.020064910966959, -0.0015020046589086689, -0.0015137223711273137, 2.624, 3.776, 4.224, 0.0004827124868608025, -2.8828309755190016e-5, 0.00042443392684915737, 0.0005030084847587804, 0.0004422795602678865, 0.0011928850549211157, 7.0],
-        [44.28042176984371, 43.6091101555905, 3.039114293407327, -0.004224388076164866, 0.002078635368323672, 2.6284856693678265, 3.7530763250991512, 4.216183441014221, 0.0004939667879339668, -2.6417357101861066e-5, 0.0004257413016737334, 0.0005145010988301782, 0.00044343946370298883, 0.0018143432574471337, 7.0],
+        [44.309980195447764, 43.602649825324555, 1.0361973055451679, -0.018832722003372153, -0.022688571384033216, 2.624, 3.776, 4.224, 7.077855202679958e-5, 3.0602155107216916e-6, 7.195579781053123e-5, 7.354969729439926e-5, 7.477303499424068e-5, 6.590338912324221e-5, 6.0],
+        [44.309980375893076, 43.60261760669344, 1.0412590370419352, -0.01843220144845696, -0.02290980530052129, 2.6274251152360333, 3.7738757080528194, 4.22686929783903, 7.139805042416765e-5, 3.2033072211812686e-6, 7.208095276361304e-5, 7.417451706103987e-5, 7.48839755256238e-5, 9.371351297794325e-5, 6.0],
+        [44.283584089059154, 43.608794375962844, 3.0076020145803444, -0.005452762848897288, -0.00466368802120543, 2.624, 3.776, 4.224, 0.00048407319047028544, -2.7918004806084956e-5, 0.0004303842677714425, 0.0005020007396128479, 0.0004463234589155799, 0.0011746471135423032, 7.0],
+        [44.285977474581856, 43.60941852953844, 3.0087560398882958, -0.007534996247959938, -0.002587392377003761, 2.6272642219800533, 3.799294133723536, 4.251429067362427, 0.0004914346002721572, -2.5085766793450514e-5, 0.0004303867224968776, 0.000511116540419507, 0.0004476236970764177, 0.001681568193266412, 7.0],
         [44.29678486868635, 43.60184684940982, 1.0343036766499483, -0.03133621000678353, -0.04046594502663094, 2.624, 5.376, 5.376, 9.433958396617065e-5, -9.837501613039414e-7, 9.169021098700942e-5, 9.80949427166042e-5, 9.534010662660264e-5, 0.00010753291176439769, 6.0],
         [44.29684987527698, 43.60187207372189, 1.034792253638033, -0.031521337614254075, -0.04040450595200367, 2.6259810727189974, 5.376, 5.376, 9.439555649689557e-5, -9.913931602381155e-7, 9.175547975860996e-5, 9.815636085318455e-5, 9.541110106956557e-5, 0.0001085432409545928, 6.0],
         [44.28996853208966, 43.605221300210594, 3.0210551706160915, -0.0026061919017145822, -0.0054019021733535035, 2.624, 5.376, 5.376, 0.0003593273451989516, -6.166055878443223e-7, 0.0003469408119607131, 0.00037354164583415175, 0.0003606651250966909, 0.0013189597528136124, 7.0],
         [44.28999552991523, 43.605142201967816, 3.0289561789477495, -0.0023910540562957464, -0.005437105031602022, 2.627044713695878, 5.376, 5.376, 0.0003590887669098791, -6.330932510481662e-7, 0.00034668814992542375, 0.0003734854149015034, 0.0003605876302692253, 0.0030892715754776505, 7.0],
-        [44.307433663561156, 43.609203971609936, 1.5147915129621714, -0.0076415601233920305, 0.00022163184836027365, 2.624, 3.776, 4.224, 0.00014823875269165857, 3.4622223314985796e-6, 0.00014583526987917869, 0.00015517329718833008, 0.00015265738049329594, 0.00011573415468851597, 6.0],
-        [98.30169627919338, 97.60821230547154, 1.0370233400273146, 0.0037523530490468473, -0.023515089379718756, 2.624, 3.776, 4.224, 1.831666772804859e-5, 1.2683482024038265e-6, 1.825351122502695e-5, 1.8491340680777473e-5, 1.8427581899381265e-5, 1.817869625876841e-5, 6.0],
-        [98.30205763671583, 97.60834376596986, 1.0369345784647908, 0.0037560627108534834, -0.02342456250381757, 2.6244316506273195, 3.775528406428804, 4.223173400757712, 1.842623839663301e-5, 1.3086738773862875e-6, 1.827290578525571e-5, 1.860280036592529e-5, 1.8447998506878513e-5, 1.8483227100316358e-5, 6.0],
-        [98.29779306656879, 97.6130872281456, 3.018218914951837, -0.0028455804651835817, -0.014590944255415994, 2.624, 3.776, 4.224, 7.747736856320729e-5, 1.9538510302917394e-6, 7.451313377037204e-5, 7.831554621915786e-5, 7.5319243282858e-5, 6.307010342870633e-5, 6.0],
-        [98.29905223048567, 97.61329128081175, 3.0242800813051174, -0.002889885056222888, -0.014596254469399432, 2.6273294660558904, 3.77159305128957, 4.221876440597619, 7.800951797472307e-5, 2.037817618646881e-6, 7.450605508334692e-5, 7.882439923563301e-5, 7.528433944771662e-5, 9.873765471735688e-5, 5.0],
+        [44.30678191839519, 43.60947970827863, 1.5141412617447985, -0.010067735911465429, -0.0074133386484858, 2.624, 3.776, 4.224, 0.00014797994749082374, 2.8103969518812695e-6, 0.00014615007395234368, 0.00015481122021001234, 0.0001528968732993292, 0.00011512967138105755, 5.0],
+        [98.30152836128954, 97.60821551533991, 1.0371781904332473, -0.0033304337286364917, -0.023428320748425213, 2.624, 3.776, 4.224, 1.826749176572239e-5, 1.2575481652701389e-6, 1.8288580284793468e-5, 1.8445387122788084e-5, 1.8466681009387353e-5, 1.8166185986709e-5, 7.0],
+        [98.30184797454143, 97.60832962348589, 1.037090970555964, -0.0034339200022021014, -0.02321564301899831, 2.624432459237288, 3.7756195786742075, 4.22326040610517, 1.8380523038994284e-5, 1.2985376135240844e-6, 1.831223078564145e-5, 1.8559518342167602e-5, 1.8490561037414037e-5, 1.847455950835324e-5, 7.0],
+        [98.29679413118441, 97.61338627869833, 3.017842310686316, -0.005327846138699457, -0.014427812121673224, 2.624, 3.776, 4.224, 7.734298718908729e-5, 1.8886064650628014e-6, 7.462696047293481e-5, 7.813912110012147e-5, 7.539513682698044e-5, 6.285667771772293e-5, 6.0],
+        [98.2973132238104, 97.61351465112102, 3.0219916758740153, -0.005537100180698158, -0.0141403437947937, 2.6272030145456844, 3.774376413236603, 4.223785215601111, 7.793061117777601e-5, 1.979671404308467e-6, 7.468146263976799e-5, 7.869634907932952e-5, 7.54152747531655e-5, 9.823047467466638e-5, 6.0],
         [98.29553557265594, 97.60124834584735, 1.036576488285673, 0.008232119722041673, -0.018481338668689364, 2.624, 5.376, 5.376, 2.9051349996671426e-5, -1.1475698860524936e-7, 2.6925235373286204e-5, 2.9264102031697056e-5, 2.7122417212335577e-5, 2.8390958197047163e-5, 6.0],
         [98.29554999066278, 97.60127730500574, 1.0366869343195717, 0.008215004955281241, -0.018491309252109848, 2.6244829907404994, 5.376, 5.376, 2.90478060086822e-5, -1.1476565400839436e-7, 2.6921259464956267e-5, 2.9262128796671664e-5, 2.7119892001368574e-5, 2.8417695885310746e-5, 6.0],
         [98.296467826388, 97.60673472161535, 3.0160554680732234, -0.006858165442134246, -0.014799227731515041, 2.624, 5.376, 5.376, 9.155637616407109e-5, -3.283544983988474e-7, 8.580811434551175e-5, 9.255917499718685e-5, 8.674795360677021e-5, 0.0001098383995078222, 6.0],

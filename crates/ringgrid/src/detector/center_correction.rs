@@ -15,7 +15,12 @@ pub(crate) fn warn_center_correction_without_intrinsics(config: &DetectConfig, h
 }
 
 /// Apply projective center correction to the provided marker slice.
-pub(crate) fn apply_projective_centers(markers: &mut [MarkerRecord], config: &DetectConfig) {
+pub(crate) fn apply_projective_centers(
+    gray: &image::GrayImage,
+    mapper: Option<&dyn crate::pixelmap::PixelMapper>,
+    markers: &mut [MarkerRecord],
+    config: &DetectConfig,
+) {
     use crate::ring::projective_center::{
         RingCenterProjectiveOptions, ring_center_projective_with_debug,
     };
@@ -50,6 +55,7 @@ pub(crate) fn apply_projective_centers(markers: &mut [MarkerRecord], config: &De
     let mut n_rejected_eig_sep = 0usize;
     let mut n_applied = 0usize;
 
+    let sampler = crate::ring::edge_sample::DistortionAwareSampler::new(gray, mapper);
     for m in markers.iter_mut() {
         let (Some(inner), Some(outer)) = (m.ellipse_inner.as_ref(), m.ellipse_outer.as_ref())
         else {
@@ -58,8 +64,11 @@ pub(crate) fn apply_projective_centers(markers: &mut [MarkerRecord], config: &De
         };
 
         let center_before = m.center;
-        let q_inner = Conic2D::from_ellipse(inner).mat;
-        let q_outer = Conic2D::from_ellipse(outer).mat;
+        let (inner, outer, blend) =
+            crate::ring::rim_balance::refine(sampler, inner, outer, m.fit.outer_edge_width_px)
+                .unwrap_or((*inner, *outer, 0.0));
+        let q_inner = Conic2D::from_ellipse(&inner).mat;
+        let q_outer = Conic2D::from_ellipse(&outer).mat;
         let Ok(res) = ring_center_projective_with_debug(&q_inner, &q_outer, opts) else {
             n_solver_failed += 1;
             continue;
@@ -81,7 +90,10 @@ pub(crate) fn apply_projective_centers(markers: &mut [MarkerRecord], config: &De
             continue;
         }
 
-        let center_projective = [res.center.x, res.center.y];
+        let center_projective = [
+            res.center.x + blend * (0.5 * (inner.cx + outer.cx) - res.center.x),
+            res.center.y + blend * (0.5 * (inner.cy + outer.cy) - res.center.y),
+        ];
         let dx = center_projective[0] - center_before[0];
         let dy = center_projective[1] - center_before[1];
         let center_shift = (dx * dx + dy * dy).sqrt();

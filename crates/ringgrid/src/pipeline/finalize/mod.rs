@@ -82,12 +82,14 @@ fn annotate_radius_ratios(markers: &mut [MarkerRecord], config: &DetectConfig) {
 ///
 /// Called once per scale tier by multi-scale detection.
 pub(super) fn finalize_premerge(
+    gray: &GrayImage,
+    mapper: Option<&dyn PixelMapper>,
     fit_markers: Vec<MarkerRecord>,
     config: &DetectConfig,
 ) -> Vec<MarkerRecord> {
     let mut corrected_markers = fit_markers;
     let projective_center_start = Instant::now();
-    apply_projective_centers(&mut corrected_markers, config);
+    apply_projective_centers(gray, mapper, &mut corrected_markers, config);
     tracing::debug!(
         markers = corrected_markers.len(),
         projective_center_ms = duration_ms(projective_center_start.elapsed()),
@@ -343,7 +345,7 @@ pub(super) fn run(
     warn_center_correction_without_intrinsics(config, mapper.is_some());
 
     let premerge_start = Instant::now();
-    let corrected_markers = finalize_premerge(fit_markers, config);
+    let corrected_markers = finalize_premerge(gray, mapper, fit_markers, config);
     let premerge_elapsed = premerge_start.elapsed();
 
     let tail_start = Instant::now();

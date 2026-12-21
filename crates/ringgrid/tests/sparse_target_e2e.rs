@@ -802,11 +802,17 @@ fn photometric_refines_every_labelled_cell() {
             assert_anchored(&scene, &run.tally, 0.9);
             let (p, q) = (&run.photometric, &run.projective);
             assert_eq!(p.photometric, p.labelled, "{scene}: unrefined cells");
-            let bound = 0.025 * view.blur_sigma_px.max(1.0);
+            // Require a twofold improvement down to the sharp-view error budget.
+            // A better projective estimate can already be within twice that
+            // budget, even in a blurred view. Still require a strict improvement.
+            let sharp_budget = 0.025;
+            let bound = sharp_budget * view.blur_sigma_px.max(1.0);
             for (kind, phot, proj) in [("coded", &p.coded, &q.coded), ("plain", &p.plain, &q.plain)]
             {
                 assert!(
-                    rms(phot) <= bound && rms(phot) < 0.5 * rms(proj),
+                    rms(phot) <= bound
+                        && rms(phot) < rms(proj)
+                        && (rms(phot) <= sharp_budget || rms(phot) < 0.5 * rms(proj)),
                     "{scene}: {kind} cells photometric RMS {:.4} px, projective {:.4} px",
                     rms(phot),
                     rms(proj)

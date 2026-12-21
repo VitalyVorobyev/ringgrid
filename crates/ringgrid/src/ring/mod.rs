@@ -8,6 +8,7 @@ pub(crate) mod photometric_center;
 pub(crate) mod projective_center;
 pub(crate) mod radial_estimator;
 pub(crate) mod radial_profile;
+pub(crate) mod rim_balance;
 
 /// Rescales a median absolute deviation to a Gaussian-consistent sigma
 /// (`1 / Φ⁻¹(3/4)`). The one definition shared by every robust-scale estimate

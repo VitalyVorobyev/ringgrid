@@ -9,6 +9,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.20.1] - 2026-12-21
+
+### Changed
+
+- Projective centres balance opposing samples on the two rims to reduce
+  edge bias under blur and tilt. On the coded synthetic sweep, geometric
+  mean RMS fell from 0.214 to 0.119 px under tilt and from 0.289 to
+  0.096 px at blur σ ≥ 2 px. The returned marker set can change.
+- Photometric refinement accounts for correlated blur across circular
+  edges and sector boundaries. On held-out distorted scenes the combined
+  changes reduced calibrated RMS from 0.027 to 0.020 px. The eight-worker
+  fixed-scale benchmark took about 10% longer with photometric refinement.
+  See [centre validation](docs/studies/center-validation.md) for coverage,
+  camera modes and timing details.
+
+### Fixed
+
+- Corrected the centre sign and conditioning in synthetic ellipse metadata.
+  Ground-truth centres are projected independently.
+
 ## [0.20.0] - 2026-12-12
 
 Every detection mode is configuration: `DetectConfig::scale` selects fixed,

@@ -5,7 +5,8 @@ radial intensity derivative; once the blur is comparable to the ring and code
 band widths, the blurred code sectors pull each edge point in or out depending
 on whether the neighbouring sector is paper or ink. The resulting error
 depends on the marker's code and the blur, so it does not average out over
-the board, and the projective centre inherits it from both ellipses.
+the board. [Rim balancing](math.md#projective-centre-recovery) reduces
+this error. Residual shifts can still be large under heavy blur.
 
 `CircleRefinementMethod::Photometric` adds a last stage that fits each
 marker's pixels with a model of its blurred print. It is opt-in because it
@@ -52,7 +53,9 @@ I(x) = B(x) − A(x) · P(u(x); σ)
   with the code sectors of its codeword (coded), or its filled annulus
   (plain; on a sparse target, per cell), plus the edges of the neighbouring
   markers and any origin dots nearby. It is blurred by a Gaussian PSF of width
-  `σ` with a fitted anisotropy (lenses are often astigmatic).
+  `σ` with a fitted anisotropy (lenses are often astigmatic). Where a sector
+  meets a circular edge, a first-order correction accounts for correlated
+  blur across the two boundaries.
 - `B` (paper) and `A` (paper − ink) are affine across the patch, absorbing
   vignetting and illumination gradients; a marker left with excess residual,
   typically next to glare, is refitted with a cubic paper level.
@@ -158,15 +161,16 @@ adaptive detection. Centre RMS / p95 over decoded markers, px:
 
 | Blur σ | Contrast | Projective centre | Photometric |
 |---:|---:|---:|---:|
-| 0.8 | 40 | 0.485 / 0.559 | 0.013 / 0.023 |
-| 1.5 | 40 | 0.449 / 0.693 | 0.022 / 0.038 |
-| 0.8 | 80 | 0.614 / 0.924 | 0.008 / 0.014 |
-| 1.5 | 80 | 0.715 / 1.095 | 0.013 / 0.022 |
-| 2.5 | 80 | 0.600 / 1.118 | 0.028 / 0.052 |
-| 3.0 | 80 | 0.736 / 1.387 | 0.040 / 0.073 |
+| 0.8 | 40 | 0.085 / 0.148 | 0.014 / 0.023 |
+| 1.5 | 40 | 0.140 / 0.230 | 0.023 / 0.040 |
+| 0.8 | 80 | 0.069 / 0.109 | 0.008 / 0.015 |
+| 1.5 | 80 | 0.095 / 0.120 | 0.013 / 0.022 |
+| 2.5 | 80 | 0.220 / 0.401 | 0.027 / 0.047 |
+| 3.0 | 80 | 0.409 / 1.131 | 0.038 / 0.067 |
 
-The decoded markers are the same for both methods; at contrast 40 with blur ≥
-2.5, and at blur 4, the decoder loses most markers for either.
+The methods can retain different markers. At contrast 80 and blur 3,
+projective detection retained 959 of 1,001 visible markers and photometric
+detection retained 991. At blur 4 these counts fell to 774 and 807.
 
 **Every target kind.** Coded hex and rect, plain hex and rect with and
 without dots and a thin plain ring, at outer radius 8/17/33 px, blur

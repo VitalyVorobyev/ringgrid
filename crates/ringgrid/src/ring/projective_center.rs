@@ -481,6 +481,40 @@ mod tests {
     }
 
     #[test]
+    fn exact_conics_across_image_positions_and_tilts() {
+        for tilt in [0.0_f64, 15.0, 30.0, 45.0, 60.0] {
+            let (s, c) = tilt.to_radians().sin_cos();
+            for (x, y) in [(0.0, 0.0), (240.0, 240.0), (1668.0, 943.0)] {
+                // Tilt the board about its x axis before perspective division.
+                let h = Matrix3::new(
+                    1.0,
+                    x * s / 450.0,
+                    x,
+                    0.0,
+                    c + y * s / 450.0,
+                    y,
+                    0.0,
+                    s / 450.0,
+                    1.0,
+                );
+                for radius in [8.0, 16.0, 24.0] {
+                    for ratio in [0.4, 0.7, 0.9] {
+                        let inner = project_conic(&circle_conic(radius * ratio), &h) * 3.7;
+                        let outer = project_conic(&circle_conic(radius), &h) * -2.1;
+                        let fit =
+                            ring_center_projective_with_debug(&inner, &outer, Default::default())
+                                .unwrap();
+                        let error = (fit.center - gt_center(&h)).norm();
+                        assert!(error < 1e-4, "{tilt} {x} {radius} {ratio} error {error}");
+                    }
+                }
+            }
+        }
+        let zero = Matrix3::zeros();
+        assert!(ring_center_projective_with_debug(&zero, &zero, Default::default()).is_err());
+    }
+
+    #[test]
     fn ring_center_projective_is_scale_invariant() {
         let h = synthetic_h();
         let r_in = 3.2;

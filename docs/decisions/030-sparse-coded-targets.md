@@ -18,8 +18,8 @@ resolution.
 Sparse coding keeps codes on some cells and makes the rest plain rings. The
 ablation measured whether a plain ring locates its centre better than a coded
 one, varying only the marker kind. A thin annulus at the coded rings'
-centerlines (P2) beats the coded marker by 16 % RMS under `projective-center`.
-The coded marker with the gap filled in (P1) beats it by 5 %. Under
+centerlines (P2) has about 2 % lower geometric mean RMS than the coded
+marker under `projective-center`. Filling the gap (P1) lowers it by about 6 %. Under
 `photometric` the three arms are within about 5 % with no consistent sign. The
 plain-cell geometry therefore buys little precision, so the choice is made on
 model simplicity.

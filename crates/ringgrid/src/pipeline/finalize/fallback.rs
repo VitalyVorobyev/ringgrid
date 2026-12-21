@@ -201,7 +201,12 @@ pub(super) fn finalize_decode_anchored_fallback(
     let completion_elapsed = completion_start.elapsed();
     let markers_after_completion = final_markers.len();
     if final_markers.len() > n_before_completion {
-        apply_projective_centers(&mut final_markers[n_before_completion..], config);
+        apply_projective_centers(
+            gray,
+            mapper,
+            &mut final_markers[n_before_completion..],
+            config,
+        );
     }
 
     apply_marker_fixup(

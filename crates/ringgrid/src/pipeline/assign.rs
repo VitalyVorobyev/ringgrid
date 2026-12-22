@@ -93,23 +93,10 @@ pub(crate) fn assign_plain_grid(
             None => request,
         })
     };
-    // The finder checks its labeling's (u, v) spans against
-    // `GridDimensions` in an axis order of its own choosing: on a frontal,
-    // axis-aligned view a sub-pixel shift flips it, and a cols x rows bound
-    // then refuses a correct labeling of a non-square board (see
-    // calib-targets-rs#159). The labels are only defined up to the lattice
-    // symmetry anyway (the anchor resolves the board placement), so a
-    // labeling that fits the bound turned a quarter is as valid. Hex axial
-    // extents do not map onto GridDimensions' width/height semantics; there
-    // the finder works unconstrained.
+    // Hex axial extents do not map onto GridDimensions' width/height
+    // semantics; there the finder works unconstrained.
     let solution = match target.lattice() {
-        LatticeGeometry::Rect(r) => label(Some(GridDimensions::new(r.cols, r.rows))).or_else(|e| {
-            if r.cols == r.rows {
-                Err(e)
-            } else {
-                label(Some(GridDimensions::new(r.rows, r.cols)))
-            }
-        }),
+        LatticeGeometry::Rect(r) => label(Some(GridDimensions::new(r.cols, r.rows))),
         LatticeGeometry::Hex(_) => label(None),
     };
     let solution = match solution {

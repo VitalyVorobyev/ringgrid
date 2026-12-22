@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Requires projective-grid 0.15.1, whose rect bound accepts either axis
+  order, and drops the quarter-turn labelling retry for non-square rect
+  boards. No detection change.
+
 ## [0.20.2] - 2026-12-21
 
 ### Changed

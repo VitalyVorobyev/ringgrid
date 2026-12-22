@@ -21,20 +21,10 @@ const result = JSON.parse(json);                // a DetectionResult
 
 ## Demo
 
-The [live demo](https://vitalyvorobyev.github.io/ringgrid/demo/) runs this
-package in the browser:
-
-- **Every target kind**: one bundled sample per `{hex, rect}` ×
-  `{coded, plain}` × `{origin dots, no dots}` layout, each with its own target
-  spec, plus your own uploads
-- **Adaptive scale**: the detector runs the `adaptive` scale mode, so markers
-  are found without a known pixel size
-- **Visualization**: confidence-coloured outer ellipses, centre crosshairs, ID
-  or grid-coordinate labels, and the resolved origin (dots and origin cell)
-- **Result chips**: marker count, decoded IDs / labelled cells, homography,
-  board frame (absolute or relative) and `board_frame.complete`
-- **Hover inspector**: per-marker id or grid coordinate, centre, confidence
-  and axes
+The [ringgrid lab on vitavision.dev](https://vitavision.dev/labs/ringgrid/)
+runs this package in the browser. Its workbench button opens an editor with the
+ring-grid detector and a sample board image selected; run it there, or on your
+own image, to see marker centres and labels drawn over the image.
 
 ## Usage
 

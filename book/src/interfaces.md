@@ -246,6 +246,5 @@ JSON Schemas for configs, targets and render options ship in the package's
 
 ## Demo
 
-The [Interactive Demo](demo.md) runs the WebAssembly build in this book:
-generate a target, detect it in a sample or your own image, and inspect the
-proposals and fits.
+The [Interactive Demo](demo.md) page links to a hosted lab that runs the
+WebAssembly build in the browser.

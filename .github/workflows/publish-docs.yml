@@ -43,16 +43,8 @@ jobs:
         with:
           tool: mdbook@0.5.4
 
-      - name: Install wasm-pack
-        uses: taiki-e/install-action@v2
-        with:
-          tool: wasm-pack
-
-      # book/build.sh runs `wasm-pack build`, stages the demo assets (HTML/JS/CSS
-      # + samples + freshly built pkg/) into book/src/demo/, then `mdbook build`
-      # so /demo/ ships self-contained. Must run after both tool installs.
-      - name: Build book (WASM demo + mdBook)
-        run: bash book/build.sh
+      - name: Build book
+        run: mdbook build book
 
       - name: Build rustdoc
         env:
@@ -61,13 +53,13 @@ jobs:
 
       # Assembled outside `target/`: rust-cache restores `target/`, and a
       # leftover `target/site/book` made `cp -r book/book target/site/book`
-      # nest the guide at /book/book/ (and the demo at /demo/demo/): 404s.
+      # nest the guide at /book/book/: 404s.
       - name: Assemble site
         run: |
           rm -rf _site
-          mkdir -p _site/api _site/book _site/demo
+          mkdir -p _site/api _site/book/demo
           # Landing page + performance dashboard (committed static source).
-          cp -r .github/pages/index.html .github/pages/img .github/pages/performance _site/
+          cp -r .github/pages/index.html .github/pages/img .github/pages/performance .github/pages/demo _site/
           # User guide (mdBook) at /book.
           cp -r book/book/. _site/book/
           # API reference (rustdoc) at /api, with a redirect to the facade crate.
@@ -78,15 +70,15 @@ jobs:
           <link rel="canonical" href="ringgrid/index.html">
           <a href="ringgrid/index.html">ringgrid API reference</a>
           EOF
-          # Standalone WASM demo at /demo (mdBook bundled it from book/src/demo).
-          cp -r book/book/demo/. _site/demo/
-          # Disable Jekyll so rustdoc _-prefixed files and demo assets are served verbatim.
+          # /demo/ (copied above) and /book/demo/ redirect to the lab on vitavision.dev.
+          cp .github/pages/demo/index.html _site/book/demo/
+          # Disable Jekyll so rustdoc _-prefixed files are served verbatim.
           touch _site/.nojekyll
 
       # Every landing-page card must resolve: fail here, not as a 404 after deploy.
       - name: Check site entry points
         run: |
-          for f in index.html book/index.html demo/index.html demo/pkg/ringgrid_wasm_bg.wasm \
+          for f in index.html book/index.html demo/index.html book/demo/index.html \
                    api/index.html api/ringgrid/index.html performance/index.html; do
             test -f "_site/$f" || { echo "::error::missing _site/$f"; exit 1; }
           done

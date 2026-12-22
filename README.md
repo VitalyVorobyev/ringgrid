@@ -30,7 +30,7 @@ npm install @vitavision/ringgrid         # JavaScript / WebAssembly
 C and C++: a C ABI with a header-only C++ wrapper, built with CMake from source
 or through the vcpkg overlay port in this repository; see
 [`crates/ringgrid-c`](crates/ringgrid-c/README.md). The
-[browser demo](https://vitalyvorobyev.github.io/ringgrid/demo/) needs no install.
+[browser demo](https://vitavision.dev/labs/ringgrid/) needs no install.
 
 ## Quick start
 

@@ -11,6 +11,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The browser demo is the
+  [ringgrid lab on vitavision.dev](https://vitavision.dev/labs/ringgrid/). The
+  published `demo/` and `book/demo/` pages redirect to it.
 - Requires projective-grid 0.15.1, whose rect bound accepts either axis
   order, and drops the quarter-turn labelling retry for non-square rect
   boards. No detection change.

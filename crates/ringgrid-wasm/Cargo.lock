@@ -42,9 +42,9 @@ checksum = "b588b76d00fde79687d7646a9b5bdf3cc0f655e0bbd080335a95d7e96f3587da"
 
 [[package]]
 name = "box-image-pyramid"
-version = "2.1.0"
+version = "2.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e031e4803a4caefa880dac40cd076d20f3214dc11e04f86fcb5e894e752095c8"
+checksum = "6d9301c18058485581f5f00515ea791cc36c4ef494effdd6df6cebdefefc0fa3"
 
 [[package]]
 name = "bumpalo"

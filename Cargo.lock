@@ -260,9 +260,9 @@ checksum = "dc0b364ead1874514c8c2855ab558056ebfeb775653e7ae45ff72f28f8f3166c"
 
 [[package]]
 name = "box-image-pyramid"
-version = "2.1.0"
+version = "2.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e031e4803a4caefa880dac40cd076d20f3214dc11e04f86fcb5e894e752095c8"
+checksum = "6d9301c18058485581f5f00515ea791cc36c4ef494effdd6df6cebdefefc0fa3"
 dependencies = [
  "rayon",
 ]

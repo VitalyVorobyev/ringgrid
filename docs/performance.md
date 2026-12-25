@@ -154,7 +154,6 @@ calibrated.
 | `ProposalConfig::radius_step = 2` as default | −29 % proposal time, −2.9 % rtv3d recall; stays opt-in |
 | per-proposal scale hints | blocked upstream: the fused accumulator keeps no per-cell argmax radius; adding one doubles memory and write bandwidth and cannot be blurred |
 | a coarse-to-fine pyramid | not justified: `ScaleTiers` already split wide spans into narrow passes and `ProposalDownscale` (factor 1–4, `Auto` from the scale prior) gives a coarse proposal / fine fit split |
-| FRST (`frst_response_fused`) | an accuracy option, not a speed lever: ~13× slower than the pre-fusion baseline |
 | pruning adaptive candidates | −3.5 % IDs |
 | caching whole proposal passes | no two of 1573 tier passes are identical |
 | voting the probe candidate's tiers one pass at a time | `detect_adaptive` with a 32 px hint 66 ms instead of 55 ms: the per-pass votes contend with the running candidates; one shared vote does less work |

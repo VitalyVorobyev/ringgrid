@@ -979,7 +979,7 @@ fn null_z(amplitude: f64, std_error: f64, reference: &mut [f64]) -> Option<f64> 
         *r = (*r - center).abs();
     }
     let scale = (MAD_TO_SIGMA * median(reference)).max(std_error);
-    (scale > 0.0).then(|| (amplitude - center) / scale)
+    (scale > 0.0).then_some((amplitude - center) / scale)
 }
 
 /// Median of a non-empty slice (upper median for even lengths), reordering it.

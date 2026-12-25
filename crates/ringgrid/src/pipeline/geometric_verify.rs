@@ -564,7 +564,7 @@ fn predicted_axis_ratio(h: &Matrix3<f64>, xy: [f64; 2]) -> Option<f64> {
     let det = (a * d - b * c).abs();
     let disc = (t * t - 4.0 * det * det).max(0.0).sqrt();
     let (s_max, s_min) = (((t + disc) / 2.0).sqrt(), ((t - disc) / 2.0).sqrt());
-    (s_max > 0.0 && s_min.is_finite()).then(|| s_min / s_max)
+    (s_max > 0.0 && s_min.is_finite()).then_some(s_min / s_max)
 }
 
 /// Ellipse-shape consistency: a planar target images each marker circle

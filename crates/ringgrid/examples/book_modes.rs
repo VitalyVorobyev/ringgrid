@@ -29,7 +29,7 @@ impl PixelMapper for RadialMapper {
     fn image_to_working_pixel(&self, p: [f64; 2]) -> Option<[f64; 2]> {
         let (dx, dy) = (p[0] - self.cx, p[1] - self.cy);
         let s = 1.0 + self.k1 * (dx * dx + dy * dy);
-        (s.abs() > 1e-12).then(|| [self.cx + dx / s, self.cy + dy / s])
+        (s.abs() > 1e-12).then_some([self.cx + dx / s, self.cy + dy / s])
     }
 
     fn working_to_image_pixel(&self, p: [f64; 2]) -> Option<[f64; 2]> {

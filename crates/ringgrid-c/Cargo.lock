@@ -600,9 +600,9 @@ checksum = "985ede7b27e96936c369ba18787c9178af0ef38d130792fc88e936242a7071c4"
 
 [[package]]
 name = "radsym"
-version = "0.8.0"
+version = "0.8.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c092d90f63f2779e0c83f709cab6c901a1fa37788556b576db9c8d46640e5862"
+checksum = "838cf80a8c8de702af8fd29f1f911f023814e6deadeba21dc51ceb979032923e"
 dependencies = [
  "box-image-pyramid",
  "nalgebra 0.34.2",

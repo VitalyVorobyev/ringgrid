@@ -285,6 +285,10 @@ photometric refinement included); the dot measurement is about 5 ms of it.
   extrapolated from one side, with its error carried into the template.
 - Some capture views with the triad in view stay unanchored, most of them with a
   dot site that is unmeasured or has no two-sided reference.
+- In two views of the default sweep (rect, 40 px rings, σ 4 px, seeds 1436 and
+  1927, 14 and 8 labelled rings) the relative labels follow a sheared or doubled
+  lattice step. The views stay unanchored, so the rings carry no board position;
+  the sweep's check of board positions does not see it (`ALGO-044`).
 - Hex boards at 12 px rings anchor 3 of 45 labelled views: the hex gap is small
   against the dot and the window rule leaves few measurable sites.
 - The outcome is in the tracing log (`origin anchor: dot evidence`), not in

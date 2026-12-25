@@ -106,6 +106,15 @@ goes to `CHANGELOG.md`, and a measured negative result to
   [ADR-024](decisions/024-fail-closed-finalize.md),
   [ADR-028](decisions/028-plain-recall-tail.md).
 
+- `ALGO-044` · P3 — **Labels on a sheared lattice.** Where strong blur leaves
+  few rings, the labeller can take a diagonal or a double step for a
+  lattice step, and the labels of the relative frame then match no board
+  symmetry. In the default `plain_anchor_blur_sweep` this happens in 2 of 1440
+  views (rect board, 40 px rings, σ 4 px, seeds 1436 and 1927, 14 and 8 labelled
+  rings). Neither view anchors, so no board position is wrong. Test a label set
+  for board spacing or symmetry before it is reported in the relative frame.
+  Evidence: [anchoring](studies/anchoring.md#open).
+
 - `ALGO-042` · P2 — **Wide-prior proposal resolution.** A proposal pass blurs
   its votes in proportion to its largest radii, so a scale prior or tier only
   finds rings from about half its upper diameter bound to that bound: the

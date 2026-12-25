@@ -67,7 +67,7 @@ pub(crate) fn outer_edge_width_px(
     }
     let step = median(&mut steps)?.abs();
     let grad = median(&mut grads)?;
-    (step > 0.0 && grad > 0.0).then(|| step / grad)
+    (step > 0.0 && grad > 0.0).then_some(step / grad)
 }
 
 /// Distance from a working-frame point to the nearest image border, in the

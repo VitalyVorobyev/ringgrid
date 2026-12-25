@@ -169,7 +169,7 @@ fn scatter_moves_edges_towards_the_smaller_blur() {
             let y50 = (0..h - 1)
                 .find_map(|y| {
                     let (a, b) = (col[y] - 0.5, col[y + 1] - 0.5);
-                    (a * b <= 0.0 && a != b).then(|| y as f64 + a / (a - b))
+                    (a * b <= 0.0 && a != b).then_some(y as f64 + a / (a - b))
                 })
                 .expect("edge crossing");
             let expected = match form {

@@ -189,16 +189,13 @@ pub(super) fn finalize_decode_anchored_fallback(
 
     phase_id_correction(&mut corrected_markers, config);
 
+    let without_homography = |markers| {
+        finalize_without_homography(gray, markers, config, mapper, homography_frame, image_size)
+    };
+
     let Some(mut filter_phase) = filter_with_h(&corrected_markers, config) else {
         tracing::info!("decode-anchored fallback: no corroborated homography; no IDs");
-        return finalize_without_homography(
-            gray,
-            corrected_markers,
-            config,
-            mapper,
-            homography_frame,
-            image_size,
-        );
+        return without_homography(corrected_markers);
     };
     let mut final_markers = filter_phase.markers;
     let markers_after_filter = final_markers.len();
@@ -261,14 +258,7 @@ pub(super) fn finalize_decode_anchored_fallback(
     let geom_stats = phase_geometric_verify(&mut final_markers, final_h_mat.as_ref(), config);
     if !still_corroborated(&final_markers, final_h_mat.as_ref(), config) {
         tracing::info!("decode-anchored fallback: homography lost its support; no IDs");
-        return finalize_without_homography(
-            gray,
-            corrected_markers,
-            config,
-            mapper,
-            homography_frame,
-            image_size,
-        );
+        return without_homography(corrected_markers);
     }
     if let Some(mapper) = mapper {
         map_centers_to_image(&mut final_markers, mapper);

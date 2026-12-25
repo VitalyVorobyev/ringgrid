@@ -38,7 +38,7 @@ view.
 4. **Re-anchor after relative completion.** The labeller returns one connected
    component, which can stop short of the dots. An unresolved plain view is
    anchored once more after completion has grown the patch. Anchored plain
-   completion grows one lattice ring per round.
+   completion grows from the patch's edge in rounds.
 
 ### Alternatives rejected
 

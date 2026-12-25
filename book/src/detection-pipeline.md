@@ -68,9 +68,10 @@ from the labelling.
 labeler dropped can join through a RANSAC homography. Completion then grows
 outward from the labeled patch: at each missing cell it first adopts an
 already-fitted ring that lies where the homography predicts, then tries a
-conservative fit at the predicted position. A completed ring must decode to
-its cell's ID on a cell that has one, and must not decode on a cell that has
-none. Completion gates: `min_arc_coverage` 0.35, `min_fit_confidence` 0.45,
+conservative fit at the predicted position. Only cells next to the patch are
+tried, and a ring that already has a cell never gets a second one. A completed
+ring must decode to its cell's ID on a cell that has one, and must not decode
+on a cell that has none. Completion gates: `min_arc_coverage` 0.35, `min_fit_confidence` 0.45,
 `reproj_gate_px` 3.0, `image_margin_px` 10.
 
 **11. Final homography and verify.** The board-to-image homography is refit
@@ -85,7 +86,9 @@ that are geometrically impossible:
   ring in the wrong cell is off by about a pitch.
 
 Both thresholds adapt to the observed residuals (`max(floor, median + k·MAD)`),
-so the check is safe on clean and distorted views alike.
+so the check is safe on clean and distorted views alike. Completed rings are
+also held to the rings the detection labeled itself: one that lies nearer to
+another cell than to its own is removed unless those scatter as widely.
 
 **Photometric refinement (opt-in).** With
 `circle_refinement = Photometric`, a final stage fits each identified
@@ -101,8 +104,8 @@ centres and the verification runs on them.
   corrects or removes IDs that disagree with their neighbours; then a RANSAC
   homography is fitted over the decoded markers and accepted only when at
   least `ransac_homography.min_inliers` (6) of its inliers carry their own
-  ring's decode. Completion and verification follow. Without such a
-  homography the markers are returned without IDs, cells or homography, and
+  ring's decode. Completion and verification follow, after which as many own
+  decodes must be left. Without such a homography the markers are returned without IDs, cells or homography, and
   `board_frame` is `None`.
 - **Plain target, no grid.** The markers are returned unlabelled.
 

@@ -93,7 +93,7 @@ fn local_test_field(
 
 /// The smaller image distance `h` maps a board step of `spacing_mm` along
 /// either board axis to, at `xy`: a cell pitch in pixels there.
-fn local_pitch_px(h: &Matrix3<f64>, xy: [f64; 2], spacing_mm: f64) -> f64 {
+pub(super) fn local_pitch_px(h: &Matrix3<f64>, xy: [f64; 2], spacing_mm: f64) -> f64 {
     let o = homography_project(h, xy[0], xy[1]);
     let px = homography_project(h, xy[0] + spacing_mm, xy[1]);
     let py = homography_project(h, xy[0], xy[1] + spacing_mm);
@@ -222,6 +222,23 @@ fn adaptive_threshold(values: &[f64], floor: f64, k: f64) -> f64 {
     let deviations: Vec<f64> = finite.iter().map(|v| (v - median).abs()).collect();
     let mad = median_f64(deviations).unwrap_or(0.0);
     floor.max(median + k * MAD_TO_SIGMA * mad)
+}
+
+/// How far from its cell's place under `h` a completed ring may sit, px,
+/// given the threshold over all rings (`t_all`) and over those the detection
+/// labeled itself (`t_own`). Lens distortion is largest at the patch's edge,
+/// where completion adds rings, so completed rings share `t_all`; but many
+/// wrong ones raise it, and a wrong ring sits on a neighbour's place. Above
+/// `t_own` a completed ring therefore has to be nearer its own cell than the
+/// next: a wrong ring cannot loosen the test that has to catch it.
+fn completed_limit_px(
+    h: &Matrix3<f64>,
+    xy: [f64; 2],
+    spacing_mm: f64,
+    t_all: f64,
+    t_own: f64,
+) -> f64 {
+    t_all.min(t_own.max(0.5 * local_pitch_px(h, xy, spacing_mm)))
 }
 
 /// Populate [`FitMetrics::h_reproj_err_px`](crate::diagnostics::FitMetrics) for every labeled
@@ -366,24 +383,39 @@ fn global_flags(
 ) -> (HashSet<Coord>, Option<f64>) {
     let mut t_global: Option<f64> = None;
     let mut flagged_global_coords: HashSet<Coord> = HashSet::new();
-    if final_h.is_some() {
-        let global_by_coord: Vec<(Coord, f64)> = markers
+    if let Some(h) = final_h {
+        let judged: Vec<(&MarkerRecord, Coord, f64)> = markers
             .iter()
             .filter_map(|m| {
                 Some((
+                    m,
                     marker_cell_coord(m, target)?,
                     f64::from(m.fit.h_reproj_err_px?),
                 ))
             })
             .collect();
-        let global_residuals: Vec<f64> = global_by_coord.iter().map(|(_, r)| *r).collect();
-        let tg = adaptive_threshold(&global_residuals, FLOOR_GLOBAL_PX, K_GLOBAL);
-        flagged_global_coords = global_by_coord
+        let threshold = |own_only: bool| {
+            let residuals: Vec<f64> = judged
+                .iter()
+                .filter(|(m, ..)| !(own_only && m.completed))
+                .map(|(.., r)| *r)
+                .collect();
+            adaptive_threshold(&residuals, FLOOR_GLOBAL_PX, K_GLOBAL)
+        };
+        let (t_all, t_own) = (threshold(false), threshold(true));
+        let spacing_mm = f64::from(target.min_center_spacing_mm());
+        flagged_global_coords = judged
             .iter()
-            .filter(|(_, r)| *r > tg)
-            .map(|(c, _)| *c)
+            .filter(|(m, _, r)| {
+                let limit = match m.board_xy_mm {
+                    Some(xy) if m.completed => completed_limit_px(h, xy, spacing_mm, t_all, t_own),
+                    _ => t_all,
+                };
+                *r > limit
+            })
+            .map(|(_, c, _)| *c)
             .collect();
-        t_global = Some(tg);
+        t_global = Some(t_all);
     }
     if let Some(h) = final_h {
         flagged_global_coords.extend(shape_outliers(markers, h, target));
@@ -667,6 +699,25 @@ mod tests {
             (ax + m.center[0], ay + m.center[1])
         });
         [sx / n, sy / n]
+    }
+
+    /// Completed rings that all sit on their neighbours, more of them than of
+    /// the rings the detection labeled: a threshold over all rings (the shift
+    /// itself) would pass every one.
+    #[test]
+    fn wrongly_completed_rings_do_not_loosen_their_own_test() {
+        let board = board();
+        let h = affine_h(4.0, 50.0, 50.0);
+        let pitch_px = 4.0 * f64::from(board.min_center_spacing_mm());
+        let mut markers = clean_lattice(&board, &h);
+        let n_own = markers.len() * 2 / 5;
+        for m in &mut markers[n_own..] {
+            m.completed = true;
+            m.center[0] += pitch_px;
+        }
+        geometric_verify_filter(&mut markers, Some(&h), &board);
+        assert_eq!(markers.iter().filter(|m| m.completed).count(), 0);
+        assert_eq!(markers.len(), n_own);
     }
 
     /// Board id whose center is nearest the lattice centroid — deep interior, so

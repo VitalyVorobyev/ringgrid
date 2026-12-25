@@ -363,6 +363,17 @@ fn plain_views_anchor_under_blur_and_never_wrongly() {
     };
     let o = run(&v);
     assert!(o.labeled && !o.wrong, "{v:?}: {o:?}");
+    // A view with the right anchor whose completion labeled a third of the rings
+    // with their neighbours' cells.
+    let v = ViewSpec {
+        kind: Kind::Rect,
+        ring_diameter_px: 12.0,
+        blur: Blur::Gaussian(1.5),
+        placement: Placement::InView,
+        seed: 1035,
+    };
+    let o = run(&v);
+    assert!(o.anchored && !o.wrong, "{v:?}: {o:?}");
 }
 
 fn env_usize(key: &str, default: usize) -> usize {

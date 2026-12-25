@@ -332,6 +332,12 @@ pub(crate) struct MarkerRecord {
     pub decode: Option<DecodeMetrics>,
     /// Pipeline stage that produced this marker.
     pub source: DetectionSource,
+    /// The cell label comes from completion (a refit, or a fitted ring it
+    /// adopted), not from the detection's own labeling. Such a label is a
+    /// prediction from its neighbours, so the final checks do not let completed
+    /// rings vouch for each other.
+    #[serde(skip)]
+    pub completed: bool,
     /// Estimator that produced `center`; a photometric one carries the
     /// centre's error model and measured blur (its `systematic_px` is the
     /// blur-gradient bias, see `photometric_refine::attach_blur_gradient_bias`).

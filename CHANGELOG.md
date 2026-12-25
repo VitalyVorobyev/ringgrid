@@ -18,7 +18,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   0.20.3 can leave a plain board unanchored that 0.20.0 anchors, and can
   anchor one wrongly under strong blur with the dots at or beyond the image
   border (4 of 13920 synthetic views). With the fix none of these views anchors
-  wrongly and no correct anchor is lost. On real images, borderline boards are found again.
+  wrongly and no correct anchor is lost. On real images, borderline boards are
+  found again.
+- No ring is reported at another ring's board position any more. Completion
+  could label rings with their neighbours' cells where the labelled patch was
+  slanted or broken, mostly on plain and sparse coded boards. It now fills cells
+  next to labelled rings only, never labels a ring twice, and the final checks
+  no longer take their limits from completed rings alone.
+- A coded board whose rings form no grid is reported only when six rings with
+  their own decode pass the final check. Before, up to three rings at wrong
+  positions could remain from codes that agreed by chance.
 
 ## [0.20.3] - 2026-12-25
 

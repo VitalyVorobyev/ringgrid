@@ -33,6 +33,8 @@ pub struct CompletionStats {
     pub n_added: usize,
     pub n_failed_fit: usize,
     pub n_failed_gate: usize,
+    /// Refits that landed on a ring already labeled with another cell.
+    pub n_ring_taken: usize,
     /// Number of accepted completion markers whose re-decoded ID did not match
     /// the expected board ID (decode mismatch accepted).
     pub n_decode_mismatch: usize,
@@ -187,8 +189,8 @@ pub(crate) enum CompletionScope {
     /// sweeps only boards anchored by decoded IDs; an anchored plain target
     /// stops at [`BoardPatch`](Self::BoardPatch) growth (ALGO-030).
     Board,
-    /// Anchored board: board cells in the labeled patch's bounding box
-    /// expanded by one lattice ring per round, board frame. Growing outward
+    /// Anchored board: board cells next to the labeled patch
+    /// ([`next_to_patch`]), in rounds, board frame. Growing outward
     /// keeps every seed next to labeled neighbours: a one-pass sweep in board
     /// order seeds the cells far from the patch by extrapolating from the
     /// refits just made, and under strong perspective that chain lands on the
@@ -196,7 +198,7 @@ pub(crate) enum CompletionScope {
     /// refits one column off, which the final homography then absorbed).
     BoardPatch,
     /// Unanchored plain labeling: grow the labeled patch in the relative
-    /// assignment frame, one lattice ring per round. The grid labeler may
+    /// assignment frame, like [`BoardPatch`](Self::BoardPatch). The grid labeler may
     /// recover only an interior core (hex boundary cells in particular), and
     /// the physical board is the only ring source in view, so the quality
     /// gates plus the downstream geometric verify keep growth precise. No
@@ -230,9 +232,9 @@ impl CompletionScope {
         }
     }
 
-    /// Cells to try in one round: every board cell, or the labeled patch's
-    /// bounding box expanded by one lattice ring. `None` when there is nothing
-    /// to grow from.
+    /// Cells to try in one round: every board cell, or the cells next to the
+    /// labeled patch ([`next_to_patch`]). `None` when there is nothing to grow
+    /// from.
     fn candidates(
         self,
         target: &TargetLayout,
@@ -249,11 +251,15 @@ impl CompletionScope {
                     })
                     .collect(),
             ),
-            Self::BoardPatch | Self::Relative => Some(
-                grown_bbox(present)?
-                    .filter_map(|coord| self.cell(target, coord))
-                    .collect(),
-            ),
+            Self::BoardPatch | Self::Relative => {
+                let steps = PATCH_EDGE_GAPS * typical_gap(present, target);
+                Some(
+                    grown_bbox(present)?
+                        .filter(|&coord| next_to_patch(coord, present, target, steps))
+                        .filter_map(|coord| self.cell(target, coord))
+                        .collect(),
+                )
+            }
         }
     }
 
@@ -289,6 +295,65 @@ fn grown_bbox(present: &HashSet<Coord>) -> Option<impl Iterator<Item = Coord>> {
         ((min.v - 1)..=(max.v + 1))
             .flat_map(move |v| ((min.u - 1)..=(max.u + 1)).map(move |u| Coord::new(u, v))),
     )
+}
+
+/// How near a cell has to be to labeled rings to count as the patch's edge, in
+/// multiples of the patch's [`typical_gap`], and how many rings it takes.
+const PATCH_EDGE_GAPS: i32 = 2;
+const PATCH_EDGE_MIN_RINGS: usize = 3;
+
+/// Typical distance, in lattice steps, from a labeled ring to the nearest
+/// other one: 1 in a solid patch, more where only scattered decodes hold their
+/// cells (median, searched up to `MAX_GAP`).
+fn typical_gap(present: &HashSet<Coord>, target: &TargetLayout) -> i32 {
+    const MAX_GAP: i32 = 8;
+    let lattice = target.lattice();
+    let mut gaps: Vec<i32> = present
+        .iter()
+        .map(|&c| {
+            (1..MAX_GAP)
+                .find(|&r| {
+                    (-r..=r).any(|du| {
+                        (-r..=r).any(|dv| {
+                            let other = Coord::new(c.u + du, c.v + dv);
+                            lattice.cell_distance(c, other) == r && present.contains(&other)
+                        })
+                    })
+                })
+                .unwrap_or(MAX_GAP)
+        })
+        .collect();
+    gaps.sort_unstable();
+    gaps.get(gaps.len() / 2).copied().unwrap_or(1)
+}
+
+/// Whether `coord` lies at the edge of the labeled patch (or in a gap of it):
+/// at least [`PATCH_EDGE_MIN_RINGS`] labeled rings within `steps`, so that its
+/// seed is predicted from rings next to it. The patch's bounding box is no
+/// substitute: a slanted or broken patch leaves cells in it that are many steps
+/// from any labeled ring. Their seeds extrapolate, drift onto a neighbouring
+/// ring, and each such refit seeds the next.
+fn next_to_patch(
+    coord: Coord,
+    present: &HashSet<Coord>,
+    target: &TargetLayout,
+    steps: i32,
+) -> bool {
+    (-steps..=steps)
+        .flat_map(|du| (-steps..=steps).map(move |dv| Coord::new(coord.u + du, coord.v + dv)))
+        .filter(|&c| target.lattice().cell_distance(c, coord) <= steps && present.contains(&c))
+        .take(PATCH_EDGE_MIN_RINGS)
+        .count()
+        == PATCH_EDGE_MIN_RINGS
+}
+
+/// Whether a labeled ring already sits at `center`. Rings never overlap, so
+/// two centres closer than one outer radius are the same ring, and a ring has
+/// one cell.
+fn ring_is_labeled(center: [f64; 2], radius_px: f64, markers: &[MarkerRecord]) -> bool {
+    markers
+        .iter()
+        .any(|m| (m.center[0] - center[0]).hypot(m.center[1] - center[1]) < radius_px)
 }
 
 fn radii_coefficient_of_variation(radii: &[f32]) -> f32 {
@@ -597,6 +662,7 @@ fn assemble_completion_marker(
         id: marker_id,
         grid_coord: Some([target_cell.coord.u, target_cell.coord.v]),
         source: DetectionSource::Completion,
+        completed: true,
         ..marker
     }
 }
@@ -787,6 +853,10 @@ pub(crate) fn complete_with_h(
             else {
                 continue;
             };
+            if ring_is_labeled(marker.center, f64::from(r_expected), markers) {
+                stats.n_ring_taken += 1;
+                continue;
+            }
             marker.board_xy_mm = Some(cell_xy);
             markers.push(marker);
             present.insert(cell.coord);
@@ -805,6 +875,7 @@ pub(crate) fn complete_with_h(
         n_added = stats.n_added,
         n_attempted = stats.n_attempted,
         n_in_image = stats.n_in_image,
+        n_ring_taken = stats.n_ring_taken,
         "completion summary"
     );
 
@@ -828,6 +899,7 @@ fn adopt_into(
         id: cell.id,
         grid_coord: Some([cell.coord.u, cell.coord.v]),
         board_xy_mm: Some(cell_xy),
+        completed: true,
         ..marker
     }
 }
@@ -984,6 +1056,52 @@ mod tests {
         }
     }
 
+    /// The bounding box of a slanted patch has corners far from every labeled
+    /// ring; those cells wait until the patch has grown to them.
+    #[test]
+    fn a_patch_grows_from_its_edge_not_across_its_bounding_box() {
+        let target = TargetLayout::plain_rect(10.0, 30, 30, 4.0, 2.0, crate::OriginDots::None)
+            .expect("plain board");
+        let slanted: HashSet<Coord> = (0..20)
+            .flat_map(|i| [Coord::new(i, i), Coord::new(i + 1, i)])
+            .collect();
+        let cells = CompletionScope::Relative
+            .candidates(&target, &slanted)
+            .expect("patch");
+        assert!(!cells.is_empty());
+        for cell in cells {
+            let nearest = slanted
+                .iter()
+                .map(|&c| target.lattice().cell_distance(c, cell.coord))
+                .min();
+            assert!(nearest <= Some(PATCH_EDGE_GAPS), "{:?}", cell.coord);
+        }
+    }
+
+    /// Where only decodes on scattered cells are labeled, "next to" is measured
+    /// in their spacing: the cells between them are interpolated, not
+    /// extrapolated.
+    #[test]
+    fn scattered_labels_still_grow() {
+        let target = TargetLayout::plain_rect(10.0, 30, 30, 4.0, 2.0, crate::OriginDots::None)
+            .expect("plain board");
+        let scattered: HashSet<Coord> = (0..3)
+            .flat_map(|i| (0..3).map(move |j| Coord::new(4 * i, 4 * j)))
+            .collect();
+        assert_eq!(typical_gap(&scattered, &target), 4);
+        let cells = CompletionScope::Relative
+            .candidates(&target, &scattered)
+            .expect("patch");
+        assert!(cells.iter().any(|c| c.coord == Coord::new(2, 2)));
+    }
+
+    #[test]
+    fn a_labeled_ring_takes_no_second_cell() {
+        let markers = [marker_with_id(0, [100.0, 100.0])];
+        assert!(ring_is_labeled([103.0, 100.0], 10.0, &markers));
+        assert!(!ring_is_labeled([125.0, 100.0], 10.0, &markers));
+    }
+
     /// On an anchored board every cell is a target, with the cell's ID when
     /// it carries one; the relative frame has none.
     #[test]
@@ -999,7 +1117,12 @@ mod tests {
             target.n_coded_cells()
         );
 
-        let seed: HashSet<Coord> = [target.cells()[100].coord.lattice()].into_iter().collect();
+        // Three rings in a triangle, the smallest patch that grows.
+        let c = target.cells()[100].coord.lattice();
+        let seed: HashSet<Coord> = [(0, 0), (1, 0), (0, 1)]
+            .map(|(du, dv)| Coord::new(c.u + du, c.v + dv))
+            .into_iter()
+            .collect();
         let grown = CompletionScope::BoardPatch
             .candidates(&target, &seed)
             .expect("patch");
@@ -1015,7 +1138,8 @@ mod tests {
         let relative = CompletionScope::Relative
             .candidates(&target, &seed)
             .expect("relative");
-        assert_eq!(relative.len(), 9);
+        // The triangle and the nine cells around it.
+        assert_eq!(relative.len(), 12);
         assert!(relative.iter().all(|c| c.id.is_none()));
     }
 

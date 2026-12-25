@@ -1,9 +1,9 @@
 //! Helpers shared by the grid-first path and its fallbacks.
 
 use crate::detector::MarkerRecord;
-use crate::homography::RansacStats;
+use crate::homography::{RansacStats, homography_project};
 use crate::pipeline::geometric_verify::{
-    GeometricVerifyStats, annotate_h_reproj_err_px, geometric_verify_filter,
+    GeometricVerifyStats, annotate_h_reproj_err_px, geometric_verify_filter, local_pitch_px,
 };
 use crate::pipeline::{
     BoardFrameKind, DetectConfig, compute_h_stats, mean_reproj_error_px, refit_homography,
@@ -33,9 +33,35 @@ pub(super) fn phase_geometric_verify(
     }
 }
 
+/// Whether the refit `h_new` puts most rings the detection labeled itself
+/// nearer to another cell than to their own (`h_cur` gives the pitch). Many
+/// wrongly completed rings pull a refit to a compromise that has the smaller
+/// mean error and fits neither them nor the board.
+fn leaves_own_rings(
+    h_cur: &nalgebra::Matrix3<f64>,
+    h_new: &nalgebra::Matrix3<f64>,
+    markers: &[MarkerRecord],
+    target: &TargetLayout,
+) -> bool {
+    let spacing_mm = f64::from(target.min_center_spacing_mm());
+    let (mut n_own, mut n_left) = (0usize, 0usize);
+    for (m, xy) in markers
+        .iter()
+        .filter(|m| !m.completed)
+        .filter_map(|m| Some((m, m.board_xy_mm?)))
+    {
+        let p = homography_project(h_new, xy[0], xy[1]);
+        let off = (p[0] - m.center[0]).hypot(p[1] - m.center[1]);
+        n_own += 1;
+        n_left += usize::from(off > 0.5 * local_pitch_px(h_cur, xy, spacing_mm));
+    }
+    2 * n_left > n_own
+}
+
 /// Final homography: with at least ten labeled markers, refit over all of
 /// them and keep whichever of the refit and `h_current` reprojects better;
-/// stats are recomputed for the kept homography.
+/// stats are recomputed for the kept homography. A refit that
+/// [`leaves_own_rings`] is not kept.
 pub(super) fn phase_final_h(
     final_markers: &[MarkerRecord],
     h_current: Option<nalgebra::Matrix3<f64>>,
@@ -51,6 +77,9 @@ pub(super) fn phase_final_h(
         .map(|(h, _)| h);
         match (h_current, h_refit) {
             (Some(h_cur), Some(h_new)) => {
+                if leaves_own_rings(&h_cur, &h_new, final_markers, &config.target) {
+                    return (Some(h_cur), ransac_stats);
+                }
                 let cur_err = mean_reproj_error_px(&h_cur, final_markers, &config.target);
                 let new_err = mean_reproj_error_px(&h_new, final_markers, &config.target);
                 if new_err.is_finite() && (new_err < cur_err || !cur_err.is_finite()) {

@@ -325,6 +325,7 @@ fn homography_frame_view(result: &PipelineResult, target: &TargetLayout) -> Vec<
                 // its unconfirmed-ring test the decode.
                 ellipse_outer: m.ellipse_outer,
                 decode: m.decode.clone(),
+                completed: m.completed,
                 ..MarkerRecord::default()
             }
         })

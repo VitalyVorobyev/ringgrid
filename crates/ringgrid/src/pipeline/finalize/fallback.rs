@@ -22,6 +22,7 @@ use super::common::{
 use super::{annotate_radius_ratios, apply_marker_fixup};
 use crate::detector::MarkerRecord;
 use crate::homography::RansacStats;
+use crate::pipeline::geometric_verify::geometric_verify_filter;
 use crate::pipeline::{
     BoardFrameKind, CompletionScope, DetectConfig, DetectionFrame, PipelineResult,
     apply_projective_centers, complete_with_h, global_filter, matrix3_to_array,
@@ -64,6 +65,26 @@ fn filter_with_h(markers: &[MarkerRecord], config: &DetectConfig) -> Option<Filt
         h,
         ransac_stats: stats,
     })
+}
+
+/// Whether the rings that corroborated the fallback homography
+/// ([`filter_with_h`]) still do after geometric verification. RANSAC accepts
+/// inliers at its own, looser threshold: among a few dozen misread decodes six
+/// can agree to within 5 px by chance, and verification then drops some of
+/// them and would leave the rest, all of them wrong, on the board. Verification
+/// that is switched off or deferred is run on a copy.
+fn still_corroborated(
+    markers: &[MarkerRecord],
+    h: Option<&nalgebra::Matrix3<f64>>,
+    config: &DetectConfig,
+) -> bool {
+    let mut verified = markers.to_vec();
+    geometric_verify_filter(&mut verified, h, &config.target);
+    let n_own = verified
+        .iter()
+        .filter(|m| !m.completed && id_is_own_decode(m))
+        .count();
+    n_own >= config.advanced.ransac_homography.min_inliers
 }
 
 /// Fail-closed result when no homography corroborates the decodes: a single
@@ -168,16 +189,13 @@ pub(super) fn finalize_decode_anchored_fallback(
 
     phase_id_correction(&mut corrected_markers, config);
 
+    let without_homography = |markers| {
+        finalize_without_homography(gray, markers, config, mapper, homography_frame, image_size)
+    };
+
     let Some(mut filter_phase) = filter_with_h(&corrected_markers, config) else {
         tracing::info!("decode-anchored fallback: no corroborated homography; no IDs");
-        return finalize_without_homography(
-            gray,
-            corrected_markers,
-            config,
-            mapper,
-            homography_frame,
-            image_size,
-        );
+        return without_homography(corrected_markers);
     };
     let mut final_markers = filter_phase.markers;
     let markers_after_filter = final_markers.len();
@@ -238,6 +256,10 @@ pub(super) fn finalize_decode_anchored_fallback(
     // `final_h` was fit), over all markers including completed ones — before
     // centers are remapped to image space.
     let geom_stats = phase_geometric_verify(&mut final_markers, final_h_mat.as_ref(), config);
+    if !still_corroborated(&final_markers, final_h_mat.as_ref(), config) {
+        tracing::info!("decode-anchored fallback: homography lost its support; no IDs");
+        return without_homography(corrected_markers);
+    }
     if let Some(mapper) = mapper {
         map_centers_to_image(&mut final_markers, mapper);
     }

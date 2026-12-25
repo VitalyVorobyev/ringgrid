@@ -147,7 +147,9 @@ goes to `CHANGELOG.md`, and a measured negative result to
   rings 19, 21 and 34 of `testdata/target_3_split_00.png` (confidence
   0.04–0.11, default prior) moved by about 2 px and their centres by
   1.5–2.5 px with them; ring 21 went from 1.61 px to 2.14 px off the
-  homography of its 8 nearest neighbours. A centre should not depend on
+  homography of its 8 nearest neighbours. Completion shows the same: in the
+  top row of that image, refits of weak rings (confidence 0.03–0.11) land
+  1–3 px apart depending on their start. A centre should not depend on
   where inside the ring the seed lands: find which outer-fit step anchors it
   (edge sampling from the seed, hypothesis scoring). Evidence:
   [negative results](studies/negative-results.md#resolving-small-rings-in-a-wide-proposal-pass).

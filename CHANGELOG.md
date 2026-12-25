@@ -9,6 +9,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Plain boards at the edge of detectability anchor reliably again. An origin
+  dot is now compared with a plane fitted to the equivalent gaps around it
+  instead of their median, so a drift of the background with blur or
+  illumination no longer hides a dot or imitates one. Versions 0.20.1 to
+  0.20.3 can leave a plain board unanchored that 0.20.0 anchors, and can
+  anchor one wrongly under strong blur with the dots at or beyond the image
+  border (4 of 13920 synthetic views). With the fix none of these views anchors
+  wrongly and no correct anchor is lost. On real images, borderline boards are found again.
+
 ## [0.20.3] - 2026-12-25
 
 ### Changed

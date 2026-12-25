@@ -15,8 +15,9 @@
 //! background, in the ink-free gap around the site, returns the dot's
 //! darkness amplitude. The amplitude at an empty site is not zero — the blurred
 //! tails of the surrounding rings reach into the gap — but it is the same at
-//! every equivalent site (a lattice translate), so each site is compared with
-//! its equivalent neighbours: `z = (amplitude − median) / robust spread`.
+//! every equivalent site (a lattice translate) up to a drift with blur and
+//! illumination, so each site is compared with a plane fitted through its
+//! equivalent neighbours: `z = (amplitude − plane) / robust spread` ([`null_z`]).
 //! Blur, exposure, contrast and the ring tails all cancel in that ratio, which
 //! is why the template stays sharp ([`TEMPLATE_SIGMA_PX`]) whatever the blur:
 //! the clutter the comparison must reject is the smooth ring tails, and a
@@ -40,7 +41,7 @@
 
 use std::collections::HashMap;
 
-use nalgebra::{Matrix3, Matrix4, Vector4};
+use nalgebra::{Matrix3, Matrix4, Vector3, Vector4};
 use projective_grid::{Coord, expert::lattice::GridTransform};
 
 use super::{
@@ -883,11 +884,11 @@ fn clipped_fraction(
 }
 
 /// Normalize every measured site against its equivalent neighbours (lattice
-/// translates within [`NULL_RADIUS_SPACINGS`]): `z = (amplitude − median) /
-/// max(MAD-sigma, standard error)`. Sites without a reference of at least
-/// [`MIN_NULL_SITES`], two-sided along both axes, keep `z = None`; a side is
-/// excused only where the image ends (every equivalent site one step that way
-/// is off the image), never at the edge of the labeled patch. A site clipped
+/// translates within [`NULL_RADIUS_SPACINGS`]) with [`null_z`]. Sites without
+/// a reference of at least [`MIN_NULL_SITES`], two-sided along both axes, keep
+/// `z = None`; a side is excused only where the image ends (every equivalent
+/// site one step that way is off the image), never at the edge of the labeled
+/// patch. A site clipped
 /// unlike its reference ([`MAX_SATURATION_MISMATCH`]) keeps `z = None` too.
 fn normalize_sites(
     sites: &mut HashMap<SiteKey, Site>,
@@ -899,7 +900,8 @@ fn normalize_sites(
     let steps = lattice_steps_covering(patch.basis, radius_mm);
     let step = SITE_KEY_SCALE as i64;
     let mut z_of: Vec<(SiteKey, f64)> = Vec::new();
-    let mut reference: Vec<f64> = Vec::new();
+    let mut reference: Vec<([f64; 2], f64)> = Vec::new();
+    let mut residuals: Vec<f64> = Vec::new();
     let mut reference_saturated: Vec<f64> = Vec::new();
     let mut reference_clipped: Vec<f64> = Vec::new();
     for (key, site) in sites.iter() {
@@ -921,7 +923,7 @@ fn normalize_sites(
                 if d[0].hypot(d[1]) > radius_mm {
                     continue;
                 }
-                reference.push(om.amplitude);
+                reference.push(([d[0] / geo.spacing_mm, d[1] / geo.spacing_mm], om.amplitude));
                 reference_saturated.push(om.saturated);
                 reference_clipped.push(om.clipped_nearby);
                 sides[0] += usize::from(d[0] < 0.0);
@@ -959,7 +961,7 @@ fn normalize_sites(
         {
             continue;
         }
-        if let Some(z) = null_z(m.amplitude, m.std_error, &mut reference) {
+        if let Some(z) = null_z(m.amplitude, m.std_error, &reference, &mut residuals) {
             z_of.push((*key, z));
         }
     }
@@ -970,16 +972,81 @@ fn normalize_sites(
     }
 }
 
-/// `z` of an amplitude against its reference amplitudes: distance from their
-/// median over their MAD-sigma or the amplitude's standard error, whichever is
-/// larger. Reorders `reference`.
-fn null_z(amplitude: f64, std_error: f64, reference: &mut [f64]) -> Option<f64> {
-    let center = median(reference);
-    for r in reference.iter_mut() {
-        *r = (*r - center).abs();
+/// Reweighting rounds of the plane fit in [`null_z`]; the weights settle in a
+/// few.
+const PLANE_FIT_ROUNDS: usize = 8;
+/// Residual (robust sigmas) at which a reference site loses its weight in the
+/// plane fit: another dot, a speck or a ring's leftover ink.
+const PLANE_FIT_CUTOFF: f64 = 3.0;
+/// Smallest determinant of the weighted normal matrix, relative to the
+/// unweighted one: the references that keep their weight must still span both
+/// directions, or the plane is not determined and the site is not read.
+const MIN_PLANE_SUPPORT: f64 = 1e-3;
+
+/// `z` of an amplitude against its reference amplitudes, each with its offset
+/// from the site (lattice spacings). The empty-site level drifts across the
+/// reference window with blur and illumination, so the level at the site is
+/// read from a plane fitted robustly (bisquare weights) to the amplitudes, and
+/// only the scatter about that plane is noise. `z` is the distance from the
+/// plane at the site over that scatter, widened by the plane's own uncertainty
+/// there (small amid the references, larger where they lie on one side), or
+/// over the amplitude's standard error, whichever is larger. `None` when the
+/// references do not determine a plane.
+///
+/// The caller's [`MIN_NULL_SITES`] references bound the small-sample factor
+/// `n / (n − 3)` by 8/5 and cannot all lie on one line: a line through the
+/// site holds at most six lattice translates within [`NULL_RADIUS_SPACINGS`].
+/// `residuals` is scratch.
+fn null_z(
+    amplitude: f64,
+    std_error: f64,
+    reference: &[([f64; 2], f64)],
+    residuals: &mut Vec<f64>,
+) -> Option<f64> {
+    let row = |d: [f64; 2]| Vector3::new(1.0, d[0], d[1]);
+    // Weighted normal equations; the weight of a reference is a function of
+    // its residual to the previous plane.
+    let normal = |weight: &dyn Fn(Vector3<f64>, f64) -> f64| {
+        let (mut ata, mut atb) = (Matrix3::zeros(), Vector3::zeros());
+        for &(d, a) in reference {
+            let x = row(d);
+            let w = weight(x, a);
+            ata += x * x.transpose() * w;
+            atb += x * (w * a);
+        }
+        (ata, atb)
+    };
+    let (spread, atb) = normal(&|_, _| 1.0);
+    let spread_inv = spread.try_inverse()?;
+    let min_det = MIN_PLANE_SUPPORT * spread.determinant();
+    let mut plane = spread_inv * atb;
+    let mut sigma = 0.0;
+    for round in 0..PLANE_FIT_ROUNDS {
+        if round > 0 {
+            let (ata, atb) = normal(&|x, a| {
+                let u = (a - plane.dot(&x)) / (PLANE_FIT_CUTOFF * sigma);
+                (1.0 - u * u).max(0.0).powi(2)
+            });
+            if ata.determinant() < min_det {
+                return None;
+            }
+            plane = ata.try_inverse()? * atb;
+        }
+        residuals.clear();
+        residuals.extend(
+            reference
+                .iter()
+                .map(|&(d, a)| (a - plane.dot(&row(d))).abs()),
+        );
+        sigma = MAD_TO_SIGMA * median(residuals);
+        if sigma <= 0.0 {
+            break;
+        }
     }
-    let scale = (MAD_TO_SIGMA * median(reference)).max(std_error);
-    (scale > 0.0).then_some((amplitude - center) / scale)
+    let n = reference.len() as f64;
+    let widening = n / (n - 3.0) * (1.0 + spread_inv[(0, 0)]);
+    let scale = (sigma * widening.sqrt()).max(std_error);
+    (scale > 0.0).then_some((amplitude - plane[0]) / scale)
 }
 
 /// Median of a non-empty slice (upper median for even lengths), reordering it.
@@ -1019,6 +1086,125 @@ mod tests {
     use crate::target::LatticeGeometry;
     use image::GrayImage;
     use nalgebra::Matrix3;
+
+    /// Lattice translates within [`NULL_RADIUS_SPACINGS`] of a site, in
+    /// spacings.
+    fn reference_offsets(target: &TargetLayout) -> Vec<[f64; 2]> {
+        let basis = target.lattice().basis_mm();
+        let s = f64::from(target.min_center_spacing_mm());
+        let mut out = Vec::new();
+        for u in -8..=8 {
+            for v in -8..=8 {
+                let d = lattice_mm(basis, [f64::from(u), f64::from(v)]);
+                if (u, v) != (0, 0) && d[0].hypot(d[1]) <= NULL_RADIUS_SPACINGS * s {
+                    out.push([d[0] / s, d[1] / s]);
+                }
+            }
+        }
+        out
+    }
+
+    /// Empty-site amplitudes on a level drifting by `slope` per spacing, with
+    /// a fixed ±0.001 scatter.
+    fn drifting(offsets: &[[f64; 2]], slope: f64) -> Vec<([f64; 2], f64)> {
+        offsets
+            .iter()
+            .enumerate()
+            .map(|(i, &d)| {
+                let scatter = [0.001, -0.0004, 0.0007, -0.001, 0.0002][i % 5];
+                (d, 0.05 + slope * (d[0] + 0.5 * d[1]) + scatter)
+            })
+            .collect()
+    }
+
+    /// Blur and illumination drift is level, not noise: a dot ten times the
+    /// empty sites' scatter is present on a steep drift as on a flat level,
+    /// and an empty site is absent on both.
+    #[test]
+    fn a_drifting_level_does_not_hide_a_dot() {
+        for target in large_boards() {
+            let offsets = reference_offsets(&target);
+            for slope in [0.0, 0.01, 0.05] {
+                let reference = drifting(&offsets, slope);
+                let z = |amplitude| {
+                    null_z(amplitude, 1e-4, &reference, &mut Vec::new()).expect("reference")
+                };
+                assert_eq!(
+                    Reading::of(z(0.06)),
+                    Reading::Present,
+                    "{slope}: {}",
+                    z(0.06)
+                );
+                assert_eq!(
+                    Reading::of(z(0.05)),
+                    Reading::Absent,
+                    "{slope}: {}",
+                    z(0.05)
+                );
+            }
+        }
+    }
+
+    /// The other two dots of the triad and a speck among the references move
+    /// neither the level nor the scatter.
+    #[test]
+    fn dots_among_the_references_do_not_hide_a_dot() {
+        for target in large_boards() {
+            let mut reference = drifting(&reference_offsets(&target), 0.02);
+            for (i, extra) in [(0, 0.04), (9, 0.04), (17, 0.3)] {
+                reference[i].1 += extra;
+            }
+            let z = |amplitude| {
+                null_z(amplitude, 1e-4, &reference, &mut Vec::new()).expect("reference")
+            };
+            assert_eq!(Reading::of(z(0.06)), Reading::Present, "{}", z(0.06));
+            assert_eq!(Reading::of(z(0.05)), Reading::Absent, "{}", z(0.05));
+        }
+    }
+
+    /// What [`MIN_NULL_SITES`] guarantees the plane fit: no line through the
+    /// site holds that many references. References that span no plane, or only
+    /// through sites the fit discards, leave the site unread.
+    #[test]
+    fn few_or_collinear_references_are_not_read_as_a_dot() {
+        for target in large_boards() {
+            let offsets = reference_offsets(&target);
+            let on_line = |a: [f64; 2]| {
+                let on = |b: &&[f64; 2]| (a[0] * b[1] - a[1] * b[0]).abs() < 1e-6;
+                offsets.iter().filter(on).copied().collect::<Vec<_>>()
+            };
+            let longest = offsets
+                .iter()
+                .map(|&a| on_line(a))
+                .max_by_key(Vec::len)
+                .expect("offsets");
+            assert_eq!(longest.len(), 6);
+            assert!(longest.len() < MIN_NULL_SITES);
+
+            // The smallest reference, all on one side of the site: an empty
+            // site stays absent though the plane is extrapolated.
+            let half: Vec<[f64; 2]> = offsets.iter().filter(|d| d[0] > 0.1).copied().collect();
+            let few = drifting(&half[..MIN_NULL_SITES], 0.05);
+            let z = null_z(0.05, 1e-4, &few, &mut Vec::new()).expect("a plane");
+            assert_eq!(Reading::of(z), Reading::Absent, "{z}");
+
+            let line = drifting(&longest, 0.05);
+            assert_eq!(null_z(1.0, 1e-4, &line, &mut Vec::new()), None);
+            // Only the discarded sites leave the line.
+            let mut discarded = line;
+            let off: Vec<[f64; 2]> = offsets
+                .iter()
+                .filter(|d| !longest.contains(d))
+                .copied()
+                .take(3)
+                .collect();
+            for (d, extra) in off.into_iter().zip([5.0, -9.0, 14.0]) {
+                discarded.push((d, extra));
+            }
+            let z = null_z(0.05, 1e-4, &discarded, &mut Vec::new());
+            assert!(z.is_none_or(|z| z < Z_PRESENT), "{z:?}");
+        }
+    }
 
     /// Render the rect target through an affine map: filled annuli plus
     /// the three origin dots, on a white background.

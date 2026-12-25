@@ -352,6 +352,17 @@ fn plain_views_anchor_under_blur_and_never_wrongly() {
         let o = run(&v);
         assert!(!o.anchored, "{v:?}: {o:?}");
     }
+    // A view that anchored wrongly while the empty-site level was a median, not
+    // a plane.
+    let v = ViewSpec {
+        kind: Kind::Hex,
+        ring_diameter_px: 20.0,
+        blur: Blur::Gaussian(3.0),
+        placement: Placement::NearBorder,
+        seed: 3295,
+    };
+    let o = run(&v);
+    assert!(o.labeled && !o.wrong, "{v:?}: {o:?}");
 }
 
 fn env_usize(key: &str, default: usize) -> usize {

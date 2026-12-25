@@ -48,10 +48,11 @@ where its three dots are.
    give a local homography, so lens distortion and perspective do not move the
    prediction. A least-squares fit of a disc of the dot's projected size over a
    plane background, in the ink-free gap, gives the site's darkness. The
-   darkness is compared with the same measurement at equivalent gaps around it:
-   `z = (amplitude − median) / robust spread`. Blur, exposure, contrast and
-   the ring tails cancel in that ratio, so a blurred dot a few grey levels deep
-   is still found. Sites clipped by glare are compared only with sites
+   darkness is compared with the level of the equivalent gaps around it, a plane
+   fitted robustly to their amplitudes because that level drifts with blur and
+   illumination: `z = (amplitude − level) / robust spread`. Blur, exposure,
+   contrast and the ring tails cancel in that ratio, so a blurred dot a few grey
+   levels deep is still found. Sites clipped by glare are compared only with sites
    clipped alike, or not read.
 2. **Read.** A site reads *present* at `z ≥ 5`, *absent* at `z ≤ 2`, otherwise
    undecided. Present and absent readings carry log-likelihood ratios from

@@ -73,13 +73,23 @@ nearest cell's ring would leave the image). A least-squares fit of a background
 plane plus a disc of the dot's projected radius, edge σ 1 px, in the ink-free
 gap gives the darkness amplitude; the image border may cut the window (at most
 half of it) but not the dot. The amplitude of an empty site is not zero (ring
-tails) but is the same at every lattice-equivalent site, so
-`z = (amplitude − median) / max(1.4826·MAD, standard error)` over the
-equivalent sites within 3.5 spacings, at least eight, at least three on each
-side along both axes (a side is excused where the image ends).
+tails) but is the same at every lattice-equivalent site up to a drift with blur
+and illumination. So `z = (amplitude − level) / max(spread, standard error)`
+over the equivalent sites within 3.5 spacings, at least eight, at least three on
+each side along both axes (a side is excused where the image ends). The level is
+a plane over the reference offsets, read at the site: a least-squares fit
+reweighted eight times with bisquare weights that reach zero at 3 robust sigmas,
+so other dots and specks among the references do not move it. The spread is
+`1.4826·median|residual| · sqrt(n/(n − 3) · (1 + leverage))`: the scatter about
+the plane, widened by the plane's own uncertainty at the site. With at least
+eight references `n/(n − 3)` is at most 8/5, and they cannot lie on one line,
+which holds at most six equivalent sites within the radius. A site whose
+weighted references do not span a plane is not read.
 
-Measured on the capture (all sites, truth labels; two-spacing frames, without
-the border and glare rules, which add sites near the image border only):
+Measured on the capture with the references' median as the level and their MAD as
+the spread (all sites, truth labels; two-spacing frames, without the border and
+glare rules, which add sites near the image border only); the two thresholds
+were set on it:
 
 | | sites | z quantiles |
 |---|---:|---|
@@ -88,15 +98,19 @@ the border and glare rules, which add sites near the image border only):
 
 Alternatives measured and rejected:
 
+- **The references' median as the level.** The drift across the window then
+  counts as scatter and lowers a dot's `z` towards the threshold, where small
+  shifts of the ring centres decide whether a view anchors; and an off-centre
+  reference reads the drift itself as evidence. Compared below.
 - **A blur-matched template** (edge σ = the neighbours' fitted blur) separates
   dots from empty sites worse than the sharp template: the clutter is the
   smooth ring tails, not pixel noise, and a wide template correlates with them.
 - **A quadratic background** absorbs part of the blurred dot: lower dot z for
   the same empty tail.
 - **A one-sided null reference** (any eight neighbours): rows of empty sites at
-  the patch edge and image border reach z ≈ 5 — the reference extrapolates the
-  empty-site level across the blur and illumination gradient. The two-sided
-  rule removes them.
+  the patch edge and image border reach z ≈ 5 with the median level, which
+  extrapolates across the blur and illumination gradient. The two-sided rule
+  removes them.
 - **An absolute or relative contrast margin** on any statistic: no threshold is
   valid across exposure, contrast and blur, which the normalization removes.
 - **A curved-background veto** (a present site must also stand out over a
@@ -189,8 +203,12 @@ truth.
 |---|---:|---:|
 | capture, triad in view: anchored | 96 / 115 | 23 / 115 |
 | capture: wrong anchors / mislabelled markers | 0 / 0 of 38,050 | 0 / 0 of 11,312 |
-| synthetic, triad in view (479 labelled) | 366 / 576, 0 wrong | 238 / 576, 0 wrong |
-| synthetic, triad near the border (249 labelled) | 147 / 288, 0 wrong | 124 / 288, 0 wrong |
+| synthetic, triad in view (528 labelled) | 406 / 576, 0 wrong anchors | 238 / 576, 0 wrong |
+| synthetic, triad near the border (258 labelled) | 161 / 288, 0 wrong | 124 / 288, 0 wrong |
+
+The weakest-dot column and the capture rows were measured with the rims' conic
+centres and the median level; on real images, borderline boards are found again
+with the plane level.
 
 The sweep (`tests/plain_anchor_blur.rs`, `#[ignore]`) covers rect, displayed
 rect and hex boards, ring diameter 12, 20, 28, 40 px, Gaussian blur σ 0.6–4 px
@@ -200,8 +218,23 @@ the views above, 288 with the triad cut by the border and 288 with it out of
 view, none of which anchors under either rule.
 
 Labelled views anchored with the triad in view, by ring diameter 12 / 20 / 28 /
-40 px (current; weakest-dot rule): rect 23/34/40/36 (6/20/32/35); displayed
-rect 21/40/42/30 (3/17/30/37); hex 3/27/41/30 (1/9/20/28).
+40 px (current; weakest-dot rule): rect 32/36/43/37 (6/20/32/35); displayed
+rect 30/40/45/30 (3/17/30/37); hex 3/31/42/37 (1/9/20/28).
+
+The plane level against the references' median on the same images, everything
+else equal (`ANCHOR_VIEWS` sets the views per cell; the runs draw different
+views):
+
+| views in the sweep | anchored, median | anchored, plane | correct anchors lost | wrong anchors, median | wrong anchors, plane |
+|---:|---:|---:|---:|---:|---:|
+| 1440 (default) | 568 | 567 | 0 | 1 | 0 |
+| 2880 (`ANCHOR_VIEWS=12`) | 1154 | 1156 | 0 | 1 | 0 |
+| 9600 (`ANCHOR_VIEWS=40`) | 3812 | 3819 | 0 | 2 | 0 |
+
+All four wrong anchors are hex boards at 20–28 px rings and σ 2–4 px with the
+triad next to the image border, cut by it or out of view. In the one pinned in the default test, four empty
+sites within 25 px of the border read `z` 5.7–15.8 against the median and at
+most 1.5 against the plane.
 
 On the capture, detection takes 2.55 s per view (median, one worker,
 photometric refinement included); the dot measurement is about 5 ms of it.
@@ -209,15 +242,17 @@ photometric refinement included); the dot measurement is about 5 ms of it.
 ### Open
 
 - Some large-ring views the weakest-dot rule anchors stay unanchored
-  (displayed rect at 40 px: 30 against 37; rect near the border at 28 px: 10
+  (displayed rect at 40 px: 30 against 37; rect near the border at 28 px: 13
   against 16). At that scale the image holds few rings, so dot sites at the
   labelled patch's edge lack a surrounded frame or a two-sided reference, and
   the third dot of a near-border triad goes unmeasured. Untested idea: a frame
   extrapolated from one side, with its error carried into the template.
-- 19 capture views with the triad in view stay unanchored; most likely the
-  triad is at the labelled patch's edge or under the strongest blur (not
-  verified).
-- Hex boards at 12 px rings anchor 3 of 39 labelled views: the hex gap is small
+- Some capture views with the triad in view stay unanchored, most of them with a
+  dot site that is unmeasured or has no two-sided reference.
+- One view of the default sweep (rect, 12 px rings, σ 1.5 px, seed 1035) anchors
+  right, but some of its labelled rings carry the board position of another
+  cell, so the sweep test fails on it. The level statistic is not the cause.
+- Hex boards at 12 px rings anchor 3 of 45 labelled views: the hex gap is small
   against the dot and the window rule leaves few measurable sites.
 - The outcome is in the tracing log (`origin anchor: dot evidence`), not in
   `DetectionDiagnostics`.

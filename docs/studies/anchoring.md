@@ -183,15 +183,51 @@ refutes every placement that shares them; a speck completing a second triad
 ties the scores (unresolved); a triad cut by the image border leaves its third
 dot unmeasured (unresolved).
 
-### Completion after anchoring
+### Completion
 
-Anchored completion grows one lattice ring per round, like the unanchored and
-coded-patch scopes. A single sweep over every board cell in board order, each
+Completion grows from the patch's edge in rounds, in every scope: a cell is
+tried only with three labelled rings within twice the patch's typical ring gap.
+A single sweep over every board cell in board order, each
 far cell seeded by a local-affine fit to the nearest labelled markers (the
 refits made moments before), walks onto the neighbouring ring under strong
 perspective: in one synthetic view (rect, 12 px rings, σ 2 px, strong tilt) 327
 refits come out one column off, and the final homography fitted over them is
 pulled far enough that geometric verification keeps 323.
+
+Growing by the patch's bounding box is not enough either. In a slanted or broken
+patch the box reaches many cells beyond the labelled rings, and the same chain
+starts there: in one view (rect, 12 px rings, σ 1.5 px) 590 of 1173 completed
+cells sit on a ring that already has a label. The final checks missed it, since
+the wrong rings raised the threshold that judges them (to 223 px). A completed
+ring therefore never takes a labelled ring, and above the threshold from the
+detection's own labels it has to lie within half a pitch of its cell. Judging
+completed rings by the own labels' threshold alone would drop correct rings
+under lens distortion, which is largest at the patch's edge (Extended hex
+recall 0.55 instead of 0.84).
+
+A chance pose is the second source of wrong positions, on coded boards without
+a labelled grid: RANSAC accepts six misread codes that agree within 5 px,
+verification removes some of them, and the rest stayed on the board. The
+placement now has to keep six own decodes after verification.
+
+Views with a wrong board position (a quarter spacing or more off) in 0.20.3 and
+now, 480 random views per board (ring diameter 14–32 px, blur σ 0.8–2.2 px,
+tilt up to 40°, roll, noise, a glare blob in every other view); correct rings
+summed over the views:
+
+| | fixed scale: wrong views | correct rings | adaptive: wrong views | correct rings |
+|---|---:|---:|---:|---:|
+| rect, fully coded | 2 → 0 | 111,436 → 111,390 | 1 → 0 | 124,526 → 124,503 |
+| hex, fully coded | 0 → 0 | 107,944 → 108,085 | 1 → 0 | 121,995 → 122,004 |
+| rect, code period 2 | 0 → 0 | 121,707 → 122,322 | 0 → 0 | 144,271 → 144,363 |
+| hex, code period 2 | 2 → 0 | 115,322 → 118,259 | 1 → 0 | 136,803 → 137,010 |
+| rect, code period 3 | 1 → 0 | 116,066 → 116,657 | 1 → 0 | 134,645 → 134,761 |
+| hex, code period 3 | 2 → 0 | 102,557 → 104,547 | 0 → 0 | 122,370 → 122,491 |
+| rect, plain | 0 → 0 | 213,498 → 214,011 | 1 → 0 | 247,950 → 248,446 |
+| hex, plain | 2 → 0 | 141,485 → 146,865 | 0 → 0 | 165,007 → 165,871 |
+
+In the two hex plain views at a fixed scale the whole board is off: wrong
+anchors, removed by the plane level.
 
 ### Results
 
@@ -249,9 +285,6 @@ photometric refinement included); the dot measurement is about 5 ms of it.
   extrapolated from one side, with its error carried into the template.
 - Some capture views with the triad in view stay unanchored, most of them with a
   dot site that is unmeasured or has no two-sided reference.
-- One view of the default sweep (rect, 12 px rings, σ 1.5 px, seed 1035) anchors
-  right, but some of its labelled rings carry the board position of another
-  cell, so the sweep test fails on it. The level statistic is not the cause.
 - Hex boards at 12 px rings anchor 3 of 45 labelled views: the hex gap is small
   against the dot and the window rule leaves few measurable sites.
 - The outcome is in the tracing log (`origin anchor: dot evidence`), not in

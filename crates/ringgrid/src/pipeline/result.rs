@@ -442,6 +442,7 @@ fn split_marker_record(record: MarkerRecord) -> (DetectedMarker, MarkerDiagnosti
         decode,
         source,
         center_source,
+        completed: _,
         photometric,
     } = record;
 

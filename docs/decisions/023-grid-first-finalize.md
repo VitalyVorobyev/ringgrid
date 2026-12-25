@@ -37,7 +37,7 @@ One back half for every target (`pipeline/finalize/grid.rs`):
    pool (ADR-024).
 4. **Join and complete**: dropped rings with a decode onto a free cell join
    through a RANSAC homography over identified and decoded rings; completion
-   grows from the identified patch one lattice ring per round, adopting an
+   grows from the edge of the identified patch in rounds (ADR-024), adopting an
    already-fitted dropped ring within max(`reproj_gate_px`, half its outer
    radius) of the cell seed before refitting, then sweeps the whole board once
    (boards anchored by decoded IDs; plain boards only grow).

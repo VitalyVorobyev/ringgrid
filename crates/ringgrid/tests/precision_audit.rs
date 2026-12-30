@@ -62,16 +62,11 @@ fn report(rows: &[(Truth, Score)]) -> String {
 }
 
 fn run_cases(cases: &[Case]) -> Vec<(Truth, Score)> {
-    let mut boards = Boards::default();
-    cases
-        .iter()
-        .map(|case| {
-            let (image, truth) = render_case(case, &mut boards);
-            let det = detect_json(case, &image);
-            let s = score(&truth, &det);
-            (truth, s)
-        })
-        .collect()
+    let threads = std::env::var("PRECISION_THREADS")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(8);
+    run_cases_parallel(cases, threads)
 }
 
 /// Wrong outputs the current detector still reports, per scene (a plain view
@@ -251,11 +246,7 @@ fn nonsquare_rect_matrix() {
         .into_iter()
         .flat_map(nonsquare_cases)
         .collect();
-    let threads = std::env::var("PRECISION_THREADS")
-        .ok()
-        .and_then(|v| v.parse().ok())
-        .unwrap_or(8);
-    let rows = run_cases_parallel(&cases, threads);
+    let rows = run_cases(&cases);
     // (views, labeled, anchored, wrong, recall sum)
     let mut by_board: BTreeMap<String, (usize, usize, usize, usize, f64)> = BTreeMap::new();
     let mut by_roll: BTreeMap<String, (usize, usize, usize, usize, f64)> = BTreeMap::new();

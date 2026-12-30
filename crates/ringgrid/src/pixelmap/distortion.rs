@@ -64,39 +64,18 @@ impl DivisionModel {
 
     /// Distort a point (inverse mapping: undistorted → distorted).
     ///
-    /// Uses an iterative fixed-point method since the inverse has no closed form.
+    /// `None` where no distorted point maps to it: beyond radius
+    /// `1 / (2·√λ)` for pincushion distortion (`λ > 0`).
     pub fn distort_point(&self, undistorted_xy: [f64; 2]) -> Option<[f64; 2]> {
-        if self.lambda.abs() < 1e-18 {
-            return Some(undistorted_xy);
-        }
         let ux = undistorted_xy[0] - self.cx;
         let uy = undistorted_xy[1] - self.cy;
-        let mut dx = ux;
-        let mut dy = uy;
-        for _ in 0..20 {
-            let r2 = dx * dx + dy * dy;
-            let factor = 1.0 + self.lambda * r2;
-            if factor.abs() < 1e-12 || !factor.is_finite() {
-                return None;
-            }
-            let dx_next = ux * factor;
-            let dy_next = uy * factor;
-            if !dx_next.is_finite() || !dy_next.is_finite() {
-                return None;
-            }
-            let delta = (dx_next - dx).powi(2) + (dy_next - dy).powi(2);
-            dx = dx_next;
-            dy = dy_next;
-            if delta.sqrt() < 1e-12 {
-                break;
-            }
+        // `r_d = r_u · (1 + λ r_d²)`: the root that is `r_u` at `λ = 0`.
+        let discriminant = 1.0 - 4.0 * self.lambda * (ux * ux + uy * uy);
+        if !(0.0..f64::INFINITY).contains(&discriminant) {
+            return None;
         }
-        let out = [self.cx + dx, self.cy + dy];
-        if out[0].is_finite() && out[1].is_finite() {
-            Some(out)
-        } else {
-            None
-        }
+        let scale = 2.0 / (1.0 + discriminant.sqrt());
+        Some([self.cx + ux * scale, self.cy + uy * scale])
     }
 
     /// Undistort a batch of points.

@@ -280,8 +280,8 @@ const SMOOTHING_FACTOR: f32 = 0.5;
 
 /// Cap on the response maps one shared voting call holds at once (one `f32`
 /// image per pass): 16 adaptive passes of a 720×540 image take 25 MiB; on a
-/// 12-megapixel image the passes are voted five at a time.
-const RESPONSE_BUDGET_BYTES: usize = 256 << 20;
+/// 12-megapixel image the passes are voted eleven at a time.
+const RESPONSE_BUDGET_BYTES: usize = 512 << 20;
 
 /// One pass's fused RSD response; `None` if radsym rejects the vote.
 fn fused(

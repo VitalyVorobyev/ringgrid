@@ -10,9 +10,9 @@
 use jsonschema::Validator;
 use ringgrid::config::SelfUndistortConfig;
 use ringgrid::{
-    CodebookProfile, CodedRingSpec, DetectConfig, HexGeometry, LatticeGeometry, MarkerCoding,
-    MarkerScalePrior, OriginDots, PageOrientation, PageSize, PageSpec, RingGeometry, ScaleMode,
-    ScaleTiers, TargetLayout, TargetRenderOptions, target_spec_schema,
+    CodebookProfile, CodedRingSpec, ConfigError, DetectConfig, HexGeometry, LatticeGeometry,
+    MarkerCoding, MarkerScalePrior, OriginDots, PageOrientation, PageSize, PageSpec, RingGeometry,
+    ScaleMode, ScaleTiers, TargetLayout, TargetRenderOptions, target_spec_schema,
 };
 use schemars::schema_for;
 use serde_json::{Value, json};
@@ -143,6 +143,105 @@ fn non_default_variants_and_overlays_validate() {
     }
 }
 
+/// Paths (JSON pointers) of every number in `value`.
+fn number_paths(value: &Value, path: &str, out: &mut Vec<String>) {
+    match value {
+        Value::Number(_) => out.push(path.to_owned()),
+        Value::Array(items) => {
+            for (i, item) in items.iter().enumerate() {
+                number_paths(item, &format!("{path}/{i}"), out);
+            }
+        }
+        Value::Object(map) => {
+            for (key, item) in map {
+                number_paths(item, &format!("{path}/{key}"), out);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// The ranges in the schema are the ones `DetectConfig::validate` applies:
+/// every number in the config is set to a series of probe values, and the
+/// schema and the library must agree on each.
+#[test]
+fn schema_ranges_match_validation() {
+    let v = detect_validator();
+    let mut config = DetectConfig::default().with_scale(ScaleMode::Tiers {
+        tiers: ScaleTiers::two_tier_standard(),
+    });
+    config.self_undistort = Some(SelfUndistortConfig::default());
+    config.advanced.completion.max_attempts = Some(5);
+    config.advanced.projective_center.max_correction_shift_px = Some(5.0);
+    config.advanced.photometric.max_correction_shift_px = Some(5.0);
+    let mut tiers = config_value(&config);
+    tiers["advanced"]["proposal_downscale"] = json!({ "factor": 2 });
+    tiers["advanced"]["marker_spec"]["aggregator"] =
+        json!({ "trimmed_mean": { "trim_fraction": 0.2 } });
+    let documents = [
+        tiers,
+        config_value(&DetectConfig::default()),
+        config_value(&DetectConfig::default().with_scale(ScaleMode::Adaptive {
+            hint_diameter_px: Some(32.0),
+        })),
+    ];
+    // Output-only: the library ignores these in a document.
+    let derived = [
+        "/r_min",
+        "/r_max",
+        "/min_distance",
+        "/search_halfwidth_px",
+        "/r_inner_expected",
+        "/code_band_ratio",
+    ];
+    let probes = [
+        json!(-1),
+        json!(-0.5),
+        json!(0),
+        json!(0.3),
+        json!(0.48),
+        json!(1),
+        json!(1.5),
+        json!(3),
+        json!(4),
+        json!(6),
+        json!(30),
+        json!(100),
+        json!(5000),
+        json!(50_000),
+        json!(1_000_000),
+    ];
+    let mut n_checked = 0;
+    for document in documents {
+        let mut paths = Vec::new();
+        number_paths(&document, "", &mut paths);
+        for path in paths
+            .iter()
+            .filter(|p| !derived.iter().any(|d| p.ends_with(d)))
+        {
+            for probe in &probes {
+                let mut doc = document.clone();
+                *doc.pointer_mut(path).unwrap() = probe.clone();
+                let library = match serde_json::from_value::<DetectConfig>(doc.clone()) {
+                    Ok(config) => match config.validate() {
+                        // The order of two bounds is beyond the schema.
+                        Err(ConfigError::ReversedRange { .. }) => Ok(()),
+                        other => other.map_err(|e| e.to_string()),
+                    },
+                    Err(e) => Err(e.to_string()),
+                };
+                assert_eq!(
+                    v.is_valid(&doc),
+                    library.is_ok(),
+                    "{path} = {probe}: library says {library:?}"
+                );
+                n_checked += 1;
+            }
+        }
+    }
+    assert!(n_checked > 1000, "{n_checked}");
+}
+
 #[test]
 fn detect_config_schema_rejects_invalid_documents() {
     let v = detect_validator();
@@ -194,6 +293,14 @@ fn detect_config_schema_rejects_invalid_documents() {
         (
             "downscale factor above clamp",
             json!({ "advanced": { "proposal_downscale": { "factor": 9 } } }),
+        ),
+        (
+            "empty tier list",
+            json!({ "scale": { "mode": "tiers", "tiers": [] } }),
+        ),
+        (
+            "empty search multipliers",
+            json!({ "advanced": { "id_correction": { "auto_search_radius_outer_muls": [] } } }),
         ),
         (
             "zero radius_step",

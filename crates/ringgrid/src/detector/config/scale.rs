@@ -1,6 +1,11 @@
 //! Scale strategy ([`ScaleMode`]), marker scale priors, multi-scale tiers,
 //! center-refinement selection, and proposal downscaling.
 
+use crate::validation::{
+    ConfigError, MAX_MARKER_DIAMETER_PX, MIN_MARKER_DIAMETER_PX, check_len, check_order,
+    check_range,
+};
+
 /// Center-correction strategy used after local fits are accepted.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
@@ -68,36 +73,37 @@ impl CircleRefinementMethod {
 #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
 #[serde(default, deny_unknown_fields)]
 pub struct MarkerScalePrior {
-    /// Minimum expected marker outer diameter in pixels. Values below 4 px are raised to 4.
-    #[cfg_attr(feature = "schemars", schemars(range(min = 4.0), extend("x-unit" = "px")))]
+    /// Minimum expected marker outer diameter in pixels, 4 to 4096 and at most `diameter_max_px`.
+    #[cfg_attr(feature = "schemars", schemars(range(min = MIN_MARKER_DIAMETER_PX, max = MAX_MARKER_DIAMETER_PX), extend("x-unit" = "px")))]
     pub diameter_min_px: f32,
-    /// Maximum expected marker outer diameter in pixels. Raised to `diameter_min_px` when smaller.
-    #[cfg_attr(feature = "schemars", schemars(range(min = 4.0), extend("x-unit" = "px")))]
+    /// Maximum expected marker outer diameter in pixels, 4 to 4096.
+    #[cfg_attr(feature = "schemars", schemars(range(min = MIN_MARKER_DIAMETER_PX, max = MAX_MARKER_DIAMETER_PX), extend("x-unit" = "px")))]
     pub diameter_max_px: f32,
 }
 
 impl MarkerScalePrior {
-    const MIN_DIAMETER_FLOOR_PX: f32 = 4.0;
-
     /// Construct a scale prior from a diameter range in pixels.
+    ///
+    /// The values are kept as given; a range the detector cannot use is
+    /// reported by [`DetectConfig::validate`](super::DetectConfig::validate)
+    /// and by every detection call.
+    #[must_use]
     pub fn new(diameter_min_px: f32, diameter_max_px: f32) -> Self {
-        let mut out = Self {
+        Self {
             diameter_min_px,
             diameter_max_px,
-        };
-        out.normalize_in_place();
-        out
+        }
     }
 
     /// Construct a fixed-size scale prior from one diameter hint.
+    #[must_use]
     pub fn from_nominal_diameter_px(diameter_px: f32) -> Self {
         Self::new(diameter_px, diameter_px)
     }
 
-    /// Return the normalized diameter range `[min, max]` in pixels.
+    /// Return the diameter range `[min, max]` in pixels.
     pub fn diameter_range_px(self) -> [f32; 2] {
-        let n = self.normalized();
-        [n.diameter_min_px, n.diameter_max_px]
+        [self.diameter_min_px, self.diameter_max_px]
     }
 
     /// Return nominal diameter (midpoint of `[min, max]`) in pixels.
@@ -111,32 +117,17 @@ impl MarkerScalePrior {
         self.nominal_diameter_px() * 0.5
     }
 
-    /// Return a normalized copy with finite, ordered, non-degenerate bounds.
-    pub fn normalized(self) -> Self {
-        let mut out = self;
-        out.normalize_in_place();
-        out
-    }
-
-    fn normalize_in_place(&mut self) {
-        let defaults = MarkerScalePrior::default();
-        let mut d_min = if self.diameter_min_px.is_finite() {
-            self.diameter_min_px
-        } else {
-            defaults.diameter_min_px
-        };
-        let mut d_max = if self.diameter_max_px.is_finite() {
-            self.diameter_max_px
-        } else {
-            defaults.diameter_max_px
-        };
-        if d_min > d_max {
-            std::mem::swap(&mut d_min, &mut d_max);
-        }
-        d_min = d_min.max(Self::MIN_DIAMETER_FLOOR_PX);
-        d_max = d_max.max(d_min);
-        self.diameter_min_px = d_min;
-        self.diameter_max_px = d_max;
+    /// Check both bounds and their order; `path` prefixes the names in errors.
+    pub(crate) fn validate(self, path: &str) -> Result<(), ConfigError> {
+        let min = f64::from(self.diameter_min_px);
+        let max = f64::from(self.diameter_max_px);
+        let (lo, hi) = (
+            f64::from(MIN_MARKER_DIAMETER_PX),
+            f64::from(MAX_MARKER_DIAMETER_PX),
+        );
+        check_range(path, "diameter_min_px", min, lo, hi)?;
+        check_range(path, "diameter_max_px", max, lo, hi)?;
+        check_order(path, ("diameter_min_px", min), ("diameter_max_px", max))
     }
 }
 
@@ -166,6 +157,7 @@ impl ScaleTier {
     /// Create a tier covering `[diameter_min_px, diameter_max_px]`.
     ///
     /// For best results keep the ratio `diameter_max_px / diameter_min_px ≤ 3`.
+    #[must_use]
     pub fn new(diameter_min_px: f32, diameter_max_px: f32) -> Self {
         Self {
             prior: MarkerScalePrior::new(diameter_min_px, diameter_max_px),
@@ -190,9 +182,15 @@ impl ScaleTier {
 /// result.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
-pub struct ScaleTiers(Vec<ScaleTier>);
+pub struct ScaleTiers(
+    #[cfg_attr(feature = "schemars", schemars(length(min = 1, max = ScaleTiers::MAX_LEN)))]
+    Vec<ScaleTier>,
+);
 
 impl ScaleTiers {
+    /// Most tiers one detection call accepts; each is a full detection pass.
+    const MAX_LEN: usize = 64;
+
     /// Construct tiers from an explicit ordered tier list.
     ///
     /// This is the general-purpose constructor for callers building custom
@@ -200,9 +198,9 @@ impl ScaleTiers {
     /// [`two_tier_standard`](Self::two_tier_standard), [`single`](Self::single))
     /// cover the common cases.
     ///
-    /// The vec is accepted as-is; an empty vec yields tiers with no scales to
-    /// probe. Callers that require a non-empty set should validate before
-    /// constructing.
+    /// The list is kept as given; detection needs 1 to 64 valid tiers and
+    /// reports anything else as an invalid configuration.
+    #[must_use]
     pub fn new(tiers: Vec<ScaleTier>) -> Self {
         Self(tiers)
     }
@@ -339,10 +337,10 @@ pub enum ScaleMode {
     /// Ranking is deterministic: mapped markers, then homography support,
     /// then decoded markers, then geometric quality.
     Adaptive {
-        /// Approximate marker outer diameter in pixels. When set, a two-tier
+        /// Approximate marker outer diameter in pixels, 4 to 4096. When set, a two-tier
         /// bracket around `[0.5×, 1.5×]` the hint replaces the image scale
         /// probe as the primary candidate; the fallback candidates still run.
-        #[cfg_attr(feature = "schemars", schemars(range(min = 0.0), extend("x-unit" = "px")))]
+        #[cfg_attr(feature = "schemars", schemars(range(min = MIN_MARKER_DIAMETER_PX, max = MAX_MARKER_DIAMETER_PX), extend("x-unit" = "px")))]
         hint_diameter_px: Option<f32>,
     },
     /// An explicit set of scale tiers: one fit/decode pass per tier, a
@@ -366,6 +364,30 @@ impl ScaleMode {
         Self::Fixed(MarkerScalePrior::from_nominal_diameter_px(diameter_px))
     }
 
+    /// Check the mode's parameters; `path` prefixes the names in errors.
+    pub(crate) fn validate(&self, path: &str) -> Result<(), ConfigError> {
+        match self {
+            Self::Fixed(prior) => prior.validate(path),
+            Self::Adaptive { hint_diameter_px } => match *hint_diameter_px {
+                Some(hint) => check_range(
+                    path,
+                    "hint_diameter_px",
+                    f64::from(hint),
+                    f64::from(MIN_MARKER_DIAMETER_PX),
+                    f64::from(MAX_MARKER_DIAMETER_PX),
+                ),
+                None => Ok(()),
+            },
+            Self::Tiers { tiers } => {
+                check_len(path, "tiers", tiers.tiers().len(), ScaleTiers::MAX_LEN)?;
+                for (i, tier) in tiers.tiers().iter().enumerate() {
+                    tier.prior.validate(&format!("{path}tiers[{i}].prior."))?;
+                }
+                Ok(())
+            }
+        }
+    }
+
     /// The mode's name, as its serialized `mode` tag.
     pub(crate) fn name(&self) -> &'static str {
         match self {
@@ -380,7 +402,7 @@ impl ScaleMode {
     /// tiers derive their own.
     pub(crate) fn base_prior(&self) -> MarkerScalePrior {
         match self {
-            Self::Fixed(prior) => prior.normalized(),
+            Self::Fixed(prior) => *prior,
             Self::Adaptive { .. } | Self::Tiers { .. } => MarkerScalePrior::default(),
         }
     }
@@ -407,20 +429,40 @@ pub enum ProposalDownscale {
     /// No downscaling (full resolution proposals).
     #[default]
     Off,
-    /// Explicit integer downscale factor (clamped to `[1, 4]`).
-    Factor(#[cfg_attr(feature = "schemars", schemars(range(min = 1, max = 4)))] u32),
+    /// Explicit integer downscale factor, 1 to 4.
+    Factor(
+        #[cfg_attr(feature = "schemars", schemars(range(min = 1, max = ProposalDownscale::MAX_FACTOR)))]
+         u32,
+    ),
 }
 
 impl ProposalDownscale {
+    /// Largest downscale factor.
+    pub(crate) const MAX_FACTOR: u32 = 4;
+
+    /// Check an explicit factor; `path` prefixes the names in errors.
+    pub(crate) fn validate(&self, path: &str) -> Result<(), ConfigError> {
+        match *self {
+            Self::Auto | Self::Off => Ok(()),
+            Self::Factor(factor) => check_range(
+                path,
+                "proposal_downscale.factor",
+                f64::from(factor),
+                1.0,
+                f64::from(Self::MAX_FACTOR),
+            ),
+        }
+    }
+
     /// Resolve the concrete integer factor given the current marker scale prior.
-    pub fn resolve(&self, marker_scale: MarkerScalePrior) -> u32 {
+    pub(crate) fn resolve(&self, marker_scale: MarkerScalePrior) -> u32 {
         match self {
             Self::Auto => {
                 let d_min = marker_scale.diameter_range_px()[0];
-                (d_min / 14.0).floor().clamp(1.0, 4.0) as u32
+                ((d_min / 14.0).floor() as u32).clamp(1, Self::MAX_FACTOR)
             }
             Self::Off => 1,
-            Self::Factor(f) => (*f).clamp(1, 4),
+            Self::Factor(f) => *f,
         }
     }
 }

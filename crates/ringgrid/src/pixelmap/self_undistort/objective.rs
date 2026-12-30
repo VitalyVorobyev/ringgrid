@@ -38,7 +38,7 @@ fn trimmed_mean(values: &mut [f64], trim_fraction: f64) -> Option<f64> {
     }
     values.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
     let n = values.len();
-    let trim = ((n as f64) * trim_fraction.clamp(0.0, 0.49)).floor() as usize;
+    let trim = ((n as f64) * trim_fraction).floor() as usize;
     if 2 * trim >= n {
         return None;
     }

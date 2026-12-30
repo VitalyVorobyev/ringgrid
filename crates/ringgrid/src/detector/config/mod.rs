@@ -19,6 +19,7 @@ use crate::marker::{DecodeConfig, MarkerSpecConfig};
 use crate::pixelmap::SelfUndistortConfig;
 use crate::ring::{EdgeSampleConfig, OuterEstimationConfig};
 use crate::target::{MarkerCoding, TargetLayout};
+use crate::validation::{ConfigError, check_fraction, check_range, check_threshold};
 
 use crate::proposal::ProposalConfig;
 
@@ -50,8 +51,12 @@ pub(crate) fn derive_proposal_config(
     let nms_radius = (0.16 * d_min).max(4.0);
 
     let mut proposal = base.clone();
-    proposal.r_min = (0.15 * spacing_min_px).max(2.0);
-    proposal.r_max = (0.45 * spacing_max_px).min(1.35 * outer_radius_max_px);
+    // The radii grow with the spacing, but on a target with wide gaps the
+    // smallest one must stay below the smallest ring's own radius.
+    proposal.r_min = (0.15 * spacing_min_px).min(0.35 * d_min).max(2.0);
+    proposal.r_max = (0.45 * spacing_max_px)
+        .min(1.35 * outer_radius_max_px)
+        .max(proposal.r_min);
     proposal.min_distance = nms_radius.max(0.85 * spacing_min_px);
 
     proposal
@@ -107,9 +112,11 @@ pub struct AdvancedDetectConfig {
     #[serde(skip)]
     pub(crate) max_semi_axis: f64,
     /// Maximum major/minor axis ratio (`a/b`, dimensionless) of a valid outer ellipse; fits above it are rejected.
+    #[cfg_attr(feature = "schemars", schemars(range(min = 1.0)))]
     pub max_aspect_ratio: f64,
     /// Non-maximum-suppression radius (pixels) used to merge duplicate final markers.
     #[cfg_attr(feature = "schemars", schemars(extend("x-unit" = "px")))]
+    #[cfg_attr(feature = "schemars", schemars(range(min = 0.0)))]
     pub dedup_radius: f64,
     /// Enable global homography filtering (requires board spec).
     pub use_global_filter: bool,
@@ -179,6 +186,39 @@ impl Default for AdvancedDetectConfig {
     }
 }
 
+impl AdvancedDetectConfig {
+    /// Check every section; `path` prefixes the names in errors.
+    fn validate(&self, path: &str) -> Result<(), ConfigError> {
+        let section = |name: &str| format!("{path}{name}.");
+        self.outer_estimation
+            .validate(&section("outer_estimation"))?;
+        self.proposal.validate(&section("proposal"))?;
+        self.edge_sample.validate(&section("edge_sample"))?;
+        self.decode.validate(&section("decode"))?;
+        self.marker_spec.validate(&section("marker_spec"))?;
+        self.inner_fit.validate(&section("inner_fit"))?;
+        self.outer_fit.validate(&section("outer_fit"))?;
+        self.projective_center
+            .validate(&section("projective_center"))?;
+        self.photometric.validate(&section("photometric"))?;
+        self.completion.validate(&section("completion"))?;
+        check_range(
+            path,
+            "max_aspect_ratio",
+            self.max_aspect_ratio,
+            1.0,
+            f64::INFINITY,
+        )?;
+        check_threshold(path, "dedup_radius", self.dedup_radius)?;
+        self.ransac_homography
+            .validate(&section("ransac_homography"))?;
+        self.id_correction.validate(&section("id_correction"))?;
+        self.inner_as_outer_recovery
+            .validate(&section("inner_as_outer_recovery"))?;
+        self.proposal_downscale.validate(path)
+    }
+}
+
 /// Top-level detection configuration.
 ///
 /// Holds the durable user choices that shape detection: target layout, scale
@@ -215,9 +255,8 @@ impl Default for AdvancedDetectConfig {
 /// A `DetectConfig` deserialized from JSON has the default target layout (the
 /// target is not serialized) and parameters derived for it. Call
 /// [`DetectConfig::with_target`] to attach the real target layout and
-/// re-derive all scale- and geometry-coupled parameters. Unknown top-level
-/// keys (including the removed `marker_scale` and `require_complete_board`)
-/// are rejected.
+/// re-derive all scale- and geometry-coupled parameters. Unknown keys are
+/// rejected at every level.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
 #[cfg_attr(
@@ -249,6 +288,7 @@ pub struct DetectConfig {
     /// Center-correction strategy applied after local fits are accepted: `None` keeps the outer-ellipse centers; `ProjectiveCenter` (the default) recovers unbiased centers from the inner/outer conics; `Photometric` runs on top of projective-center correction and fits each marker's pixels with a model of the blurred printed pattern, which is opt-in because it costs milliseconds per marker. With `Photometric` the returned homography and its RANSAC statistics are refit from the refined centers.
     pub circle_refinement: CircleRefinementMethod,
     /// Minimum [`DetectedMarker::confidence`](crate::DetectedMarker::confidence) (0 to 1) of a reported marker: the one knob trading recall for centre accuracy. Applied once, to the finished result (after any refinement); markers below it are not reported and the homography is refit from those kept. `0` reports every marker that passed the detector's gates. Rings below it still serve as lattice evidence (labeling, anchoring, homography support).
+    #[cfg_attr(feature = "schemars", schemars(range(min = 0.0, max = 1.0)))]
     pub min_confidence: f32,
     /// Self-undistort: when set, a division-model lens distortion is estimated from a baseline pass and, if it helps, detection re-runs with it. `null` (the default) turns it off. Requires the `fixed` scale mode and no pixel mapper.
     pub self_undistort: Option<SelfUndistortConfig>,
@@ -292,8 +332,8 @@ impl DetectConfig {
 
     /// Set the scale strategy and re-derive all scale-coupled parameters.
     ///
-    /// A [`ScaleMode::Fixed`] prior is normalized
-    /// ([`MarkerScalePrior::normalized`]).
+    /// The scale is kept as given, valid or not; see
+    /// [`validate`](Self::validate).
     pub fn set_scale(&mut self, scale: ScaleMode) {
         self.scale = scale;
         apply_marker_scale_prior(self);
@@ -330,6 +370,44 @@ impl DetectConfig {
         self.target = target.into();
         self.rederive();
         self
+    }
+
+    /// Check that every setting has a value detection can use.
+    ///
+    /// Every [`Detector`](crate::Detector) call runs this and reports a
+    /// violation as
+    /// [`DetectError::InvalidConfig`](crate::DetectError::InvalidConfig);
+    /// call it to reject a configuration before there is an image.
+    ///
+    /// Numbers must not be NaN; fractions lie in `[0, 1]`; sizes, distances
+    /// and thresholds are not negative; range bounds are in order; a tier
+    /// list is not empty. A threshold may be `f64::INFINITY`, which switches
+    /// it off. Counts that drive work have generous upper limits, for example
+    /// 4096 rays or samples and 100 000 RANSAC iterations, and marker
+    /// diameters lie in 4 to 4096 px.
+    ///
+    /// # Errors
+    ///
+    /// The first violated rule, naming the field by its JSON path.
+    ///
+    /// ```
+    /// use ringgrid::{DetectConfig, MarkerScalePrior, ScaleMode, TargetLayout};
+    ///
+    /// let config = DetectConfig::from_target(TargetLayout::default_hex())
+    ///     .with_scale(ScaleMode::Fixed(MarkerScalePrior::new(60.0, 20.0)));
+    /// let error = config.validate().unwrap_err();
+    /// assert_eq!(
+    ///     error.to_string(),
+    ///     "`scale.diameter_min_px` (60) must not exceed `scale.diameter_max_px` (20)"
+    /// );
+    /// ```
+    pub fn validate(&self) -> Result<(), ConfigError> {
+        self.scale.validate("scale.")?;
+        check_fraction("", "min_confidence", self.min_confidence)?;
+        if let Some(self_undistort) = &self.self_undistort {
+            self_undistort.validate("self_undistort.")?;
+        }
+        self.advanced.validate("advanced.")
     }
 
     /// Re-derive every scale- and target-coupled parameter. Idempotent; the
@@ -426,12 +504,9 @@ impl Default for DetectConfig {
 }
 
 /// Derive the scale-coupled parameters from the config's base prior
-/// ([`ScaleMode::base_prior`]), normalizing a [`ScaleMode::Fixed`] prior in
-/// place.
+/// ([`ScaleMode::base_prior`]). Total: an invalid prior derives meaningless
+/// parameters, which [`DetectConfig::validate`] keeps from being used.
 fn apply_marker_scale_prior(config: &mut DetectConfig) {
-    if let ScaleMode::Fixed(prior) = &mut config.scale {
-        *prior = prior.normalized();
-    }
     let marker_scale = config.marker_scale();
     let [d_min, d_max] = marker_scale.diameter_range_px();
     let outer_radius_min_px = d_min * 0.5;
@@ -834,19 +909,12 @@ mod tests {
         );
     }
 
-    /// `set_scale` normalizes a fixed prior and re-derives exactly what a
-    /// fresh config with that scale has.
+    /// `set_scale` re-derives exactly what a fresh config with that scale
+    /// has.
     #[test]
-    fn set_scale_normalizes_and_rederives() {
+    fn set_scale_rederives() {
         let mut config = DetectConfig::from_target(TargetLayout::default_hex());
-        config.set_scale(ScaleMode::Fixed(MarkerScalePrior {
-            diameter_min_px: 50.0,
-            diameter_max_px: 2.0,
-        }));
-        assert_eq!(
-            config.scale(),
-            &ScaleMode::Fixed(MarkerScalePrior::new(4.0, 50.0))
-        );
+        config.set_scale(ScaleMode::Fixed(MarkerScalePrior::new(4.0, 50.0)));
         let fresh = DetectConfig::from_target(TargetLayout::default_hex())
             .with_scale(ScaleMode::Fixed(MarkerScalePrior::new(4.0, 50.0)));
         assert_eq!(

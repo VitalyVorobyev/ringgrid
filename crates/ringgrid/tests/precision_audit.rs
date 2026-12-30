@@ -820,7 +820,7 @@ fn classify_missing(
     let no_verify = correct_cells(truth, &no_verify_result);
     let neither = correct_cells(truth, &run(none, false, true));
     let raw = run(none, true, false);
-    let proposals = case_detector(case).propose(image);
+    let proposals = case_detector(case).propose(image).expect("fixed scale");
     let near = |p: [f64; 2], c: &precision::GtCell| {
         (p[0] - c.px[0]).hypot(p[1] - c.px[1]) <= 0.25 * c.diam_px
     };

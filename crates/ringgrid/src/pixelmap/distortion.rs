@@ -63,7 +63,7 @@ impl DivisionModel {
         let dy = distorted_xy[1] - self.cy;
         let bend = self.lambda * (dx * dx + dy * dy);
         // Also `None` for a NaN.
-        if !(bend.abs() < 1.0) {
+        if bend.is_nan() || bend.abs() >= 1.0 {
             return None;
         }
         let scale = 1.0 / (1.0 + bend);

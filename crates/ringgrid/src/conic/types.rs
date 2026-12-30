@@ -1,5 +1,6 @@
 //! Core conic and ellipse types with conversions.
 
+use crate::validation::ConfigError;
 use nalgebra::Matrix3;
 use serde::{Deserialize, Serialize};
 
@@ -134,9 +135,11 @@ impl Conic2D {
 #[non_exhaustive]
 pub struct RansacConfig {
     /// Maximum number of RANSAC iterations.
+    #[cfg_attr(feature = "schemars", schemars(range(min = 1, max = crate::validation::MAX_RANSAC_ITERS)))]
     pub max_iters: usize,
     /// Inlier distance threshold in pixels (Sampson distance for ellipse fits, reprojection error for homography fits).
     #[cfg_attr(feature = "schemars", schemars(extend("x-unit" = "px")))]
+    #[cfg_attr(feature = "schemars", schemars(range(min = 0.0)))]
     pub inlier_threshold: f64,
     /// Minimum number of inliers for a model to be accepted.
     pub min_inliers: usize,
@@ -152,6 +155,16 @@ impl Default for RansacConfig {
             min_inliers: 10,
             seed: 42,
         }
+    }
+}
+
+impl RansacConfig {
+    /// Check every field; `path` prefixes the names in errors.
+    pub(crate) fn validate(&self, path: &str) -> Result<(), ConfigError> {
+        use crate::validation::{MAX_RANSAC_ITERS, check_count, check_threshold};
+        check_count(path, "max_iters", self.max_iters, 1, MAX_RANSAC_ITERS)?;
+        check_threshold(path, "inlier_threshold", self.inlier_threshold)?;
+        Ok(())
     }
 }
 

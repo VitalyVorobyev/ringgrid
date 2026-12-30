@@ -137,7 +137,7 @@ fn main() -> Result<(), Box<dyn Error>> {
 
     // ANCHOR: proposals
     // Proposals at the detector's own scale ...
-    let scored = detector.propose_with_heatmap(&image);
+    let scored = detector.propose_with_heatmap(&image)?;
     println!(
         "{} proposals, heatmap {}x{}",
         scored.proposals.len(),
@@ -145,7 +145,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         scored.image_size[1]
     );
     // ... or on any image, for circles of radius 5-30 px at least 15 px apart.
-    let centers = find_ellipse_centers(&image, &ProposalConfig::new(5.0, 30.0, 15.0));
+    let centers = find_ellipse_centers(&image, &ProposalConfig::new(5.0, 30.0, 15.0))?;
     // ANCHOR_END: proposals
     println!("{} standalone proposals", centers.len());
     Ok(())

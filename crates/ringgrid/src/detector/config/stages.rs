@@ -1,6 +1,8 @@
 //! Per-stage pipeline configuration: seeding, completion, projective center,
 //! ID correction, and inner-as-outer recovery.
 
+use crate::validation::ConfigError;
+
 /// Seeds of the second pass of a run with a lens model: the centres of the
 /// rings the first pass found.
 #[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
@@ -25,15 +27,19 @@ pub struct CompletionConfig {
     pub enable: bool,
     /// Maximum allowed distance (pixels) between the fitted center and the homography-projected board center.
     #[cfg_attr(feature = "schemars", schemars(extend("x-unit" = "px")))]
+    #[cfg_attr(feature = "schemars", schemars(range(min = 0.0)))]
     pub reproj_gate_px: f32,
     /// Minimum fit confidence (0 to 1) for a completion candidate to be accepted.
+    #[cfg_attr(feature = "schemars", schemars(range(min = 0.0, max = 1.0)))]
     pub min_fit_confidence: f32,
     /// Minimum arc coverage (fraction of rays, 0 to 1, with both edges found) for a completion candidate to be accepted.
+    #[cfg_attr(feature = "schemars", schemars(range(min = 0.0, max = 1.0)))]
     pub min_arc_coverage: f32,
     /// Optional cap on how many completion fits to attempt (in ID order); `null` means no cap.
     pub max_attempts: Option<usize>,
     /// Skip attempts whose projected center lies closer than this distance (pixels) to the image boundary.
     #[cfg_attr(feature = "schemars", schemars(extend("x-unit" = "px")))]
+    #[cfg_attr(feature = "schemars", schemars(range(min = 0.0)))]
     pub image_margin_px: f32,
     /// Require a decode (an exact match against one of the target's codewords)
     /// for a completion marker to be accepted.
@@ -43,7 +49,7 @@ pub struct CompletionConfig {
     /// Under those conditions, the geometry gates alone are insufficient; requiring a
     /// perfect decode provides an independent quality signal that does not depend on H.
     ///
-    /// Default: `false` (backward-compatible). Set to `true` for Scheimpflug / high-
+    /// Default: `false`. Set to `true` for Scheimpflug / high-
     /// distortion setups where no calibrated camera model is available.
     #[serde(default = "CompletionConfig::default_require_perfect_decode")]
     pub require_perfect_decode: bool,
@@ -57,6 +63,7 @@ pub struct CompletionConfig {
     ///
     /// Default: `0.35` (35% coefficient of variation).
     #[serde(default = "CompletionConfig::default_max_radii_std_ratio")]
+    #[cfg_attr(feature = "schemars", schemars(range(min = 0.0)))]
     pub max_radii_std_ratio: f32,
 }
 
@@ -85,6 +92,23 @@ impl Default for CompletionConfig {
     }
 }
 
+impl CompletionConfig {
+    /// Check every field; `path` prefixes the names in errors.
+    pub(crate) fn validate(&self, path: &str) -> Result<(), ConfigError> {
+        use crate::validation::{check_fraction, check_threshold};
+        check_threshold(path, "reproj_gate_px", f64::from(self.reproj_gate_px))?;
+        check_fraction(path, "min_fit_confidence", self.min_fit_confidence)?;
+        check_fraction(path, "min_arc_coverage", self.min_arc_coverage)?;
+        check_threshold(path, "image_margin_px", f64::from(self.image_margin_px))?;
+        check_threshold(
+            path,
+            "max_radii_std_ratio",
+            f64::from(self.max_radii_std_ratio),
+        )?;
+        Ok(())
+    }
+}
+
 /// Projective-only unbiased center recovery from inner/outer conics.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
@@ -93,7 +117,7 @@ impl Default for CompletionConfig {
 pub struct ProjectiveCenterConfig {
     /// Use `marker_spec.r_inner_expected` as an eigenvalue prior when selecting the center.
     pub use_expected_ratio: bool,
-    /// Weight (dimensionless, negative values are treated as 0) of the eigenvalue-versus-expected-ratio penalty term.
+    /// Weight (dimensionless) of the eigenvalue-versus-expected-ratio penalty term.
     #[cfg_attr(feature = "schemars", schemars(range(min = 0.0)))]
     pub ratio_penalty_weight: f64,
     /// Maximum allowed shift (pixels) from the pre-correction center.
@@ -103,10 +127,13 @@ pub struct ProjectiveCenterConfig {
     /// diameter derived from the active [`MarkerScalePrior`](super::MarkerScalePrior).
     /// Explicit values are honored as-is and survive target re-derivation.
     #[cfg_attr(feature = "schemars", schemars(extend("x-unit" = "px")))]
+    #[cfg_attr(feature = "schemars", schemars(range(min = 0.0)))]
     pub max_correction_shift_px: Option<f64>,
     /// Optional maximum accepted projective-selection residual (dimensionless); higher values are less strict, `null` disables the gate.
+    #[cfg_attr(feature = "schemars", schemars(range(min = 0.0)))]
     pub max_selected_residual: Option<f64>,
     /// Optional minimum eigenvalue separation (dimensionless) required by the selector; low separation indicates unstable conic-pencil eigenpairs. `null` disables the gate.
+    #[cfg_attr(feature = "schemars", schemars(range(min = 0.0)))]
     pub min_eig_separation: Option<f64>,
 }
 
@@ -119,6 +146,24 @@ impl Default for ProjectiveCenterConfig {
             max_selected_residual: Some(0.25),
             min_eig_separation: Some(1e-6),
         }
+    }
+}
+
+impl ProjectiveCenterConfig {
+    /// Check every field; `path` prefixes the names in errors.
+    pub(crate) fn validate(&self, path: &str) -> Result<(), ConfigError> {
+        use crate::validation::{check_finite, check_threshold};
+        check_finite(path, "ratio_penalty_weight", self.ratio_penalty_weight)?;
+        if let Some(v) = self.max_correction_shift_px {
+            check_threshold(path, "max_correction_shift_px", v)?;
+        }
+        if let Some(v) = self.max_selected_residual {
+            check_threshold(path, "max_selected_residual", v)?;
+        }
+        if let Some(v) = self.min_eig_separation {
+            check_threshold(path, "min_eig_separation", v)?;
+        }
+        Ok(())
     }
 }
 
@@ -136,7 +181,7 @@ pub struct PhotometricConfig {
     pub saturation_level: u8,
     /// Maximum Levenberg–Marquardt iterations per marker (at least 1).
     /// Default: `30`; fits typically converge in 5 to 10.
-    #[cfg_attr(feature = "schemars", schemars(range(min = 1)))]
+    #[cfg_attr(feature = "schemars", schemars(range(min = 1, max = crate::validation::MAX_ITERS)))]
     pub max_iterations: usize,
     /// Estimate the printed radii of the marker edges from the image instead
     /// of taking them from the target's nominal geometry: the hole and both
@@ -158,6 +203,7 @@ pub struct PhotometricConfig {
     /// centre. `None` (JSON `null`) means "auto": half the marker's outer
     /// radius.
     #[cfg_attr(feature = "schemars", schemars(extend("x-unit" = "px")))]
+    #[cfg_attr(feature = "schemars", schemars(range(min = 0.0)))]
     pub max_correction_shift_px: Option<f64>,
     /// Per-axis standard deviation of the centre error the fit cannot see,
     /// as a fraction of the marker's outer radius in pixels; added
@@ -174,9 +220,8 @@ pub struct PhotometricConfig {
     /// not identified, so the value is empirical. It matters only for sharp
     /// markers; on blurred ones the fit's own covariance dominates. Range
     /// `0` (the fit's covariance alone: synthetic images, or a target
-    /// measured to be better) to about `0.005`; a negative value is treated
-    /// as `0`. Default: `0.0015`.
-    #[cfg_attr(feature = "schemars", schemars(range(min = 0.0)))]
+    /// measured to be better) to about `0.005`. Default: `0.0015`.
+    #[cfg_attr(feature = "schemars", schemars(range(min = 0.0, max = 1.0)))]
     pub center_floor_rel: f64,
 }
 
@@ -189,6 +234,19 @@ impl Default for PhotometricConfig {
             max_correction_shift_px: None,
             center_floor_rel: 0.0015,
         }
+    }
+}
+
+impl PhotometricConfig {
+    /// Check every field; `path` prefixes the names in errors.
+    pub(crate) fn validate(&self, path: &str) -> Result<(), ConfigError> {
+        use crate::validation::{MAX_ITERS, check_count, check_range, check_threshold};
+        check_count(path, "max_iterations", self.max_iterations, 1, MAX_ITERS)?;
+        if let Some(v) = self.max_correction_shift_px {
+            check_threshold(path, "max_correction_shift_px", v)?;
+        }
+        check_range(path, "center_floor_rel", self.center_floor_rel, 0.0, 1.0)?;
+        Ok(())
     }
 }
 
@@ -220,9 +278,14 @@ pub struct IdCorrectionConfig {
     /// `dist_px(i,j) <= mul * 0.5 * (outer_radius_px_i + outer_radius_px_j)`.
     ///
     /// Multiple multipliers produce a staged sweep from tight to loose. A single-element
-    /// Vec produces one pass (equivalent to the old `search_radius_outer_mul`).
+    /// Vec produces one pass. At least one entry.
+    #[cfg_attr(
+        feature = "schemars",
+        schemars(length(min = 1, max = 64), inner(range(min = 0.0)))
+    )]
     pub auto_search_radius_outer_muls: Vec<f64>,
     /// Neighbor gate for consistency checks: two markers are neighbors when their distance is at most this multiple (dimensionless) of their mean outer radius.
+    #[cfg_attr(feature = "schemars", schemars(range(min = 0.0)))]
     pub consistency_outer_mul: f64,
     /// Minimum number of local neighbors required to run consistency checks.
     /// Default: 1 (any single neighbor provides enough evidence).
@@ -231,6 +294,7 @@ pub struct IdCorrectionConfig {
     /// non-soft-locked ID to remain assigned. Default: 1.
     pub consistency_min_support_edges: usize,
     /// Maximum allowed fraction (0 to 1) of contradicting neighbor edges in local consistency checks.
+    #[cfg_attr(feature = "schemars", schemars(range(min = 0.0, max = 1.0)))]
     pub consistency_max_contradiction_frac: f32,
     /// When enabled, a marker whose ID is its own decode (every decode is an
     /// exact codeword match) is soft-locked: not overridden during normal
@@ -245,10 +309,12 @@ pub struct IdCorrectionConfig {
     /// there is no existing wrong ID to protect. Default: 1.
     pub min_votes_recover: usize,
     /// Minimum fraction (0 to 1) of the total weighted votes the winning candidate must receive. Default: 0.55 (slight majority).
+    #[cfg_attr(feature = "schemars", schemars(range(min = 0.0, max = 1.0)))]
     pub min_vote_weight_frac: f32,
     /// H-reprojection gate (pixels) used by rough-homography fallback
     /// assignments. Intentionally loose to tolerate significant distortion.
     #[cfg_attr(feature = "schemars", schemars(extend("x-unit" = "px")))]
+    #[cfg_attr(feature = "schemars", schemars(range(min = 0.0)))]
     pub h_reproj_gate_px: f64,
     /// Enable rough-homography fallback for unresolved markers.
     pub homography_fallback_enable: bool,
@@ -262,6 +328,7 @@ pub struct IdCorrectionConfig {
     /// Minimum inliers required for fallback homography RANSAC acceptance.
     pub homography_min_inliers: usize,
     /// Maximum number of iterative correction passes. Default: 5.
+    #[cfg_attr(feature = "schemars", schemars(range(min = 0, max = crate::validation::MAX_ITERS)))]
     pub max_iters: usize,
     /// When `true`, remove markers that cannot be verified or corrected.
     /// When `false` (default), clear their ID (set to `None`) and keep the
@@ -270,6 +337,7 @@ pub struct IdCorrectionConfig {
     /// Minimum marker confidence (0 to 1) for a weak seed: a marker carrying an
     /// ID without its own decode (e.g. kept by inner-as-outer recovery).
     /// Markers with their own decode are always strong seeds. Default: 0.7.
+    #[cfg_attr(feature = "schemars", schemars(range(min = 0.0, max = 1.0)))]
     pub seed_min_confidence: f32,
 }
 
@@ -309,6 +377,31 @@ impl Default for IdCorrectionConfig {
     }
 }
 
+impl IdCorrectionConfig {
+    /// Check every field; `path` prefixes the names in errors.
+    pub(crate) fn validate(&self, path: &str) -> Result<(), ConfigError> {
+        use crate::validation::{
+            MAX_ITERS, check_count, check_finite, check_fraction, check_len, check_threshold,
+        };
+        let muls = &self.auto_search_radius_outer_muls;
+        check_len(path, "auto_search_radius_outer_muls", muls.len(), 64)?;
+        for (i, &mul) in muls.iter().enumerate() {
+            check_finite(path, &format!("auto_search_radius_outer_muls[{i}]"), mul)?;
+        }
+        check_finite(path, "consistency_outer_mul", self.consistency_outer_mul)?;
+        check_fraction(
+            path,
+            "consistency_max_contradiction_frac",
+            self.consistency_max_contradiction_frac,
+        )?;
+        check_fraction(path, "min_vote_weight_frac", self.min_vote_weight_frac)?;
+        check_threshold(path, "h_reproj_gate_px", self.h_reproj_gate_px)?;
+        check_count(path, "max_iters", self.max_iters, 0, MAX_ITERS)?;
+        check_fraction(path, "seed_min_confidence", self.seed_min_confidence)?;
+        Ok(())
+    }
+}
+
 /// Configuration for automatic recovery of markers where the inner edge was
 /// incorrectly fitted as the outer ellipse.
 ///
@@ -339,30 +432,36 @@ pub struct InnerAsOuterRecoveryConfig {
     /// flagged. A value of ~0.64 is expected for an inner-as-outer confusion
     /// (inner radius ≈ 0.49 × outer radius → ratio = 0.49 / 0.77 ≈ 0.64 when
     /// inner accounts for the inner/outer ratio of the ring marker geometry).
+    #[cfg_attr(feature = "schemars", schemars(range(min = 0.0, max = 1.0)))]
     pub ratio_threshold: f32,
     /// Number of nearest neighbors used to compute the median outer radius.
     ///
     /// Default: `6` (matching the hex-lattice neighbor count). Self is always
     /// excluded by passing k+1 to the neighbor function.
+    #[cfg_attr(feature = "schemars", schemars(range(min = 1)))]
     pub k_neighbors: usize,
     /// Minimum fraction of angular samples (rays) whose radial peak must agree
     /// with the selected hypothesis radius during the recovery re-estimation.
     ///
     /// Lower than the production default (0.35) because blurry outer edges
     /// scatter per-θ peaks more widely. Default: `0.18`.
+    #[cfg_attr(feature = "schemars", schemars(range(min = 0.0, max = 1.0)))]
     pub min_theta_consistency: f32,
     /// Minimum fraction of angular rays with valid (in-bounds) samples during
     /// the recovery re-estimation. Default: `0.40`.
+    #[cfg_attr(feature = "schemars", schemars(range(min = 0.0, max = 1.0)))]
     pub min_theta_coverage: f32,
     /// Per-ray radius refinement half-width (pixels) during recovery. Wider
     /// than production (1.0 px) to catch the flat-topped derivative peaks that
     /// occur under blur. Default: `2.5`.
     #[cfg_attr(feature = "schemars", schemars(extend("x-unit" = "px")))]
+    #[cfg_attr(feature = "schemars", schemars(range(min = 0.0, max = 4.0)))]
     pub refine_halfwidth_px: f32,
     /// Maximum allowed fractional deviation of the recovered outer radius from
     /// the neighbor-median corrected radius: `|r_recovered - r_corrected| /
     /// r_corrected ≤ size_gate_tolerance`. Prevents the relaxed estimator from
     /// accepting a re-locked inner-ring fit. Default: `0.25`.
+    #[cfg_attr(feature = "schemars", schemars(range(min = 0.0)))]
     pub size_gate_tolerance: f32,
 }
 
@@ -377,6 +476,30 @@ impl Default for InnerAsOuterRecoveryConfig {
             refine_halfwidth_px: 2.5,
             size_gate_tolerance: 0.25,
         }
+    }
+}
+
+impl InnerAsOuterRecoveryConfig {
+    /// Check every field; `path` prefixes the names in errors.
+    pub(crate) fn validate(&self, path: &str) -> Result<(), ConfigError> {
+        use crate::validation::{check_count, check_fraction, check_range, check_threshold};
+        check_fraction(path, "ratio_threshold", self.ratio_threshold)?;
+        check_count(path, "k_neighbors", self.k_neighbors, 1, usize::MAX)?;
+        check_fraction(path, "min_theta_consistency", self.min_theta_consistency)?;
+        check_fraction(path, "min_theta_coverage", self.min_theta_coverage)?;
+        check_range(
+            path,
+            "refine_halfwidth_px",
+            f64::from(self.refine_halfwidth_px),
+            0.0,
+            4.0,
+        )?;
+        check_threshold(
+            path,
+            "size_gate_tolerance",
+            f64::from(self.size_gate_tolerance),
+        )?;
+        Ok(())
     }
 }
 

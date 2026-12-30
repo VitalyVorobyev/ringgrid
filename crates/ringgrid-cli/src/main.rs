@@ -971,20 +971,14 @@ fn build_detect_config(
     }
 
     // Outer estimator / decode / scoring tuning options.
-    if let Some(v) = overrides.outer_min_theta_consistency
-        && v.is_finite()
-    {
-        adv.outer_estimation.min_theta_consistency = v.clamp(0.0, 1.0);
+    if let Some(v) = overrides.outer_min_theta_consistency {
+        adv.outer_estimation.min_theta_consistency = v;
     }
-    if let Some(v) = overrides.outer_second_peak_min_rel
-        && v.is_finite()
-    {
-        adv.outer_estimation.second_peak_min_rel = v.clamp(0.0, 1.0);
+    if let Some(v) = overrides.outer_second_peak_min_rel {
+        adv.outer_estimation.second_peak_min_rel = v;
     }
-    if let Some(v) = overrides.outer_size_score_weight
-        && v.is_finite()
-    {
-        adv.outer_fit.size_score_weight = v.clamp(0.0, 1.0);
+    if let Some(v) = overrides.outer_size_score_weight {
+        adv.outer_fit.size_score_weight = v;
     }
 
     // ID correction: CLI --id-correct enables it on top of whatever the config file set.
@@ -1375,7 +1369,7 @@ fn run_detect(args: &CliDetectArgs) -> CliResult<()> {
 
     let detector = ringgrid::Detector::with_config(config);
     let proposals = if args.include_proposals {
-        let proposals = detector.propose(&gray);
+        let proposals = detector.propose(&gray)?;
         tracing::info!(
             "Proposal diagnostics enabled: {} proposals recorded",
             proposals.len()
@@ -1489,8 +1483,9 @@ struct BenchImageReport {
     file: String,
     width: u32,
     height: u32,
-    /// Proposal (raw center) count — maps to the page's `raw_corners`.
-    raw_corners: usize,
+    /// Proposal (raw center) count of the one proposal pass; `null` with
+    /// `--adaptive`, which has no single pass.
+    raw_corners: Option<usize>,
     /// Total detected markers — maps to the page's `labelled`.
     labelled: usize,
     /// Decoded markers (valid ID) — maps to the page's `markers`.
@@ -1584,7 +1579,11 @@ fn run_bench(args: &CliBenchArgs) -> CliResult<()> {
         let (width, height) = gray.dimensions();
 
         // Proposal count is deterministic; one call matches what detection uses.
-        let raw_corners = detector.propose(&gray).len();
+        let raw_corners = if args.adaptive {
+            None
+        } else {
+            Some(detector.propose(&gray)?.len())
+        };
 
         for _ in 0..args.warmup {
             let _ = detect(&gray);

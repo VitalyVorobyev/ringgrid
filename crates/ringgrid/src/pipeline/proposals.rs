@@ -5,12 +5,11 @@ use std::sync::OnceLock;
 
 use image::GrayImage;
 
-use crate::detector::DetectConfig;
+use crate::detector::{DetectConfig, ProposalDownscale};
 use crate::proposal::{ImageGradient, Proposal, ProposalConfig, ProposalResult};
 
-/// Largest proposal downscale factor: `ProposalDownscale::resolve` clamps to
-/// `[1, 4]`.
-const MAX_DOWNSCALE: usize = 4;
+/// Largest proposal downscale factor.
+const MAX_DOWNSCALE: usize = ProposalDownscale::MAX_FACTOR as usize;
 
 /// One image as the proposal stage sees it, at each downscale factor.
 ///
@@ -171,7 +170,6 @@ fn downscale_factor(config: &DetectConfig) -> u32 {
         .advanced
         .proposal_downscale
         .resolve(config.marker_scale())
-        .clamp(1, MAX_DOWNSCALE as u32)
 }
 
 /// `config` with its pixel distances scaled down to a downscaled image.
@@ -264,7 +262,8 @@ mod tests {
                 assert_eq!(seeds, proposal_seeds_for_config(&gray, &config));
                 if factor == 1 {
                     let direct =
-                        crate::proposal::find_ellipse_centers(&gray, &config.advanced.proposal);
+                        crate::proposal::find_ellipse_centers(&gray, &config.advanced.proposal)
+                            .expect("valid config");
                     assert_eq!(seeds, direct);
                 }
                 assert_eq!(

@@ -109,6 +109,7 @@ mod target;
 mod target_generation;
 #[cfg(test)]
 pub(crate) mod test_utils;
+mod validation;
 
 // ── Public API ──────────────────────────────────────────────────────────
 
@@ -116,6 +117,7 @@ pub(crate) mod test_utils;
 // (`find_ellipse_centers*`, `propose_with_*`, `Proposal*`) is the public
 // `proposal` module.
 pub use api::{DetectError, Detector};
+pub use validation::ConfigError;
 
 // Result types — slim, stable primary output of `Detector::detect`.
 pub use detector::{CenterSource, PhotometricCenter};

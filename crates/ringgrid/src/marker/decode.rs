@@ -29,6 +29,7 @@
 //! a codeword is no evidence for it, and a distance tolerance only admits
 //! noise.
 
+use crate::validation::ConfigError;
 use image::GrayImage;
 
 use crate::conic::Ellipse;
@@ -77,25 +78,30 @@ pub struct DecodeConfig {
     pub(crate) code_band_ratio: f32,
     /// Angular samples per sector. Also the number of sub-sector phases tried
     /// when aligning the sampling grid with the printed sector boundaries
-    /// (phase step `1 / samples_per_sector` sector). Clamped to `[2, 32]`.
+    /// (phase step `1 / samples_per_sector` sector). 2 to 32: a dense ring
+    /// has at most 512 samples.
     /// Default: `8` (see the `Default` impl).
+    #[cfg_attr(feature = "schemars", schemars(range(min = 2, max = 32)))]
     pub samples_per_sector: usize,
     /// Number of radial rings to sample within the code band.
     /// Default: `3` (see the `Default` impl).
+    #[cfg_attr(feature = "schemars", schemars(range(min = 1, max = 64)))]
     pub n_radial_rings: usize,
-    /// Minimum accepted sector-intensity contrast (`max - min`, in normalized 0 to 1 intensity units) before decode; negative values are treated as 0.
+    /// Minimum accepted sector-intensity contrast (`max - min`, in normalized 0 to 1 intensity units) before decode.
     /// Default: `0.03` (see the `Default` impl).
     #[serde(default = "DecodeConfig::default_min_decode_contrast")]
-    #[cfg_attr(feature = "schemars", schemars(range(min = 0.0)))]
+    #[cfg_attr(feature = "schemars", schemars(range(min = 0.0, max = 1.0)))]
     pub min_decode_contrast: f32,
     /// Maximum iterations for iterative 2-means threshold refinement.
     /// Default: `10` (see the `Default` impl).
     #[serde(default = "DecodeConfig::default_threshold_max_iters")]
+    #[cfg_attr(feature = "schemars", schemars(range(min = 0, max = crate::validation::MAX_ITERS)))]
     pub threshold_max_iters: usize,
     /// Convergence epsilon for iterative 2-means threshold refinement.
     /// Stop when `|new_threshold - old_threshold| <= eps`.
     /// Default: `1e-4` (see the `Default` impl).
     #[serde(default = "DecodeConfig::default_threshold_convergence_eps")]
+    #[cfg_attr(feature = "schemars", schemars(range(min = 0.0)))]
     pub threshold_convergence_eps: f32,
 }
 
@@ -112,9 +118,6 @@ impl DecodeConfig {
     pub(crate) const DEFAULT_THRESHOLD_MAX_ITERS: usize = 10;
     /// Default convergence epsilon for iterative 2-means threshold refinement.
     pub(crate) const DEFAULT_THRESHOLD_CONVERGENCE_EPS: f32 = 1e-4;
-    /// Bounds of the effective `samples_per_sector`: at least two phases, and
-    /// a dense ring of at most 512 samples.
-    const SAMPLES_PER_SECTOR_RANGE: (usize, usize) = (2, 32);
 
     fn default_min_decode_contrast() -> f32 {
         Self::DEFAULT_MIN_DECODE_CONTRAST
@@ -126,11 +129,6 @@ impl DecodeConfig {
 
     fn default_threshold_convergence_eps() -> f32 {
         Self::DEFAULT_THRESHOLD_CONVERGENCE_EPS
-    }
-
-    fn effective_samples_per_sector(&self) -> usize {
-        let (lo, hi) = Self::SAMPLES_PER_SECTOR_RANGE;
-        self.samples_per_sector.clamp(lo, hi)
     }
 }
 
@@ -144,6 +142,29 @@ impl Default for DecodeConfig {
             threshold_max_iters: Self::DEFAULT_THRESHOLD_MAX_ITERS,
             threshold_convergence_eps: Self::DEFAULT_THRESHOLD_CONVERGENCE_EPS,
         }
+    }
+}
+
+impl DecodeConfig {
+    /// Check every field; `path` prefixes the names in errors.
+    pub(crate) fn validate(&self, path: &str) -> Result<(), ConfigError> {
+        use crate::validation::{MAX_ITERS, check_count, check_fraction, check_threshold};
+        check_count(path, "samples_per_sector", self.samples_per_sector, 2, 32)?;
+        check_count(path, "n_radial_rings", self.n_radial_rings, 1, 64)?;
+        check_fraction(path, "min_decode_contrast", self.min_decode_contrast)?;
+        check_count(
+            path,
+            "threshold_max_iters",
+            self.threshold_max_iters,
+            0,
+            MAX_ITERS,
+        )?;
+        check_threshold(
+            path,
+            "threshold_convergence_eps",
+            f64::from(self.threshold_convergence_eps),
+        )?;
+        Ok(())
     }
 }
 
@@ -391,8 +412,8 @@ fn sample_code_band(
     ellipse: &Ellipse,
     config: &DecodeConfig,
 ) -> CodeBand {
-    let n = config.effective_samples_per_sector();
-    let n_rad = config.n_radial_rings.max(1);
+    let n = config.samples_per_sector;
+    let n_rad = config.n_radial_rings;
     let (sin_rot, cos_rot) = ellipse.angle.sin_cos();
     let radial_ratio = |k: usize| -> f64 {
         let r = f64::from(config.code_band_ratio);
@@ -469,11 +490,7 @@ fn threshold_and_match(
     let CodeBand { sectors, phase } = band;
     let (min_intensity, max_intensity) = intensity_range(&sectors);
     let contrast = max_intensity - min_intensity;
-    let min_decode_contrast = if config.min_decode_contrast.is_finite() {
-        config.min_decode_contrast.max(0.0)
-    } else {
-        DecodeConfig::DEFAULT_MIN_DECODE_CONTRAST
-    };
+    let min_decode_contrast = config.min_decode_contrast;
     if contrast < min_decode_contrast {
         let diag = DecodeDiagnostics::rejected(
             sectors,

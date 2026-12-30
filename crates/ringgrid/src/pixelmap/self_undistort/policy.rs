@@ -55,7 +55,7 @@ fn passes_range_edge_gate(
         return true;
     }
 
-    let margin = span * config.range_edge_margin_frac.clamp(0.0, 0.49);
+    let margin = span * config.range_edge_margin_frac;
     !((lambda_opt - lo).abs() <= margin || (hi - lambda_opt).abs() <= margin)
 }
 

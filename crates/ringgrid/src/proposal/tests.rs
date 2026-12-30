@@ -48,7 +48,7 @@ fn test_ring_proposal_finds_center() {
         radius_step: 1,
     };
 
-    let proposals = find_ellipse_centers(&img, &config);
+    let proposals = find_ellipse_centers(&img, &config).expect("valid config");
     assert!(!proposals.is_empty(), "should find at least one proposal");
 
     let best = &proposals[0];
@@ -79,8 +79,8 @@ fn proposal_result_matches_proposals_and_heatmap_shape() {
         radius_step: 1,
     };
 
-    let plain = find_ellipse_centers(&img, &config);
-    let result = find_ellipse_centers_with_heatmap(&img, &config);
+    let plain = find_ellipse_centers(&img, &config).expect("valid config");
+    let result = find_ellipse_centers_with_heatmap(&img, &config).expect("valid config");
     assert_eq!(result.image_size, [80, 80]);
     assert_eq!(result.heatmap.len(), 80 * 80);
     assert_eq!(result.proposals, plain);
@@ -93,7 +93,8 @@ fn proposal_result_matches_proposals_and_heatmap_shape() {
 #[test]
 fn proposal_result_serde_roundtrip() {
     let img = make_ring_image(64, 64, 31.0, 29.0, 8.0, 2.0);
-    let result = find_ellipse_centers_with_heatmap(&img, &ProposalConfig::default());
+    let result =
+        find_ellipse_centers_with_heatmap(&img, &ProposalConfig::default()).expect("valid config");
     let json = serde_json::to_string(&result).expect("serialize");
     let roundtrip: ProposalResult = serde_json::from_str(&json).expect("deserialize");
     assert_eq!(roundtrip, result);
@@ -102,8 +103,9 @@ fn proposal_result_serde_roundtrip() {
 #[test]
 fn blank_image_yields_empty_proposals_and_zero_heatmap() {
     let img = GrayImage::new(32, 24);
-    let proposals = find_ellipse_centers(&img, &ProposalConfig::default());
-    let result = find_ellipse_centers_with_heatmap(&img, &ProposalConfig::default());
+    let proposals = find_ellipse_centers(&img, &ProposalConfig::default()).expect("valid config");
+    let result =
+        find_ellipse_centers_with_heatmap(&img, &ProposalConfig::default()).expect("valid config");
 
     assert!(proposals.is_empty());
     assert!(result.proposals.is_empty());
@@ -124,8 +126,8 @@ fn min_distance_enforced_on_fixture() {
         radius_step: 1,
     };
 
-    let proposals = find_ellipse_centers(&img, &config);
-    let result = find_ellipse_centers_with_heatmap(&img, &config);
+    let proposals = find_ellipse_centers(&img, &config).expect("valid config");
+    let result = find_ellipse_centers_with_heatmap(&img, &config).expect("valid config");
 
     assert_eq!(proposals, result.proposals);
     for i in 0..proposals.len() {
@@ -150,8 +152,8 @@ fn fixture_produces_proposals() {
         ..ProposalConfig::default()
     };
 
-    let proposals = find_ellipse_centers(&img, &config);
-    let result = find_ellipse_centers_with_heatmap(&img, &config);
+    let proposals = find_ellipse_centers(&img, &config).expect("valid config");
+    let result = find_ellipse_centers_with_heatmap(&img, &config).expect("valid config");
 
     assert!(!proposals.is_empty(), "fixture should produce proposals");
     assert_eq!(proposals, result.proposals);

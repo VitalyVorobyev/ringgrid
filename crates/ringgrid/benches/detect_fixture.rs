@@ -36,7 +36,7 @@ fn bench_detect_fixture(c: &mut Criterion) {
 
     c.bench_function("propose_target_3_split_00", |b| {
         b.iter(|| {
-            let proposals = detector.propose(black_box(&image));
+            let proposals = detector.propose(black_box(&image)).expect("fixed scale");
             black_box(proposals.len())
         })
     });

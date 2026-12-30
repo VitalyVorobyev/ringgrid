@@ -19,10 +19,11 @@
 //!
 //! let image = image::open("photo.png").unwrap().to_luma8();
 //! let config = ProposalConfig::new(5.0, 25.0, 10.0);
-//! let centers = find_ellipse_centers(&image, &config);
+//! let centers = find_ellipse_centers(&image, &config)?;
 //! for c in &centers {
 //!     println!("center at ({:.1}, {:.1}), score={:.1}", c.x, c.y, c.score);
 //! }
+//! # Ok::<(), ringgrid::ConfigError>(())
 //! ```
 
 mod config;
@@ -33,6 +34,8 @@ pub use config::ProposalConfig;
 use std::collections::HashMap;
 
 use image::GrayImage;
+
+use crate::validation::ConfigError;
 
 // ── Public types ─────────────────────────────────────────────────────────
 
@@ -65,27 +68,41 @@ pub struct ProposalResult {
 ///
 /// Returns proposals sorted by score (highest first), with all pairs
 /// separated by at least [`ProposalConfig::min_distance`] pixels.
-pub fn find_ellipse_centers(gray: &GrayImage, config: &ProposalConfig) -> Vec<Proposal> {
-    ImageGradient::new(gray).proposals(config)
+///
+/// # Errors
+///
+/// [`ConfigError`] when a field of `config` has a value the proposal stage
+/// cannot use.
+pub fn find_ellipse_centers(
+    gray: &GrayImage,
+    config: &ProposalConfig,
+) -> Result<Vec<Proposal>, ConfigError> {
+    config.validate("")?;
+    Ok(ImageGradient::new(gray).proposals(config))
 }
 
 /// Detect candidate ellipse centers and return the vote heatmap.
 ///
 /// The heatmap is the post-smoothed RSD accumulator in row-major order
 /// with shape `[image_height, image_width]`.
+///
+/// # Errors
+///
+/// As [`find_ellipse_centers`].
 pub fn find_ellipse_centers_with_heatmap(
     gray: &GrayImage,
     config: &ProposalConfig,
-) -> ProposalResult {
-    ImageGradient::new(gray).proposals_with_heatmap(config)
+) -> Result<ProposalResult, ConfigError> {
+    config.validate("")?;
+    Ok(ImageGradient::new(gray).proposals_with_heatmap(config))
 }
 
 // ── Internal: radsym RSD adapter ─────────────────────────────────────────
 
 /// Build RSD radii from the continuous `[r_min, r_max]` range.
 ///
-/// Tests integer radii from `r_min` to `r_max` with stride `step` (clamped to
-/// ≥ 1). `step > 1` subsamples the radius set to cut voting cost roughly
+/// Tests integer radii from `r_min` to `r_max` with stride `step` (at least
+/// 1). `step > 1` subsamples the radius set to cut voting cost roughly
 /// proportionally; the maximum radius is always included so the largest
 /// features still cast votes. The pipeline's `ProposalDownscale` independently
 /// reduces the image (and thus the radii) for large images.
@@ -95,8 +112,7 @@ fn build_radii(r_min: f32, r_max: f32, step: u32) -> Vec<u32> {
     if hi < lo {
         return Vec::new();
     }
-    let step = step.max(1) as usize;
-    let mut radii: Vec<u32> = (lo..=hi).step_by(step).collect();
+    let mut radii: Vec<u32> = (lo..=hi).step_by(step as usize).collect();
     // Keep the top of the range even when the stride skips past it.
     if radii.last() != Some(&hi) {
         radii.push(hi);

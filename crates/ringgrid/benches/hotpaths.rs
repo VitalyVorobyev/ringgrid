@@ -7,63 +7,12 @@ use rand::rngs::StdRng;
 use rand::{RngExt, SeedableRng};
 use std::hint::black_box;
 
-mod marker {
-    #[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
-    // `ring/outer_estimate.rs` is included below, and its config derives `JsonSchema`
-    // under the `schemars` feature, so these stand-ins must too.
-    #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
-    #[serde(rename_all = "snake_case")]
-    pub enum AngularAggregator {
-        Median,
-        TrimmedMean { trim_fraction: f32 },
-    }
-
-    #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-    #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
-    #[serde(rename_all = "snake_case")]
-    pub enum GradPolarity {
-        DarkToLight,
-        LightToDark,
-        Auto,
-    }
-
-    #[derive(Debug, Clone)]
-    pub struct MarkerSpecConfig {
-        pub r_inner_expected: f32,
-        pub inner_search_halfwidth: f32,
-        pub inner_grad_polarity: GradPolarity,
-        pub radial_samples: usize,
-        pub theta_samples: usize,
-        pub aggregator: AngularAggregator,
-        pub min_theta_coverage: f32,
-        pub min_theta_consistency: f32,
-    }
-
-    impl Default for MarkerSpecConfig {
-        fn default() -> Self {
-            let r_inner_expected = 0.328f32 / 0.672f32;
-            Self {
-                r_inner_expected,
-                inner_search_halfwidth: 0.08,
-                inner_grad_polarity: GradPolarity::LightToDark,
-                radial_samples: 64,
-                theta_samples: 96,
-                aggregator: AngularAggregator::Median,
-                min_theta_coverage: 0.6,
-                min_theta_consistency: 0.35,
-            }
-        }
-    }
-
-    impl MarkerSpecConfig {
-        pub fn search_window(&self) -> [f32; 2] {
-            [
-                self.r_inner_expected - self.inner_search_halfwidth,
-                self.r_inner_expected + self.inner_search_halfwidth,
-            ]
-        }
-    }
-}
+#[allow(dead_code)]
+#[path = "../src/marker/marker_spec.rs"]
+mod marker;
+#[allow(dead_code)]
+#[path = "../src/validation.rs"]
+mod validation;
 
 #[allow(dead_code)]
 mod pixelmap {
@@ -314,7 +263,8 @@ fn bench_proposal(c: &mut Criterion) {
     c.bench_function("proposal_1280x1024", |b| {
         b.iter(|| {
             let proposals =
-                ringgrid::proposal::find_ellipse_centers(black_box(&img_1280), black_box(&cfg));
+                ringgrid::proposal::find_ellipse_centers(black_box(&img_1280), black_box(&cfg))
+                    .expect("valid config");
             black_box(proposals.len())
         })
     });
@@ -322,7 +272,8 @@ fn bench_proposal(c: &mut Criterion) {
     c.bench_function("proposal_1920x1080", |b| {
         b.iter(|| {
             let proposals =
-                ringgrid::proposal::find_ellipse_centers(black_box(&img_1920), black_box(&cfg));
+                ringgrid::proposal::find_ellipse_centers(black_box(&img_1920), black_box(&cfg))
+                    .expect("valid config");
             black_box(proposals.len())
         })
     });

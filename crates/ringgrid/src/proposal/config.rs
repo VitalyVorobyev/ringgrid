@@ -3,6 +3,8 @@
 //! [`ProposalConfig`] is self-contained and knows nothing about ring markers,
 //! calibration boards, or any other ringgrid-specific concepts.
 
+use crate::validation::ConfigError;
+
 /// Configuration for ellipse center detection via gradient-based radial
 /// symmetry voting.
 ///
@@ -57,8 +59,10 @@ pub struct ProposalConfig {
     #[cfg_attr(feature = "schemars", schemars(extend("readOnly" = true, "x-unit" = "px")))]
     pub(crate) min_distance: f32,
     /// Gradient magnitude threshold as a fraction (0 to 1) of the maximum gradient magnitude.
+    #[cfg_attr(feature = "schemars", schemars(range(min = 0.0, max = 1.0)))]
     pub grad_threshold: f32,
     /// Minimum accumulator value for a proposal, as a fraction (0 to 1) of the accumulator maximum.
+    #[cfg_attr(feature = "schemars", schemars(range(min = 0.0, max = 1.0)))]
     pub min_vote_frac: f32,
     /// Optional cap on the number of proposals returned, best score first; `null` means no cap.
     #[serde(default)]
@@ -69,8 +73,7 @@ pub struct ProposalConfig {
     /// `> 1` subsample the radius set — `2` tests every other radius
     /// (≈ halves proposal voting cost), and so on — trading accumulator
     /// sensitivity for proposal-stage speed. The maximum radius is always
-    /// included so the largest features still vote; values are clamped to a
-    /// minimum of `1`.
+    /// included so the largest features still vote.
     ///
     /// Subsampling is **opt-in**: on the regression suite, `radius_step = 2`
     /// cuts proposal time ~29 % but lowers recall on blurry / low-contrast and
@@ -83,7 +86,8 @@ impl ProposalConfig {
     /// A standalone configuration for [`find_ellipse_centers`](super::find_ellipse_centers)
     /// voting at radii `[r_min, r_max]` pixels and keeping proposals at least
     /// `min_distance` pixels apart; the secondary parameters take their
-    /// defaults.
+    /// defaults. The values are kept as given and checked when used.
+    #[must_use]
     pub fn new(r_min: f32, r_max: f32, min_distance: f32) -> Self {
         Self {
             r_min,
@@ -120,5 +124,30 @@ impl Default for ProposalConfig {
             max_candidates: None,
             radius_step: 1,
         }
+    }
+}
+
+impl ProposalConfig {
+    /// Check every field; `path` prefixes the names in errors.
+    pub(crate) fn validate(&self, path: &str) -> Result<(), ConfigError> {
+        use crate::validation::{
+            MAX_MARKER_DIAMETER_PX, check_fraction, check_order, check_range, check_threshold,
+        };
+        let max_radius = f64::from(MAX_MARKER_DIAMETER_PX);
+        let (r_min, r_max) = (f64::from(self.r_min), f64::from(self.r_max));
+        check_range(path, "r_min", r_min, 0.0, max_radius)?;
+        check_range(path, "r_max", r_max, 0.0, max_radius)?;
+        check_order(path, ("r_min", r_min), ("r_max", r_max))?;
+        check_threshold(path, "min_distance", f64::from(self.min_distance))?;
+        check_fraction(path, "grad_threshold", self.grad_threshold)?;
+        check_fraction(path, "min_vote_frac", self.min_vote_frac)?;
+        check_range(
+            path,
+            "radius_step",
+            f64::from(self.radius_step),
+            1.0,
+            f64::from(u32::MAX),
+        )?;
+        Ok(())
     }
 }

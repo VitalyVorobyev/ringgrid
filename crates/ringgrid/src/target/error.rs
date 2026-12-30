@@ -1,7 +1,7 @@
 //! Validation and load errors for target layout specifications.
 
 /// Validation failures for a target layout specification.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub enum TargetValidationError {
     /// Validation failed: the file's schema is not the supported
@@ -39,6 +39,16 @@ pub enum TargetValidationError {
         rows: usize,
         /// Column count for the longest row.
         long_row_cols: usize,
+    },
+    /// Validation failed: the lattice has more cells than a target may have
+    /// (16 384). Checked before any cell is generated.
+    TooManyCells {
+        /// The requested row count.
+        rows: usize,
+        /// The requested column count, along the longest row on hex.
+        cols: usize,
+        /// The largest cell count a target may have.
+        max_cells: usize,
     },
     /// Validation failed: outer radius is non-positive or non-finite.
     InvalidOuterRadius {
@@ -153,14 +163,6 @@ pub enum TargetValidationError {
     /// already anchor every marker to a physical cell, so dots are redundant —
     /// this is the one excluded combination of the target matrix.
     CodedWithFiducials,
-    /// Automatic fiducial placement could not fit a dot in the lattice gaps:
-    /// the markers are too large relative to the pitch to leave a usable gap.
-    AutoFiducialsDoNotFit {
-        /// Lattice pitch in mm.
-        pitch_mm: f32,
-        /// Largest dot radius (mm) that would clear the gaps; `<= 0` means none.
-        max_dot_radius_mm: f32,
-    },
 }
 
 impl std::fmt::Display for TargetValidationError {
@@ -198,6 +200,14 @@ impl std::fmt::Display for TargetValidationError {
                 f,
                 "long_row_cols must be >= 2 when rows > 1 (got rows={}, long_row_cols={})",
                 rows, long_row_cols
+            ),
+            Self::TooManyCells {
+                rows,
+                cols,
+                max_cells,
+            } => write!(
+                f,
+                "a {rows} x {cols} lattice has too many cells (a target holds at most {max_cells})"
             ),
             Self::InvalidOuterRadius {
                 ring_outer_radius_mm,
@@ -299,13 +309,6 @@ impl std::fmt::Display for TargetValidationError {
             ),
             Self::CodedWithFiducials => f.write_str(
                 "coded markers cannot carry origin fiducials — decoded IDs already anchor the board; use plain coding or drop the fiducials",
-            ),
-            Self::AutoFiducialsDoNotFit {
-                pitch_mm,
-                max_dot_radius_mm,
-            } => write!(
-                f,
-                "automatic fiducial placement cannot fit a dot in the lattice gaps (pitch={pitch_mm:.4}mm, largest fitting dot radius={max_dot_radius_mm:.4}mm); markers are too large relative to pitch"
             ),
         }
     }

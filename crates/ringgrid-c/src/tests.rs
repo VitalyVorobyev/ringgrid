@@ -10,33 +10,57 @@ use crate::detector::{
     ringgrid_detector_config_json, ringgrid_detector_free, ringgrid_detector_new,
     ringgrid_detector_update_config, ringgrid_detector_with_config,
 };
+use crate::image::{
+    RINGGRID_PIXEL_FORMAT_GRAY, RINGGRID_PIXEL_FORMAT_RGB, RINGGRID_PIXEL_FORMAT_RGBA,
+};
 use crate::introspect::{
     ringgrid_abi_version, ringgrid_default_target_json, ringgrid_rect_24x24_target_json,
     ringgrid_scale_tiers_two_tier_standard_json, ringgrid_version,
 };
 use crate::propose::{ringgrid_heatmap_data, ringgrid_propose_with_heatmap};
-use crate::status::{RinggridStatus, ringgrid_status_str};
+use crate::status::{ringgrid_last_error_message, ringgrid_status_str};
+use crate::util::guard;
 
 use std::ffi::{CStr, CString, c_char};
 use std::path::{Path, PathBuf};
 
-use image::{GrayImage, ImageReader};
+use ::image::{GrayImage, ImageReader};
 
 fn repo_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
 
 fn load_fixture_image() -> GrayImage {
-    ImageReader::open(repo_root().join("testdata/target_3_split_00.png"))
+    let decoded = ImageReader::open(repo_root().join("testdata/target_3_split_00.png"))
         .expect("open fixture image")
         .decode()
-        .expect("decode fixture image")
-        .to_luma8()
+        .expect("decode fixture image");
+    ringgrid::gray::from_image(decoded)
 }
 
 fn load_fixture_target_json() -> String {
     std::fs::read_to_string(repo_root().join("testdata/board_ringgrid.json"))
         .unwrap_or_else(|_| ringgrid::TargetLayout::default_hex().to_json_string())
+}
+
+/// `pixels` as a packed gray image.
+fn gray_view(pixels: &[u8], width: u32, height: u32) -> RinggridImage {
+    RinggridImage {
+        data: pixels.as_ptr(),
+        width,
+        height,
+        row_stride: 0,
+        format: RINGGRID_PIXEL_FORMAT_GRAY,
+    }
+}
+
+fn view(img: &GrayImage) -> RinggridImage {
+    gray_view(img.as_raw(), img.width(), img.height())
+}
+
+fn last_error() -> String {
+    let message = unsafe { CStr::from_ptr(ringgrid_last_error_message()) };
+    message.to_str().expect("UTF-8").to_owned()
 }
 
 /// Assert OK, copy the owned string, and free it.
@@ -59,15 +83,7 @@ fn new_handle(target_json: &str) -> *mut RinggridDetector {
 
 fn detect_json(handle: *const RinggridDetector, img: &GrayImage) -> String {
     let mut out: *mut c_char = std::ptr::null_mut();
-    let st = unsafe {
-        ringgrid_detect(
-            handle,
-            img.as_raw().as_ptr(),
-            img.width(),
-            img.height(),
-            &mut out,
-        )
-    };
+    let st = unsafe { ringgrid_detect(handle, &view(img), &mut out) };
     take_string(st, out)
 }
 
@@ -81,22 +97,28 @@ fn version_matches_crate() {
 }
 
 #[test]
-fn abi_version_is_two() {
+fn abi_version_is_three() {
     assert_eq!(ringgrid_abi_version(), RINGGRID_ABI_VERSION);
-    assert_eq!(RINGGRID_ABI_VERSION, 2);
+    assert_eq!(RINGGRID_ABI_VERSION, 3);
 }
 
 #[test]
-fn status_str_is_static_and_readable() {
-    for st in [
-        RinggridStatus::Ok,
-        RinggridStatus::ErrNullArg,
-        RinggridStatus::ErrPanic,
-    ] {
-        let ptr = ringgrid_status_str(st);
+fn status_str_takes_any_integer() {
+    let text = |status| {
+        let ptr = ringgrid_status_str(status);
         assert!(!ptr.is_null());
-        let s = unsafe { CStr::from_ptr(ptr) }.to_str().unwrap();
-        assert!(!s.is_empty());
+        unsafe { CStr::from_ptr(ptr) }.to_str().unwrap()
+    };
+    assert_eq!(text(RinggridStatus::Ok as i32), "ok");
+    assert_eq!(
+        text(RinggridStatus::ErrBadConfig as i32),
+        "invalid detector configuration"
+    );
+    for status in 0..=8 {
+        assert_ne!(text(status), "unknown status", "{status}");
+    }
+    for status in [-1, 9, i32::MAX, i32::MIN] {
+        assert_eq!(text(status), "unknown status", "{status}");
     }
 }
 
@@ -124,40 +146,191 @@ fn scale_tier_preset_parses() {
 
 // ── Error / ownership behavior ─────────────────────────────────────
 
+/// Every failure leaves its out-parameter alone and says which argument is
+/// wrong and why.
 #[test]
-fn null_target_returns_null_arg() {
-    let mut handle: *mut RinggridDetector = std::ptr::null_mut();
-    let st = unsafe { ringgrid_detector_new(std::ptr::null(), &mut handle) };
-    assert_eq!(st, RinggridStatus::ErrNullArg);
-    assert!(handle.is_null());
+fn failed_constructors_report_the_reason() {
+    let target = load_fixture_target_json();
+    for (target, config, status, expected) in [
+        (
+            None,
+            None,
+            RinggridStatus::ErrNullArg,
+            &["`target_json` is NULL"][..],
+        ),
+        (
+            Some("not json"),
+            None,
+            RinggridStatus::ErrBadJson,
+            &["`target_json`", "line 1"],
+        ),
+        (
+            Some(&*target),
+            Some(r#"{"scael": {"mode": "adaptive"}}"#),
+            RinggridStatus::ErrBadJson,
+            &["`config_json`", "unknown field `scael`"],
+        ),
+        (
+            Some(&*target),
+            Some(r#"{"scale": {"mode": "fixed", "diameter_min_px": 0, "diameter_max_px": 40}}"#),
+            RinggridStatus::ErrBadConfig,
+            &["diameter_min_px", "is 0"],
+        ),
+    ] {
+        let target = target.map(|json| CString::new(json).unwrap());
+        let target = target.as_ref().map_or(std::ptr::null(), |c| c.as_ptr());
+        let mut handle: *mut RinggridDetector = std::ptr::null_mut();
+        let st = match config {
+            None => unsafe { ringgrid_detector_new(target, &mut handle) },
+            Some(config) => {
+                let config = CString::new(config).unwrap();
+                unsafe { ringgrid_detector_with_config(target, config.as_ptr(), &mut handle) }
+            }
+        };
+        assert_eq!(st, status);
+        assert!(handle.is_null());
+        for part in expected {
+            assert!(last_error().contains(part), "{part}: {}", last_error());
+        }
+    }
 }
 
 #[test]
-fn invalid_target_json_returns_bad_json() {
-    let c = CString::new("not json").unwrap();
-    let mut handle: *mut RinggridDetector = std::ptr::null_mut();
-    let st = unsafe { ringgrid_detector_new(c.as_ptr(), &mut handle) };
-    assert_eq!(st, RinggridStatus::ErrBadJson);
-}
-
-#[test]
-fn null_pixels_returns_null_arg() {
-    let handle = new_handle(&load_fixture_target_json());
-    let mut out: *mut c_char = std::ptr::null_mut();
-    let st = unsafe { ringgrid_detect(handle, std::ptr::null(), 8, 8, &mut out) };
-    assert_eq!(st, RinggridStatus::ErrNullArg);
-    unsafe { ringgrid_detector_free(handle) };
-}
-
-#[test]
-fn zero_dimensions_return_bad_image() {
+fn null_out_is_reported() {
     let handle = new_handle(&load_fixture_target_json());
     let pixels = [0u8; 4];
-    let mut out: *mut c_char = std::ptr::null_mut();
-    let st = unsafe { ringgrid_detect(handle, pixels.as_ptr(), 0, 4, &mut out) };
-    assert_eq!(st, RinggridStatus::ErrBadImage);
+    let image = gray_view(&pixels, 2, 2);
+    let st = unsafe { ringgrid_detect(handle, &image, std::ptr::null_mut()) };
+    assert_eq!(st, RinggridStatus::ErrNullArg);
+    assert_eq!(last_error(), "`out` is NULL");
     unsafe { ringgrid_detector_free(handle) };
 }
+
+#[test]
+fn last_error_is_per_thread_and_survives_a_success() {
+    std::thread::spawn(|| {
+        assert_eq!(last_error(), "");
+        let st = unsafe { ringgrid_version(std::ptr::null_mut()) };
+        assert_eq!(st, RinggridStatus::ErrNullArg);
+        std::thread::spawn(|| assert_eq!(last_error(), ""))
+            .join()
+            .unwrap();
+        version_matches_crate();
+        assert_eq!(last_error(), "`out` is NULL");
+    })
+    .join()
+    .unwrap();
+}
+
+#[test]
+fn panics_and_nul_characters_reach_the_message() {
+    assert_eq!(
+        guard(|| panic!("boom {}", 7)),
+        RinggridStatus::ErrPanic,
+        "caught"
+    );
+    assert_eq!(last_error(), "internal panic: boom 7");
+
+    let target = CString::new(load_fixture_target_json()).unwrap();
+    let config = CString::new(r#"{"a\u0000b": 1}"#).unwrap();
+    let mut handle: *mut RinggridDetector = std::ptr::null_mut();
+    let st =
+        unsafe { ringgrid_detector_with_config(target.as_ptr(), config.as_ptr(), &mut handle) };
+    assert_eq!(st, RinggridStatus::ErrBadJson);
+    assert!(last_error().contains("`a\\0b`"), "{}", last_error());
+}
+
+// ── Images ─────────────────────────────────────────────────────────
+
+#[test]
+fn unusable_images_are_reported() {
+    let handle = new_handle(&load_fixture_target_json());
+    let pixels = [0u8; 16];
+    let image = gray_view(&pixels, 4, 4);
+    let mut out: *mut c_char = std::ptr::null_mut();
+
+    let st = unsafe { ringgrid_detect(handle, std::ptr::null(), &mut out) };
+    assert_eq!(st, RinggridStatus::ErrNullArg);
+    assert_eq!(last_error(), "`image` is NULL");
+
+    let null_data = RinggridImage {
+        data: std::ptr::null(),
+        ..image
+    };
+    let st = unsafe { ringgrid_detect(handle, &null_data, &mut out) };
+    assert_eq!(st, RinggridStatus::ErrNullArg);
+    assert_eq!(last_error(), "`image->data` is NULL");
+
+    for (image, message) in [
+        (RinggridImage { width: 0, ..image }, "empty"),
+        (RinggridImage { height: 0, ..image }, "empty"),
+        (
+            RinggridImage {
+                row_stride: 3,
+                ..image
+            },
+            "row stride of 3 bytes",
+        ),
+        (
+            RinggridImage { format: 3, ..image },
+            "unknown pixel format 3",
+        ),
+        (
+            RinggridImage {
+                row_stride: usize::MAX,
+                ..image
+            },
+            "address space",
+        ),
+    ] {
+        let st = unsafe { ringgrid_detect(handle, &image, &mut out) };
+        assert_eq!(st, RinggridStatus::ErrBadImage, "{image:?}");
+        assert!(last_error().contains(message), "{}", last_error());
+    }
+    assert!(out.is_null());
+    unsafe { ringgrid_detector_free(handle) };
+}
+
+/// The same picture gives the same result in every pixel format, with and
+/// without row padding, and without reading past the last row's pixels.
+#[test]
+fn formats_and_strides_agree() {
+    let img = load_fixture_image();
+    let (width, height) = img.dimensions();
+    let handle = new_handle(&load_fixture_target_json());
+    let expected = detect_json(handle, &img);
+    for (format, channels) in [
+        (RINGGRID_PIXEL_FORMAT_GRAY, 1),
+        (RINGGRID_PIXEL_FORMAT_RGB, 3),
+        (RINGGRID_PIXEL_FORMAT_RGBA, 4),
+    ] {
+        for padding in [0, 13] {
+            let mut pixels = Vec::new();
+            for row in img.as_raw().chunks(width as usize) {
+                pixels.extend(row.iter().flat_map(|&v| std::iter::repeat_n(v, channels)));
+                pixels.extend(std::iter::repeat_n(200, padding));
+            }
+            pixels.truncate(pixels.len() - padding);
+            let image = RinggridImage {
+                data: pixels.as_ptr(),
+                width,
+                height,
+                row_stride: if padding == 0 {
+                    0
+                } else {
+                    width as usize * channels + padding
+                },
+                format,
+            };
+            let mut out: *mut c_char = std::ptr::null_mut();
+            let st = unsafe { ringgrid_detect(handle, &image, &mut out) };
+            assert_eq!(take_string(st, out), expected, "{format} {padding}");
+        }
+    }
+    unsafe { ringgrid_detector_free(handle) };
+}
+
+// ── Ownership ──────────────────────────────────────────────────────
 
 #[test]
 fn free_null_handle_is_noop() {
@@ -180,7 +353,7 @@ fn detect_blank_image_returns_json() {
     let handle = new_handle(&ringgrid::TargetLayout::default_hex().to_json_string());
     let pixels = vec![0u8; 64 * 48];
     let mut out: *mut c_char = std::ptr::null_mut();
-    let st = unsafe { ringgrid_detect(handle, pixels.as_ptr(), 64, 48, &mut out) };
+    let st = unsafe { ringgrid_detect(handle, &gray_view(&pixels, 64, 48), &mut out) };
     let json = take_string(st, out);
     let value: serde_json::Value = serde_json::from_str(&json).unwrap();
     assert!(value.get("detected_markers").is_some());
@@ -222,6 +395,28 @@ fn update_config_rejects_non_object() {
     let overlay = CString::new("42").unwrap();
     let st = unsafe { ringgrid_detector_update_config(handle, overlay.as_ptr()) };
     assert_eq!(st, RinggridStatus::ErrBadJson);
+    assert_eq!(last_error(), "`overlay_json`: expected a JSON object");
+    unsafe { ringgrid_detector_free(handle) };
+}
+
+#[test]
+fn a_rejected_overlay_leaves_the_config_alone() {
+    let handle = new_handle(&load_fixture_target_json());
+    let config = || {
+        let mut out: *mut c_char = std::ptr::null_mut();
+        let st = unsafe { ringgrid_detector_config_json(handle, &mut out) };
+        take_string(st, out)
+    };
+    let before = config();
+    let overlay = CString::new(r#"{"advanced": {"decode": {"n_radial_rings": 0}}}"#).unwrap();
+    let st = unsafe { ringgrid_detector_update_config(handle, overlay.as_ptr()) };
+    assert_eq!(st, RinggridStatus::ErrBadConfig);
+    assert!(
+        last_error().contains("advanced.decode.n_radial_rings"),
+        "{}",
+        last_error()
+    );
+    assert_eq!(config(), before);
     unsafe { ringgrid_detector_free(handle) };
 }
 
@@ -343,19 +538,13 @@ fn propose_with_heatmap_parity_and_borrow() {
     let img = load_fixture_image();
     let target_json = load_fixture_target_json();
     let target = ringgrid::TargetLayout::from_json_str(&target_json).unwrap();
-    let native = ringgrid::Detector::new(target).propose_with_heatmap(&img);
+    let native = ringgrid::Detector::new(target)
+        .propose_with_heatmap(&img)
+        .unwrap();
 
     let handle = new_handle(&target_json);
     let mut out: *mut c_char = std::ptr::null_mut();
-    let st = unsafe {
-        ringgrid_propose_with_heatmap(
-            handle,
-            img.as_raw().as_ptr(),
-            img.width(),
-            img.height(),
-            &mut out,
-        )
-    };
+    let st = unsafe { ringgrid_propose_with_heatmap(handle, &view(&img), &mut out) };
     let json = take_string(st, out);
     let payload: serde_json::Value = serde_json::from_str(&json).unwrap();
     assert_eq!(
@@ -396,29 +585,14 @@ fn detect_with_diagnostics_is_aligned() {
         (mapper.as_ptr(), {
             let mut out: *mut c_char = std::ptr::null_mut();
             let st = unsafe {
-                ringgrid_detect_with_mapper(
-                    handle,
-                    img.as_raw().as_ptr(),
-                    img.width(),
-                    img.height(),
-                    mapper.as_ptr(),
-                    &mut out,
-                )
+                ringgrid_detect_with_mapper(handle, &view(&img), mapper.as_ptr(), &mut out)
             };
             take_string(st, out)
         }),
     ] {
         let mut out: *mut c_char = std::ptr::null_mut();
-        let st = unsafe {
-            ringgrid_detect_with_diagnostics(
-                handle,
-                img.as_raw().as_ptr(),
-                img.width(),
-                img.height(),
-                mapper_ptr,
-                &mut out,
-            )
-        };
+        let st =
+            unsafe { ringgrid_detect_with_diagnostics(handle, &view(&img), mapper_ptr, &mut out) };
         let json = take_string(st, out);
         let combined: serde_json::Value = serde_json::from_str(&json).unwrap();
         let result: ringgrid::DetectionResult =
@@ -432,16 +606,8 @@ fn detect_with_diagnostics_is_aligned() {
 
     let bad = CString::new("not json").unwrap();
     let mut out: *mut c_char = std::ptr::null_mut();
-    let st = unsafe {
-        ringgrid_detect_with_diagnostics(
-            handle,
-            img.as_raw().as_ptr(),
-            img.width(),
-            img.height(),
-            bad.as_ptr(),
-            &mut out,
-        )
-    };
+    let st =
+        unsafe { ringgrid_detect_with_diagnostics(handle, &view(&img), bad.as_ptr(), &mut out) };
     assert_eq!(st, RinggridStatus::ErrBadJson);
     assert!(out.is_null());
     unsafe { ringgrid_detector_free(handle) };
@@ -461,17 +627,9 @@ fn unsupported_mode_is_err_detect() {
     let mapper =
         CString::new(r#"{"kind": "division", "lambda": 0.0, "cx": 0.0, "cy": 0.0}"#).unwrap();
     let mut out: *mut c_char = std::ptr::null_mut();
-    let st = unsafe {
-        ringgrid_detect_with_mapper(
-            handle,
-            img.as_raw().as_ptr(),
-            img.width(),
-            img.height(),
-            mapper.as_ptr(),
-            &mut out,
-        )
-    };
+    let st = unsafe { ringgrid_detect_with_mapper(handle, &view(&img), mapper.as_ptr(), &mut out) };
     assert_eq!(st, RinggridStatus::ErrDetect);
+    assert!(last_error().contains("a pixel mapper"), "{}", last_error());
     assert!(out.is_null());
     unsafe { ringgrid_detector_free(handle) };
 }

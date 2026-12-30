@@ -300,8 +300,8 @@ fn estimate_in_window(
         };
     }
 
-    let n_r = spec.radial_samples.max(5);
-    let n_t = spec.theta_samples.max(8);
+    let n_r = spec.radial_samples;
+    let n_t = spec.theta_samples;
 
     let (window, polarity_candidates, grid) =
         match setup_inner_search_window(spec, inward_reach, n_r) {

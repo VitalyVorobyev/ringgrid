@@ -15,7 +15,8 @@ use super::codec::{Codebook, CodebookProfile};
 ///
 /// Produced by [`codebook_info`]. All values are inherent properties of the
 /// shipped codebook tables and never change at runtime.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
 pub struct CodebookInfo {
     /// Embedded profile this summary describes.
     pub profile: CodebookProfile,
@@ -37,7 +38,8 @@ pub struct CodebookInfo {
 ///
 /// Produced by [`decode_word`]. Fields mirror the best match found across all
 /// cyclic rotations of every codeword in the chosen [`CodebookProfile`].
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
 pub struct CodewordMatch {
     /// Embedded profile the word was matched against.
     pub profile: CodebookProfile,

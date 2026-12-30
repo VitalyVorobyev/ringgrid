@@ -503,7 +503,7 @@ impl Stage<'_> {
             anisotropic_blur: true,
             patch_margin_mm: self.patch_margin_mm,
             saturation_level: photometric.saturation_level,
-            max_iterations: photometric.max_iterations.max(1)
+            max_iterations: photometric.max_iterations
                 * if mode.fit_radii {
                     RADII_FIT_ITERATION_FACTOR
                 } else {
@@ -990,8 +990,7 @@ fn refine(
                 );
                 if metrics.status == PhotometricStatus::Accepted {
                     m.center = fit.center;
-                    let floor_px =
-                        config.advanced.photometric.center_floor_rel.max(0.0) * outer_radius_px;
+                    let floor_px = config.advanced.photometric.center_floor_rel * outer_radius_px;
                     m.center_source = CenterSource::Photometric(PhotometricCenter {
                         cov: with_floor(fit.center_cov, floor_px),
                         systematic_px: None,

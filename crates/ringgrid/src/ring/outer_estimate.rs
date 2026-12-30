@@ -5,6 +5,7 @@
 //! outer radius (derived from marker scale prior) and aggregates radial edge
 //! responses over theta, similarly to the inner estimator.
 
+use crate::validation::ConfigError;
 use image::GrayImage;
 
 use crate::marker::{AngularAggregator, GradPolarity};
@@ -116,7 +117,7 @@ pub struct OuterEstimate {
 /// explicitly to `estimate_outer_from_prior_with_mapper` so the caller can
 /// synchronise it with the edge-sampling resolution without a silent override.
 /// Set [`EdgeSampleConfig::n_rays`](crate::config::EdgeSampleConfig::n_rays) to control angular density for both stages.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
 #[serde(default, deny_unknown_fields)]
 #[non_exhaustive]
@@ -129,7 +130,7 @@ pub struct OuterEstimationConfig {
     ///
     /// Same convention as [`MarkerSpecConfig::radial_samples`](crate::config::MarkerSpecConfig::radial_samples), calibrated
     /// independently for the outer estimation stage.
-    #[cfg_attr(feature = "schemars", schemars(range(min = 7)))]
+    #[cfg_attr(feature = "schemars", schemars(range(min = 7, max = crate::validation::MAX_SAMPLES)))]
     pub radial_samples: usize,
     /// Aggregation method across theta.
     ///
@@ -142,20 +143,23 @@ pub struct OuterEstimationConfig {
     ///
     /// Same convention as [`MarkerSpecConfig::min_theta_coverage`](crate::config::MarkerSpecConfig::min_theta_coverage), calibrated
     /// independently for the outer estimation stage.
+    #[cfg_attr(feature = "schemars", schemars(range(min = 0.0, max = 1.0)))]
     pub min_theta_coverage: f32,
     /// Minimum fraction (0 to 1) of theta samples that must agree with the selected peak.
     ///
     /// Same convention as [`MarkerSpecConfig::min_theta_consistency`](crate::config::MarkerSpecConfig::min_theta_consistency); the outer
     /// estimator uses a stricter default (0.35) than the inner estimator (0.25)
     /// because the outer edge is anchored to a scale prior.
+    #[cfg_attr(feature = "schemars", schemars(range(min = 0.0, max = 1.0)))]
     pub min_theta_consistency: f32,
     /// Emit up to two hypotheses (best and runner-up) when the runner-up is comparable.
     pub allow_two_hypotheses: bool,
-    /// Runner-up must be at least this fraction (0 to 1) of the best peak strength; values are clamped to `[0, 1]`.
+    /// Runner-up must be at least this fraction (0 to 1) of the best peak strength.
     #[cfg_attr(feature = "schemars", schemars(range(min = 0.0, max = 1.0)))]
     pub second_peak_min_rel: f32,
     /// Per-theta local refinement half-width (pixels) around the chosen radius.
     #[cfg_attr(feature = "schemars", schemars(extend("x-unit" = "px")))]
+    #[cfg_attr(feature = "schemars", schemars(range(min = 0.0, max = 4.0)))]
     pub refine_halfwidth_px: f32,
 }
 
@@ -172,6 +176,26 @@ impl Default for OuterEstimationConfig {
             second_peak_min_rel: 0.85,
             refine_halfwidth_px: 1.0,
         }
+    }
+}
+
+impl OuterEstimationConfig {
+    /// Check every field; `path` prefixes the names in errors.
+    pub(crate) fn validate(&self, path: &str) -> Result<(), ConfigError> {
+        use crate::validation::{MAX_SAMPLES, check_count, check_fraction, check_range};
+        check_count(path, "radial_samples", self.radial_samples, 7, MAX_SAMPLES)?;
+        self.aggregator.validate(&format!("{path}aggregator."))?;
+        check_fraction(path, "min_theta_coverage", self.min_theta_coverage)?;
+        check_fraction(path, "min_theta_consistency", self.min_theta_consistency)?;
+        check_fraction(path, "second_peak_min_rel", self.second_peak_min_rel)?;
+        check_range(
+            path,
+            "refine_halfwidth_px",
+            f64::from(self.refine_halfwidth_px),
+            0.0,
+            4.0,
+        )?;
+        Ok(())
     }
 }
 
@@ -315,7 +339,7 @@ fn setup_outer_search_window(
         ));
     }
 
-    let n_r = cfg.radial_samples.max(7);
+    let n_r = cfg.radial_samples;
     let polarity_candidates: Vec<Polarity> = match cfg.grad_polarity {
         GradPolarity::DarkToLight => vec![Polarity::Pos],
         GradPolarity::LightToDark => vec![Polarity::Neg],
@@ -495,7 +519,7 @@ fn build_hypotheses_for_polarity(
         } else if !cfg.allow_two_hypotheses {
             break;
         } else if let Some(bs) = best_strength
-            && peak_strength < (cfg.second_peak_min_rel.clamp(0.0, 1.0) * bs)
+            && peak_strength < cfg.second_peak_min_rel * bs
         {
             break;
         }

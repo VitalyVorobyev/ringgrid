@@ -20,6 +20,9 @@ pub use screen::{
 };
 const MM_PER_INCH: f64 = 25.4;
 const DEFAULT_PNG_DPI: f32 = 300.0;
+/// Largest PNG raster, checked before it is allocated (one byte per pixel).
+/// An A0 sheet at 600 dpi, 558 million pixels, fits.
+const MAX_RASTER_PIXELS: u64 = 600_000_000;
 
 /// Options shared by every rendered target format.
 ///
@@ -46,6 +49,9 @@ pub struct TargetRenderOptions {
     /// `false`, or the print carries two.
     pub include_scale_bar: bool,
     /// Raster density (dots per inch, greater than 0) used to convert millimeters into PNG pixels.
+    ///
+    /// The page may have at most 600 million pixels at this density, enough
+    /// for an A0 sheet at 600 dpi.
     ///
     /// Also embedded in the encoded PNG as physical pixel dimensions (`pHYs`)
     /// so the file retains its intended print scale.
@@ -125,6 +131,17 @@ pub enum TargetGenerationError {
         /// Printable area in millimeters, `[width, height]`.
         printable_mm: [f64; 2],
     },
+    /// The page has more pixels at the requested density than a PNG raster may
+    /// have (600 million). Checked before the raster is allocated; the vector
+    /// formats have no such limit.
+    RasterTooLarge {
+        /// Page size in millimeters, `[width, height]`.
+        page_mm: [f64; 2],
+        /// The requested raster density.
+        dpi: f32,
+        /// The largest number of pixels a raster may have.
+        max_pixels: u64,
+    },
     /// File I/O error while writing a target file (the `write_target_*`
     /// helpers of the `fs` feature).
     Io(std::io::Error),
@@ -162,6 +179,15 @@ impl std::fmt::Display for TargetGenerationError {
                 "target needs {} x {} mm but the printable area is only {} x {} mm",
                 content_mm[0], content_mm[1], printable_mm[0], printable_mm[1]
             ),
+            Self::RasterTooLarge {
+                page_mm,
+                dpi,
+                max_pixels,
+            } => write!(
+                f,
+                "a {} x {} mm page at {dpi} dpi exceeds the largest PNG raster ({max_pixels} pixels); lower png_dpi",
+                page_mm[0], page_mm[1]
+            ),
             Self::Io(err) => write!(f, "failed to write target output: {err}"),
             Self::Encoding(err) => write!(f, "failed to encode PNG target: {err}"),
         }
@@ -177,7 +203,8 @@ impl std::error::Error for TargetGenerationError {
             | Self::InvalidDpi { .. }
             | Self::InvalidPageSize { .. }
             | Self::EmptyPrintableArea { .. }
-            | Self::ContentExceedsPage { .. } => None,
+            | Self::ContentExceedsPage { .. }
+            | Self::RasterTooLarge { .. } => None,
         }
     }
 }
@@ -349,6 +376,11 @@ impl TargetLayout {
     /// assert!((w - 351.2).abs() < 1e-3);
     /// assert!((h - 351.2).abs() < 1e-3);
     /// ```
+    ///
+    /// # Errors
+    ///
+    /// The page errors of [`TargetGenerationError`]: an invalid margin or page
+    /// size, or a target that does not fit the page.
     pub fn page_size_mm(
         &self,
         options: &TargetRenderOptions,
@@ -363,6 +395,10 @@ impl TargetLayout {
     /// first cell anchored at `[0, 0]`. The returned SVG translates those
     /// markers onto the page described by [`TargetRenderOptions::page`], in
     /// millimeters with a top-left origin and `+y` increasing downward.
+    ///
+    /// # Errors
+    ///
+    /// The page errors of [`page_size_mm`](Self::page_size_mm).
     pub fn render_target_svg(
         &self,
         options: &TargetRenderOptions,
@@ -432,6 +468,11 @@ impl TargetLayout {
     }
 
     /// Write a printable SVG target to disk.
+    ///
+    /// # Errors
+    ///
+    /// Those of [`render_target_svg`](Self::render_target_svg), and
+    /// [`TargetGenerationError::Io`].
     #[cfg(feature = "fs")]
     pub fn write_target_svg(
         &self,
@@ -452,6 +493,13 @@ impl TargetLayout {
     ///
     /// The raster uses integer pixel centers, matching the existing Python
     /// target generator's sampling convention.
+    ///
+    /// # Errors
+    ///
+    /// The page errors of [`page_size_mm`](Self::page_size_mm),
+    /// [`TargetGenerationError::InvalidDpi`], and
+    /// [`TargetGenerationError::RasterTooLarge`] for a page of more than
+    /// 600 million pixels.
     pub fn render_target_png(
         &self,
         options: &TargetRenderOptions,
@@ -465,8 +513,7 @@ impl TargetLayout {
         let codebook = target_codebook(self);
 
         let pixels_per_mm = dpi / MM_PER_INCH;
-        let width_px = (canvas.canvas_w_mm * pixels_per_mm).round().max(1.0) as u32;
-        let height_px = (canvas.canvas_h_mm * pixels_per_mm).round().max(1.0) as u32;
+        let [width_px, height_px] = raster_size_px(canvas, options.png_dpi, pixels_per_mm)?;
         let mut image = GrayImage::from_pixel(width_px, height_px, Luma([255]));
 
         let ring_half_thickness_px = geometry.ring_half_thickness_mm * pixels_per_mm;
@@ -559,6 +606,11 @@ impl TargetLayout {
     ///
     /// This always writes PNG bytes and embeds the requested `dpi` as PNG
     /// physical pixel dimensions (`pHYs`) so the output preserves print scale.
+    ///
+    /// # Errors
+    ///
+    /// Those of [`render_target_png`](Self::render_target_png),
+    /// [`TargetGenerationError::Encoding`] and [`TargetGenerationError::Io`].
     #[cfg(feature = "fs")]
     pub fn write_target_png(
         &self,
@@ -633,6 +685,10 @@ impl TargetLayout {
     }
 
     /// Write a DXF target to disk. See [`TargetLayout::render_target_dxf`].
+    ///
+    /// # Errors
+    ///
+    /// [`TargetGenerationError::Io`].
     #[cfg(feature = "fs")]
     pub fn write_target_dxf(&self, path: &Path) -> Result<(), TargetGenerationError> {
         let dxf = self.render_target_dxf();
@@ -653,7 +709,7 @@ impl TargetLayout {
     /// through a language binding, and a consumer simply ignores what it does
     /// not need. Which of them get written to files is a caller's concern.
     ///
-    /// Available without the `std` feature, so WebAssembly consumers get the
+    /// Available without the `fs` feature, so WebAssembly consumers get the
     /// same bundle as native ones.
     ///
     /// ```
@@ -665,12 +721,19 @@ impl TargetLayout {
     /// assert!(bundle.png_bytes.starts_with(b"\x89PNG"));
     /// assert!(bundle.dxf_text.ends_with("\nEOF\n"));
     /// ```
+    ///
+    /// # Errors
+    ///
+    /// Those of [`render_target_png`](Self::render_target_png) and
+    /// [`TargetGenerationError::Encoding`].
     pub fn render_target_artifacts(
         &self,
         options: &TargetRenderOptions,
     ) -> Result<TargetArtifacts, TargetGenerationError> {
-        let svg_text = self.render_target_svg(options)?;
+        // The raster has every check the vector formats have and more, so it
+        // goes first.
         let image = self.render_target_png(options)?;
+        let svg_text = self.render_target_svg(options)?;
         let dpi = validated_dpi(options.png_dpi)?;
         let mut png_bytes = Vec::new();
         encode_png(&mut png_bytes, &image, dpi)?;
@@ -690,6 +753,7 @@ impl TargetLayout {
 ///
 /// Produced by [`TargetLayout::render_target_artifacts`].
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct TargetArtifacts {
     /// The canonical target spec, serialized as JSON and newline-terminated.
     pub json_text: String,
@@ -921,6 +985,27 @@ fn validated_margin(margin_mm: f32) -> Result<f64, TargetGenerationError> {
         Ok(f64::from(margin_mm))
     } else {
         Err(TargetGenerationError::InvalidMargin { margin_mm })
+    }
+}
+
+/// Raster dimensions of a page, bounded by [`MAX_RASTER_PIXELS`].
+fn raster_size_px(
+    canvas: CanvasLayout,
+    dpi: f32,
+    pixels_per_mm: f64,
+) -> Result<[u32; 2], TargetGenerationError> {
+    let page_mm = [canvas.canvas_w_mm, canvas.canvas_h_mm];
+    // In f64, where an oversized product is large or infinite, never wrapped.
+    let [w, h] = page_mm.map(|mm| (mm * pixels_per_mm).round().max(1.0));
+    if w * h <= MAX_RASTER_PIXELS as f64 {
+        // Each side is at least 1 and their product fits, so both fit `u32`.
+        Ok([w as u32, h as u32])
+    } else {
+        Err(TargetGenerationError::RasterTooLarge {
+            page_mm,
+            dpi,
+            max_pixels: MAX_RASTER_PIXELS,
+        })
     }
 }
 
@@ -1793,5 +1878,42 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// A raster too large to allocate is a typed error from both PNG paths,
+    /// and an A0 sheet at 600 dpi is within the limit.
+    #[test]
+    fn oversized_rasters_are_rejected_before_allocation() {
+        let target = TargetLayout::default_hex();
+        let huge_page = PageSpec::new(PageSize::Custom {
+            width_mm: 1e9,
+            height_mm: 1e9,
+        });
+        for options in [
+            TargetRenderOptions::default().with_png_dpi(1e6),
+            TargetRenderOptions::default().with_png_dpi(f32::MAX),
+            TargetRenderOptions::default().with_page(huge_page),
+        ] {
+            let png = target.render_target_png(&options);
+            assert!(
+                matches!(png, Err(TargetGenerationError::RasterTooLarge { .. })),
+                "{options:?}"
+            );
+            assert!(matches!(
+                target.render_target_artifacts(&options),
+                Err(TargetGenerationError::RasterTooLarge { .. })
+            ));
+            assert!(target.render_target_svg(&options).is_ok());
+        }
+        let a0 = CanvasLayout {
+            canvas_w_mm: 841.0,
+            canvas_h_mm: 1189.0,
+            offset_x_mm: 0.0,
+            offset_y_mm: 0.0,
+        };
+        assert_eq!(
+            raster_size_px(a0, 600.0, 600.0 / MM_PER_INCH).expect("A0 at 600 dpi"),
+            [19_866, 28_087]
+        );
     }
 }

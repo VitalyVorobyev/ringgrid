@@ -39,6 +39,7 @@ pub struct GridCoord {
 
 impl GridCoord {
     /// The coordinate `(u, v)`.
+    #[must_use]
     pub const fn new(u: i32, v: i32) -> Self {
         Self { u, v }
     }

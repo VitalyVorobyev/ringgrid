@@ -10,9 +10,9 @@
 use jsonschema::Validator;
 use ringgrid::config::SelfUndistortConfig;
 use ringgrid::{
-    CodebookProfile, CodedRingSpec, DetectConfig, HexGeometry, LatticeGeometry, MarkerCoding,
-    MarkerScalePrior, OriginDots, PageOrientation, PageSize, PageSpec, RingGeometry, ScaleMode,
-    ScaleTiers, TargetLayout, TargetRenderOptions, target_spec_schema,
+    CodebookProfile, CodedRingSpec, ConfigError, DetectConfig, HexGeometry, LatticeGeometry,
+    MarkerCoding, MarkerScalePrior, OriginDots, PageOrientation, PageSize, PageSpec, RingGeometry,
+    ScaleMode, ScaleTiers, TargetLayout, TargetRenderOptions, target_spec_schema,
 };
 use schemars::schema_for;
 use serde_json::{Value, json};
@@ -118,7 +118,9 @@ fn non_default_variants_and_overlays_validate() {
     }
     for doc in [
         json!({ "advanced": { "proposal_downscale": { "factor": 3 } } }),
-        json!({ "circle_refinement": "None" }),
+        json!({ "circle_refinement": "none" }),
+        json!({ "circle_refinement": "projective_center" }),
+        json!({ "circle_refinement": "photometric" }),
         json!({ "advanced": { "decode": { "min_decode_contrast": 0.05 } } }),
         json!({ "advanced": { "outer_estimation": { "aggregator": { "trimmed_mean": { "trim_fraction": 0.2 } }, "grad_polarity": "auto" } } }),
         json!({ "advanced": { "marker_spec": { "inner_grad_polarity": "dark_to_light" } } }),
@@ -141,6 +143,105 @@ fn non_default_variants_and_overlays_validate() {
             .with_json_overlay(doc.clone())
             .unwrap_or_else(|e| panic!("library rejected schema-valid overlay {doc}: {e}"));
     }
+}
+
+/// Paths (JSON pointers) of every number in `value`.
+fn number_paths(value: &Value, path: &str, out: &mut Vec<String>) {
+    match value {
+        Value::Number(_) => out.push(path.to_owned()),
+        Value::Array(items) => {
+            for (i, item) in items.iter().enumerate() {
+                number_paths(item, &format!("{path}/{i}"), out);
+            }
+        }
+        Value::Object(map) => {
+            for (key, item) in map {
+                number_paths(item, &format!("{path}/{key}"), out);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// The ranges in the schema are the ones `DetectConfig::validate` applies:
+/// every number in the config is set to a series of probe values, and the
+/// schema and the library must agree on each.
+#[test]
+fn schema_ranges_match_validation() {
+    let v = detect_validator();
+    let mut config = DetectConfig::default().with_scale(ScaleMode::Tiers {
+        tiers: ScaleTiers::two_tier_standard(),
+    });
+    config.self_undistort = Some(SelfUndistortConfig::default());
+    config.advanced.completion.max_attempts = Some(5);
+    config.advanced.projective_center.max_correction_shift_px = Some(5.0);
+    config.advanced.photometric.max_correction_shift_px = Some(5.0);
+    let mut tiers = config_value(&config);
+    tiers["advanced"]["proposal_downscale"] = json!({ "factor": 2 });
+    tiers["advanced"]["marker_spec"]["aggregator"] =
+        json!({ "trimmed_mean": { "trim_fraction": 0.2 } });
+    let documents = [
+        tiers,
+        config_value(&DetectConfig::default()),
+        config_value(&DetectConfig::default().with_scale(ScaleMode::Adaptive {
+            hint_diameter_px: Some(32.0),
+        })),
+    ];
+    // Output-only: the library ignores these in a document.
+    let derived = [
+        "/r_min",
+        "/r_max",
+        "/min_distance",
+        "/search_halfwidth_px",
+        "/r_inner_expected",
+        "/code_band_ratio",
+    ];
+    let probes = [
+        json!(-1),
+        json!(-0.5),
+        json!(0),
+        json!(0.3),
+        json!(0.48),
+        json!(1),
+        json!(1.5),
+        json!(3),
+        json!(4),
+        json!(6),
+        json!(30),
+        json!(100),
+        json!(5000),
+        json!(50_000),
+        json!(1_000_000),
+    ];
+    let mut n_checked = 0;
+    for document in documents {
+        let mut paths = Vec::new();
+        number_paths(&document, "", &mut paths);
+        for path in paths
+            .iter()
+            .filter(|p| !derived.iter().any(|d| p.ends_with(d)))
+        {
+            for probe in &probes {
+                let mut doc = document.clone();
+                *doc.pointer_mut(path).unwrap() = probe.clone();
+                let library = match serde_json::from_value::<DetectConfig>(doc.clone()) {
+                    Ok(config) => match config.validate() {
+                        // The order of two bounds is beyond the schema.
+                        Err(ConfigError::ReversedRange { .. }) => Ok(()),
+                        other => other.map_err(|e| e.to_string()),
+                    },
+                    Err(e) => Err(e.to_string()),
+                };
+                assert_eq!(
+                    v.is_valid(&doc),
+                    library.is_ok(),
+                    "{path} = {probe}: library says {library:?}"
+                );
+                n_checked += 1;
+            }
+        }
+    }
+    assert!(n_checked > 1000, "{n_checked}");
 }
 
 #[test]
@@ -185,7 +286,7 @@ fn detect_config_schema_rejects_invalid_documents() {
         ),
         (
             "unknown enum value",
-            json!({ "circle_refinement": "Sideways" }),
+            json!({ "circle_refinement": "ProjectiveCenter" }),
         ),
         (
             "unknown downscale",
@@ -194,6 +295,14 @@ fn detect_config_schema_rejects_invalid_documents() {
         (
             "downscale factor above clamp",
             json!({ "advanced": { "proposal_downscale": { "factor": 9 } } }),
+        ),
+        (
+            "empty tier list",
+            json!({ "scale": { "mode": "tiers", "tiers": [] } }),
+        ),
+        (
+            "empty search multipliers",
+            json!({ "advanced": { "id_correction": { "auto_search_radius_outer_muls": [] } } }),
         ),
         (
             "zero radius_step",
@@ -450,11 +559,31 @@ fn target_schema_rejects_invalid_documents() {
             }),
         ),
         (
+            "misspelled coding key",
+            mutate(&|d| d["coding"]["code_perod"] = json!(2)),
+        ),
+        (
+            "coded key on a plain coding",
+            mutate(&|d| d["coding"] = json!({ "kind": "plain", "code_period": 2 })),
+        ),
+        (
+            "ring width under marker",
+            mutate(&|d| d["marker"]["ring_width_mm"] = json!(1.0)),
+        ),
+        (
+            "more rows than a target may have cells",
+            mutate(&|d| d["lattice"]["rows"] = json!(1_000_000)),
+        ),
+        (
             "fiducials with stored dots",
             mutate(&|d| d["fiducials"] = json!({ "dot_radius_mm": 1.0, "dots_mm": [[0.0, 0.0]] })),
         ),
     ] {
         assert_invalid(&v, &doc, what);
+        assert!(
+            TargetLayout::from_json_str(&doc.to_string()).is_err(),
+            "the library must reject it too: {what}"
+        );
     }
 }
 
@@ -513,6 +642,11 @@ fn render_options_schema_rejects_invalid_documents() {
     let v = render_validator();
     for (what, doc) in [
         ("unknown field", json!({ "dpi": 300 })),
+        ("misspelled margin", json!({ "page": { "margin": 10 } })),
+        (
+            "dimensions on a named size",
+            json!({ "page": { "size": { "kind": "a4", "width_mm": 300.0 } } }),
+        ),
         ("zero dpi", json!({ "png_dpi": 0 })),
         ("negative dpi", json!({ "png_dpi": -300.0 })),
         ("negative margin", json!({ "page": { "margin_mm": -1.0 } })),

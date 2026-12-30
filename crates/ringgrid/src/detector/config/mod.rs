@@ -19,6 +19,7 @@ use crate::marker::{DecodeConfig, MarkerSpecConfig};
 use crate::pixelmap::SelfUndistortConfig;
 use crate::ring::{EdgeSampleConfig, OuterEstimationConfig};
 use crate::target::{MarkerCoding, TargetLayout};
+use crate::validation::{ConfigError, check_fraction, check_range, check_threshold};
 
 use crate::proposal::ProposalConfig;
 
@@ -50,8 +51,12 @@ pub(crate) fn derive_proposal_config(
     let nms_radius = (0.16 * d_min).max(4.0);
 
     let mut proposal = base.clone();
-    proposal.r_min = (0.15 * spacing_min_px).max(2.0);
-    proposal.r_max = (0.45 * spacing_max_px).min(1.35 * outer_radius_max_px);
+    // The radii grow with the spacing, but on a target with wide gaps the
+    // smallest one must stay below the smallest ring's own radius.
+    proposal.r_min = (0.15 * spacing_min_px).min(0.35 * d_min).max(2.0);
+    proposal.r_max = (0.45 * spacing_max_px)
+        .min(1.35 * outer_radius_max_px)
+        .max(proposal.r_min);
     proposal.min_distance = nms_radius.max(0.85 * spacing_min_px);
 
     proposal
@@ -64,7 +69,7 @@ pub(crate) fn derive_proposal_config(
 /// correction, completion). Most users never need to touch them — the
 /// [`DetectConfig`] constructors derive sensible scale-dependent values.
 /// Override individual fields for fine-grained tuning of difficult scenes.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
 #[cfg_attr(
     feature = "schemars",
@@ -107,9 +112,11 @@ pub struct AdvancedDetectConfig {
     #[serde(skip)]
     pub(crate) max_semi_axis: f64,
     /// Maximum major/minor axis ratio (`a/b`, dimensionless) of a valid outer ellipse; fits above it are rejected.
+    #[cfg_attr(feature = "schemars", schemars(range(min = 1.0)))]
     pub max_aspect_ratio: f64,
     /// Non-maximum-suppression radius (pixels) used to merge duplicate final markers.
     #[cfg_attr(feature = "schemars", schemars(extend("x-unit" = "px")))]
+    #[cfg_attr(feature = "schemars", schemars(range(min = 0.0)))]
     pub dedup_radius: f64,
     /// Enable global homography filtering (requires board spec).
     pub use_global_filter: bool,
@@ -130,6 +137,7 @@ pub struct AdvancedDetectConfig {
     /// filtering. Default: `true`.
     pub geometric_verify: bool,
     /// RANSAC homography configuration.
+    #[serde(deserialize_with = "homography_ransac")]
     pub ransac_homography: RansacConfig,
     /// Structural ID verification and correction using hex neighborhood
     /// consensus; runs only in the decode-anchored fallback (no grid labeled
@@ -144,6 +152,16 @@ pub struct AdvancedDetectConfig {
     /// faster while proposal coordinates are approximate anyway (downstream
     /// stages refine at full resolution). Default: `Off`.
     pub proposal_downscale: ProposalDownscale,
+}
+
+/// Reads `ransac_homography` onto the section's own defaults.
+fn homography_ransac<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<RansacConfig, D::Error> {
+    RansacConfig::deserialize_onto(
+        deserializer,
+        AdvancedDetectConfig::default().ransac_homography,
+    )
 }
 
 impl Default for AdvancedDetectConfig {
@@ -176,6 +194,39 @@ impl Default for AdvancedDetectConfig {
             inner_as_outer_recovery: InnerAsOuterRecoveryConfig::default(),
             proposal_downscale: ProposalDownscale::default(),
         }
+    }
+}
+
+impl AdvancedDetectConfig {
+    /// Check every section; `path` prefixes the names in errors.
+    fn validate(&self, path: &str) -> Result<(), ConfigError> {
+        let section = |name: &str| format!("{path}{name}.");
+        self.outer_estimation
+            .validate(&section("outer_estimation"))?;
+        self.proposal.validate(&section("proposal"))?;
+        self.edge_sample.validate(&section("edge_sample"))?;
+        self.decode.validate(&section("decode"))?;
+        self.marker_spec.validate(&section("marker_spec"))?;
+        self.inner_fit.validate(&section("inner_fit"))?;
+        self.outer_fit.validate(&section("outer_fit"))?;
+        self.projective_center
+            .validate(&section("projective_center"))?;
+        self.photometric.validate(&section("photometric"))?;
+        self.completion.validate(&section("completion"))?;
+        check_range(
+            path,
+            "max_aspect_ratio",
+            self.max_aspect_ratio,
+            1.0,
+            f64::INFINITY,
+        )?;
+        check_threshold(path, "dedup_radius", self.dedup_radius)?;
+        self.ransac_homography
+            .validate(&section("ransac_homography"))?;
+        self.id_correction.validate(&section("id_correction"))?;
+        self.inner_as_outer_recovery
+            .validate(&section("inner_as_outer_recovery"))?;
+        self.proposal_downscale.validate(path)
     }
 }
 
@@ -215,10 +266,9 @@ impl Default for AdvancedDetectConfig {
 /// A `DetectConfig` deserialized from JSON has the default target layout (the
 /// target is not serialized) and parameters derived for it. Call
 /// [`DetectConfig::with_target`] to attach the real target layout and
-/// re-derive all scale- and geometry-coupled parameters. Unknown top-level
-/// keys (including the removed `marker_scale` and `require_complete_board`)
-/// are rejected.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+/// re-derive all scale- and geometry-coupled parameters. Unknown keys are
+/// rejected at every level.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
 #[cfg_attr(
     feature = "schemars",
@@ -246,9 +296,10 @@ pub struct DetectConfig {
     // parameters: read it with `scale()`, set it with `set_scale` /
     // `with_scale`.
     scale: ScaleMode,
-    /// Center-correction strategy applied after local fits are accepted: `None` keeps the outer-ellipse centers; `ProjectiveCenter` (the default) recovers unbiased centers from the inner/outer conics; `Photometric` runs on top of projective-center correction and fits each marker's pixels with a model of the blurred printed pattern, which is opt-in because it costs milliseconds per marker. With `Photometric` the returned homography and its RANSAC statistics are refit from the refined centers.
+    /// Center-correction strategy applied after local fits are accepted: `none` keeps the outer-ellipse centers; `projective_center` (the default) recovers unbiased centers from the inner/outer conics; `photometric` runs on top of projective-center correction and fits each marker's pixels with a model of the blurred printed pattern, which is opt-in because it costs milliseconds per marker. With `photometric` the returned homography and its RANSAC statistics are refit from the refined centers.
     pub circle_refinement: CircleRefinementMethod,
     /// Minimum [`DetectedMarker::confidence`](crate::DetectedMarker::confidence) (0 to 1) of a reported marker: the one knob trading recall for centre accuracy. Applied once, to the finished result (after any refinement); markers below it are not reported and the homography is refit from those kept. `0` reports every marker that passed the detector's gates. Rings below it still serve as lattice evidence (labeling, anchoring, homography support).
+    #[cfg_attr(feature = "schemars", schemars(range(min = 0.0, max = 1.0)))]
     pub min_confidence: f32,
     /// Self-undistort: when set, a division-model lens distortion is estimated from a baseline pass and, if it helps, detection re-runs with it. `null` (the default) turns it off. Requires the `fixed` scale mode and no pixel mapper.
     pub self_undistort: Option<SelfUndistortConfig>,
@@ -281,6 +332,7 @@ impl DetectConfig {
     /// This is the recommended constructor for library users. Chain
     /// [`with_scale`](Self::with_scale) to pick another scale strategy;
     /// individual fields can be overridden as needed.
+    #[must_use]
     pub fn from_target(target: impl Into<TargetLayout>) -> Self {
         Self::default().with_target(target)
     }
@@ -292,8 +344,8 @@ impl DetectConfig {
 
     /// Set the scale strategy and re-derive all scale-coupled parameters.
     ///
-    /// A [`ScaleMode::Fixed`] prior is normalized
-    /// ([`MarkerScalePrior::normalized`]).
+    /// The scale is kept as given, valid or not; see
+    /// [`validate`](Self::validate).
     pub fn set_scale(&mut self, scale: ScaleMode) {
         self.scale = scale;
         apply_marker_scale_prior(self);
@@ -301,6 +353,7 @@ impl DetectConfig {
 
     /// [`set_scale`](Self::set_scale) by value, for chaining after a
     /// constructor.
+    #[must_use]
     pub fn with_scale(mut self, scale: ScaleMode) -> Self {
         self.set_scale(scale);
         self
@@ -326,10 +379,49 @@ impl DetectConfig {
     /// then re-runs the geometry- and scale-prior derivation (proposal radii,
     /// edge search windows, validation bounds) so callers do not duplicate
     /// that logic.
+    #[must_use]
     pub fn with_target(mut self, target: impl Into<TargetLayout>) -> Self {
         self.target = target.into();
         self.rederive();
         self
+    }
+
+    /// Check that every setting has a value detection can use.
+    ///
+    /// Every [`Detector`](crate::Detector) call runs this and reports a
+    /// violation as
+    /// [`DetectError::InvalidConfig`](crate::DetectError::InvalidConfig);
+    /// call it to reject a configuration before there is an image.
+    ///
+    /// Numbers must not be NaN; fractions lie in `[0, 1]`; sizes, distances
+    /// and thresholds are not negative; range bounds are in order; a tier
+    /// list is not empty. A threshold may be `f64::INFINITY`, which switches
+    /// it off. Counts that drive work have generous upper limits, for example
+    /// 4096 rays or samples and 100 000 RANSAC iterations, and marker
+    /// diameters lie in 4 to 4096 px.
+    ///
+    /// # Errors
+    ///
+    /// The first violated rule, naming the field by its JSON path.
+    ///
+    /// ```
+    /// use ringgrid::{DetectConfig, MarkerScalePrior, ScaleMode, TargetLayout};
+    ///
+    /// let config = DetectConfig::from_target(TargetLayout::default_hex())
+    ///     .with_scale(ScaleMode::Fixed(MarkerScalePrior::new(60.0, 20.0)));
+    /// let error = config.validate().unwrap_err();
+    /// assert_eq!(
+    ///     error.to_string(),
+    ///     "`scale.diameter_min_px` (60) must not exceed `scale.diameter_max_px` (20)"
+    /// );
+    /// ```
+    pub fn validate(&self) -> Result<(), ConfigError> {
+        self.scale.validate("scale.")?;
+        check_fraction("", "min_confidence", self.min_confidence)?;
+        if let Some(self_undistort) = &self.self_undistort {
+            self_undistort.validate("self_undistort.")?;
+        }
+        self.advanced.validate("advanced.")
     }
 
     /// Re-derive every scale- and target-coupled parameter. Idempotent; the
@@ -353,6 +445,11 @@ impl DetectConfig {
     ///
     /// The derived parameters are output-only: a value the overlay gives
     /// one is ignored, like any document value (see [`DetectConfig`]).
+    ///
+    /// # Errors
+    ///
+    /// When a key is unknown or a value has the wrong type. Whether the values
+    /// are usable is up to [`validate`](Self::validate).
     pub fn with_json_overlay(&self, overlay: serde_json::Value) -> Result<Self, serde_json::Error> {
         let mut merged = serde_json::to_value(self)?;
         merge_json_value(&mut merged, overlay);
@@ -426,12 +523,9 @@ impl Default for DetectConfig {
 }
 
 /// Derive the scale-coupled parameters from the config's base prior
-/// ([`ScaleMode::base_prior`]), normalizing a [`ScaleMode::Fixed`] prior in
-/// place.
+/// ([`ScaleMode::base_prior`]). Total: an invalid prior derives meaningless
+/// parameters, which [`DetectConfig::validate`] keeps from being used.
 fn apply_marker_scale_prior(config: &mut DetectConfig) {
-    if let ScaleMode::Fixed(prior) = &mut config.scale {
-        *prior = prior.normalized();
-    }
     let marker_scale = config.marker_scale();
     let [d_min, d_max] = marker_scale.diameter_range_px();
     let outer_radius_min_px = d_min * 0.5;
@@ -581,6 +675,37 @@ mod tests {
             base.advanced.completion.reproj_gate_px
         );
         assert_eq!(merged.target.n_cells(), base.target.n_cells());
+    }
+
+    /// A document that sets one key of a nested section keeps that section's
+    /// own defaults for the others, whichever way it is loaded.
+    #[test]
+    fn partial_nested_sections_keep_their_own_defaults() {
+        let doc = serde_json::json!({ "advanced": {
+            "inner_fit": { "ransac": { "max_iters": 77 } },
+            "outer_fit": { "ransac": { "max_iters": 77 } },
+            "ransac_homography": { "max_iters": 77 },
+        } });
+        let loaded: DetectConfig = serde_json::from_value(doc.clone()).unwrap();
+        let overlaid = DetectConfig::default().with_json_overlay(doc).unwrap();
+        let mut expected = DetectConfig::default();
+        expected.advanced.inner_fit.ransac.max_iters = 77;
+        expected.advanced.outer_fit.ransac.max_iters = 77;
+        expected.advanced.ransac_homography.max_iters = 77;
+        let json = |config: &DetectConfig| serde_json::to_value(config).unwrap();
+        assert_eq!(json(&loaded), json(&expected));
+        assert_eq!(json(&overlaid), json(&expected));
+
+        for bad in [
+            serde_json::json!({ "max_iter": 77 }),
+            serde_json::json!({ "max_iters": null }),
+        ] {
+            let doc = serde_json::json!({ "advanced": { "ransac_homography": bad } });
+            assert!(
+                serde_json::from_value::<DetectConfig>(doc.clone()).is_err(),
+                "{doc}"
+            );
+        }
     }
 
     /// The pre-0.8 `projective_center.max_center_shift_px` spelling is no
@@ -834,19 +959,12 @@ mod tests {
         );
     }
 
-    /// `set_scale` normalizes a fixed prior and re-derives exactly what a
-    /// fresh config with that scale has.
+    /// `set_scale` re-derives exactly what a fresh config with that scale
+    /// has.
     #[test]
-    fn set_scale_normalizes_and_rederives() {
+    fn set_scale_rederives() {
         let mut config = DetectConfig::from_target(TargetLayout::default_hex());
-        config.set_scale(ScaleMode::Fixed(MarkerScalePrior {
-            diameter_min_px: 50.0,
-            diameter_max_px: 2.0,
-        }));
-        assert_eq!(
-            config.scale(),
-            &ScaleMode::Fixed(MarkerScalePrior::new(4.0, 50.0))
-        );
+        config.set_scale(ScaleMode::Fixed(MarkerScalePrior::new(4.0, 50.0)));
         let fresh = DetectConfig::from_target(TargetLayout::default_hex())
             .with_scale(ScaleMode::Fixed(MarkerScalePrior::new(4.0, 50.0)));
         assert_eq!(

@@ -130,10 +130,10 @@ stable contract:
 | `markers[i].source` | `fit_decoded`, `completion` or `seeded_pass` |
 | `markers[i].fit` (`FitMetrics`) | edge-point counts, RANSAC inlier ratios, RMS residuals, largest angular gaps, `inner_fit_status` (`ok`, `rejected`, `failed`) and `inner_fit_reason`, `neighbor_radius_ratio`, `outer_edge_width_px` |
 | `markers[i].decode` (`DecodeMetrics`) | the ring's own decode: `observed_word`, `best_id`, continuous `rotation` in sectors; `None` when it did not decode |
-| `markers[i].edge_points_outer` / `_inner` | the inlier edge points of the fits |
+| `markers[i].edge_points_outer` / `_inner` | the edge points the ellipse fits were given, outliers included, in the frame of the ellipses |
 | `markers[i].photometric` (`PhotometricMetrics`) | `status`, pixel count, masked fraction, contrast, residual, centre shift |
 | `ransac` (`RansacStats`) | the board homography's candidates, inliers, threshold, mean and p95 error |
-| `timings` (`StageTimings`) | proposal, fit/decode, finalize, photometric and total ms; for multi-pass modes the stage fields are summed over passes and only `total_ms` is wall clock |
+| `timings` (`StageTimings`) | proposal, fit/decode, finalize, photometric and total ms; the stage fields are summed over all passes, tiers and candidates, `total_ms` is the wall clock of the call |
 | `photometric_print_radii_mm` | the print radii the photometric stage estimated |
 
 A ring's own decode can differ from its `id`: the ID comes from its cell. On a

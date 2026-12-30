@@ -122,7 +122,7 @@ open("target_screen.png", "wb").write(screen.png_bytes)
 ```
 
 ```js
-const screen = render_fitted_screen_target_json(default_board_json(), JSON.stringify({
+const screen = render_fitted_screen_target(default_target_json(), JSON.stringify({
   width_px: 825, height_px: 1200, pixel_pitch_mm: 25.4 / 150, marker_diameter_mm: 10.752,
 }));
 // screen.png_bytes: Uint8Array, screen.json_text: string, screen.metadata: object

@@ -23,6 +23,7 @@ const DEFAULT_RING_WIDTH_MM: f32 = 1.152;
 /// One marker cell of a target: lattice coordinate, board position, and
 /// (for coded cells) the assigned codebook ID.
 #[derive(Debug, Clone, Copy, PartialEq)]
+#[non_exhaustive]
 pub struct TargetCell {
     /// Lattice coordinate (axial `(q, r)` for hex, `(col, row)` for rect;
     /// see [`GridCoord`]).
@@ -72,7 +73,7 @@ pub enum OriginDots {
 /// ([`TargetLayout::default_hex`], [`TargetLayout::rect_24x24`]), or the
 /// JSON loaders. All construction paths validate; geometry cannot be mutated
 /// in place because the derived cell cache would silently desync.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct TargetLayout {
     name: String,
     lattice: LatticeGeometry,
@@ -93,8 +94,44 @@ pub struct TargetLayout {
     coord_to_idx: HashMap<GridCoord, usize>,
 }
 
+/// Neighbouring markers must not touch, at their nominal outer radius or at
+/// their drawn one.
+pub(super) fn validate_marker_spacing(
+    lattice: &LatticeGeometry,
+    marker: &RingGeometry,
+    coding: &MarkerCoding,
+) -> Result<(), TargetValidationError> {
+    let min_center_spacing_mm = lattice.min_center_spacing_mm();
+    let ring_outer_diameter_mm = marker.outer_radius_mm * 2.0;
+    if ring_outer_diameter_mm >= min_center_spacing_mm {
+        return Err(
+            TargetValidationError::OuterDiameterExceedsMinCenterSpacing {
+                ring_outer_diameter_mm,
+                min_center_spacing_mm,
+            },
+        );
+    }
+    let marker_draw_diameter_mm = 2.0 * coding.outer_draw_radius_mm(marker);
+    if marker_draw_diameter_mm >= min_center_spacing_mm {
+        return Err(
+            TargetValidationError::MarkerDrawDiameterExceedsMinCenterSpacing {
+                marker_draw_diameter_mm,
+                min_center_spacing_mm,
+            },
+        );
+    }
+    Ok(())
+}
+
 impl TargetLayout {
     /// Construct and validate a target layout.
+    ///
+    /// # Errors
+    ///
+    /// The first rule of [`TargetValidationError`] the target breaks: an empty
+    /// name, an invalid or oversized lattice, invalid ring radii or coding,
+    /// markers that touch, or fiducials that do not fit or that a coded
+    /// target carries.
     pub fn new(
         name: impl Into<String>,
         lattice: LatticeGeometry,
@@ -114,24 +151,7 @@ impl TargetLayout {
         let n_coded_cells = coded.iter().filter(|&&is_coded| is_coded).count();
         coding.validate(&marker, n_coded_cells)?;
 
-        let min_center_spacing = lattice.min_center_spacing_mm();
-        if marker.outer_radius_mm * 2.0 >= min_center_spacing {
-            return Err(
-                TargetValidationError::OuterDiameterExceedsMinCenterSpacing {
-                    ring_outer_diameter_mm: marker.outer_radius_mm * 2.0,
-                    min_center_spacing_mm: min_center_spacing,
-                },
-            );
-        }
-        let draw_diameter_mm = 2.0 * coding.outer_draw_radius_mm(&marker);
-        if draw_diameter_mm >= min_center_spacing {
-            return Err(
-                TargetValidationError::MarkerDrawDiameterExceedsMinCenterSpacing {
-                    marker_draw_diameter_mm: draw_diameter_mm,
-                    min_center_spacing_mm: min_center_spacing,
-                },
-            );
-        }
+        validate_marker_spacing(&lattice, &marker, &coding)?;
 
         let mut fiducial_dots_mm = Vec::new();
         if let Some(fiducials) = &fiducials {
@@ -207,7 +227,8 @@ impl TargetLayout {
     /// # Errors
     ///
     /// Returns [`TargetValidationError::CodedWithFiducials`] if `coding` is
-    /// coded — decoded IDs already anchor the board, so dots are redundant.
+    /// coded — decoded IDs already anchor the board, so dots are redundant —
+    /// and every error of [`new`](Self::new) otherwise.
     pub fn with_auto_fiducials(
         name: impl Into<String>,
         lattice: LatticeGeometry,
@@ -245,6 +266,12 @@ impl TargetLayout {
     /// assert_eq!(target.n_coded_cells(), 400);
     /// # Ok::<(), ringgrid::TargetValidationError>(())
     /// ```
+    ///
+    /// # Errors
+    ///
+    /// [`TargetValidationError`] when the geometry is unusable: a non-positive
+    /// or non-finite size, markers that touch or overlap, too many cells, or more
+    /// coded cells than the codebook has IDs.
     pub fn coded(
         lattice: LatticeGeometry,
         ring: RingGeometry,
@@ -268,10 +295,13 @@ impl TargetLayout {
 
     /// Construct a 16-sector coded hex target from direct geometry arguments.
     ///
-    /// Uses a deterministic geometry-derived name (the same scheme legacy v4
-    /// boards used) so the layout round-trips through JSON without the caller
+    /// Uses a deterministic geometry-derived name so the layout round-trips through JSON without the caller
     /// supplying a name up front. [`coded`](Self::coded) takes a full
     /// [`CodedRingSpec`] (a sparse code period, for example).
+    ///
+    /// # Errors
+    ///
+    /// As [`coded`](Self::coded).
     pub fn coded_hex(
         pitch_mm: f32,
         rows: usize,
@@ -305,6 +335,10 @@ impl TargetLayout {
     /// assert_eq!(target.n_cells(), 400);
     /// # Ok::<(), ringgrid::TargetValidationError>(())
     /// ```
+    ///
+    /// # Errors
+    ///
+    /// As [`coded`](Self::coded).
     pub fn coded_rect(
         pitch_mm: f32,
         rows: usize,
@@ -341,6 +375,11 @@ impl TargetLayout {
     /// assert_eq!(target.fiducial_dots_mm().len(), 3);
     /// # Ok::<(), ringgrid::TargetValidationError>(())
     /// ```
+    ///
+    /// # Errors
+    ///
+    /// [`TargetValidationError`] when the geometry is unusable: a non-positive
+    /// or non-finite size, markers that touch or overlap, too many cells.
     pub fn plain_hex(
         pitch_mm: f32,
         rows: usize,
@@ -375,6 +414,10 @@ impl TargetLayout {
     /// assert!(target.fiducials().is_some());
     /// # Ok::<(), ringgrid::TargetValidationError>(())
     /// ```
+    ///
+    /// # Errors
+    ///
+    /// As [`plain_hex`](Self::plain_hex).
     pub fn plain_rect(
         pitch_mm: f32,
         rows: usize,
@@ -484,6 +527,7 @@ impl TargetLayout {
 
     /// The classic ringgrid target: 15-row hex lattice of 16-sector coded
     /// rings at 8 mm pitch (203 markers on a 200 mm board).
+    #[must_use]
     pub fn default_hex() -> Self {
         Self::new(
             DEFAULT_HEX_NAME,
@@ -506,13 +550,12 @@ impl TargetLayout {
     /// pitch (outer Ø11.2 / inner Ø5.6 mm) with an origin-dot triad in the cell
     /// gaps near the board center.
     ///
-    /// The dot geometry is **frozen**: physical boards printed from this named
-    /// preset in earlier releases depend on these exact positions to anchor.
-    /// Its dot geometry — Ø2.8 mm dots at `[161, 161]`, `[147, 161]` and
-    /// `[161, 175]` mm — is what physical boards printed from this preset
-    /// carry. Automatic placement reproduces it exactly (locked by
+    /// The dot geometry is **frozen** — Ø2.8 mm dots at `[161, 161]`,
+    /// `[147, 161]` and `[161, 175]` mm: physical boards printed from this
+    /// preset depend on these exact positions to anchor. Automatic placement reproduces it exactly (locked by
     /// `rect_24x24_derived_dots_match_the_printed_board`), so the preset is
     /// simply `plain_rect` with a stable name.
+    #[must_use]
     pub fn rect_24x24() -> Self {
         Self::plain_rect(14.0, 24, 24, 5.6, 2.8, OriginDots::Auto)
             .and_then(|target| target.with_name("rect_24x24"))
@@ -1508,5 +1551,43 @@ mod tests {
         assert_eq!(coded.max_marker_id(), Some(coded.n_cells() - 1));
         assert_eq!(TargetLayout::rect_24x24().max_marker_id(), None);
         assert_eq!(TargetLayout::rect_24x24().marker_span_mm(), [322.0, 322.0]);
+    }
+
+    /// Bad geometry reports the same error with automatic dots as without:
+    /// the dots are placed on a lattice and marker that are already known to
+    /// be valid.
+    #[test]
+    fn auto_dots_report_the_geometry_error_not_a_placement_one() {
+        // (pitch, rows, cols, outer, inner)
+        for (pitch, rows, cols, outer, inner) in [
+            (0.0, 8, 8, 5.6, 2.8),
+            (f32::NAN, 8, 8, 5.6, 2.8),
+            (14.0, 0, 8, 5.6, 2.8),
+            (14.0, 8, 0, 5.6, 2.8),
+            (14.0, 8, 8, -1.0, 2.8),
+            (14.0, 8, 8, f32::NAN, 2.8),
+            (14.0, 8, 8, 5.6, 0.0),
+            (14.0, 8, 8, 5.6, 6.0),
+            (14.0, 8, 8, 13.0, 2.8),
+        ] {
+            type Build = fn(
+                f32,
+                usize,
+                usize,
+                f32,
+                f32,
+                OriginDots,
+            ) -> Result<TargetLayout, TargetValidationError>;
+            for build in [TargetLayout::plain_rect as Build, TargetLayout::plain_hex] {
+                let message = |dots| {
+                    build(pitch, rows, cols, outer, inner, dots)
+                        .err()
+                        .map(|e| e.to_string())
+                };
+                let (auto, none) = (message(OriginDots::Auto), message(OriginDots::None));
+                assert!(none.is_some(), "{pitch} {rows}x{cols} {outer}/{inner}");
+                assert_eq!(auto, none, "{pitch} {rows}x{cols} {outer}/{inner}");
+            }
+        }
     }
 }

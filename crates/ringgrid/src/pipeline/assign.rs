@@ -341,6 +341,10 @@ mod tests {
     use super::*;
     use crate::target::{HexGeometry, RectGeometry, RingGeometry};
 
+    fn homography_ransac() -> RansacConfig {
+        crate::detector::AdvancedDetectConfig::default().ransac_homography
+    }
+
     fn rect_target(rows: usize, cols: usize, pitch_mm: f32) -> TargetLayout {
         TargetLayout::new(
             "test_rect",
@@ -402,7 +406,7 @@ mod tests {
             .collect();
         let n = markers.len();
 
-        let assignment = assign_plain_grid(&mut markers, &target, &RansacConfig::default())
+        let assignment = assign_plain_grid(&mut markers, &target, &homography_ransac())
             .expect("assignment must succeed on a clean grid");
 
         assert_eq!(markers.len(), n, "no clean marker may be dropped");
@@ -434,7 +438,7 @@ mod tests {
     fn assign_returns_none_and_keeps_markers_when_too_few() {
         let target = rect_target(5, 6, 10.0);
         let mut markers = vec![marker_at([10.0, 10.0]), marker_at([20.0, 10.0])];
-        assert!(assign_plain_grid(&mut markers, &target, &RansacConfig::default()).is_none());
+        assert!(assign_plain_grid(&mut markers, &target, &homography_ransac()).is_none());
         assert_eq!(markers.len(), 2, "failure must leave markers untouched");
         assert!(markers.iter().all(|m| m.grid_coord.is_none()));
     }
@@ -470,7 +474,7 @@ mod tests {
             .collect();
         let n = markers.len();
 
-        let assignment = assign_plain_grid(&mut markers, &hex, &RansacConfig::default())
+        let assignment = assign_plain_grid(&mut markers, &hex, &homography_ransac())
             .expect("hex assignment must succeed on a clean grid");
         // Upstream hex labeling is topological-only: interior nodes recover,
         // convex-hull boundary slivers may drop (documented recall floor 3n/5,
@@ -541,7 +545,7 @@ mod tests {
                         ])
                     })
                     .collect();
-                let assignment = assign_plain_grid(&mut markers, &target, &RansacConfig::default())
+                let assignment = assign_plain_grid(&mut markers, &target, &homography_ransac())
                     .expect("assignment must succeed on a clean grid");
                 let h = assignment.h;
                 let det = h[(0, 0)] * h[(1, 1)] - h[(0, 1)] * h[(1, 0)];

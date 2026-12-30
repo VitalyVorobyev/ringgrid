@@ -43,7 +43,7 @@ pub enum DetectionFrame {
 /// coordinates. `board_xy_mm` provides the marker's cell position on the board
 /// in millimeters, in the absolute board frame only. Ellipses are in the
 /// working frame when a mapper is active.
-#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, serde::Serialize, serde::Deserialize)]
 #[non_exhaustive]
 pub struct DetectedMarker {
     /// Codebook ID of the marker's cell, when the cell carries one.
@@ -68,19 +68,21 @@ pub struct DetectedMarker {
     /// (plain targets whose origin was not resolved).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub grid_coord: Option<GridCoord>,
-    /// How far this marker's centre can be trusted, in [0, 1]: a product of
-    /// decode / fit evidence, rim coverage, inner-edge agreement, outer-edge
-    /// sharpness and distance to the image border (see the book's
-    /// Output Reference). Markers below
+    /// How far this marker's centre can be trusted, in [0, 1]. Markers below
     /// [`DetectConfig::min_confidence`](crate::DetectConfig::min_confidence) are not reported.
     ///
-    /// One formula for every [`DetectionSource`]: the decode score (normalised
-    /// Hamming distance, or arc coverage × RANSAC inlier ratio when no ID was
-    /// decoded) multiplied by outer angular coverage, RANSAC inlier ratio,
-    /// inner-fit quality and an RMS-residual penalty. For a
-    /// [`CenterSource::Photometric`] centre, the edge-fit factors (coverage,
-    /// inner fit, edge sharpness) are replaced by its predicted centre error,
-    /// [`center_error_cov`](Self::center_error_cov).
+    /// One formula for every [`DetectionSource`], a product of factors in
+    /// [0, 1]:
+    ///
+    /// - evidence that the ring is a marker: 1 when its own code band
+    ///   decoded, otherwise arc coverage × RANSAC inlier ratio;
+    /// - the outer fit's RANSAC inlier ratio and an RMS-residual penalty;
+    /// - distance to the image border, 1 from two outer radii on;
+    /// - for a centre from the edge fits, rim coverage (the largest angular
+    ///   gap), inner-edge agreement and outer-edge sharpness; for a
+    ///   [`CenterSource::Photometric`] centre, its predicted error
+    ///   ([`center_error_cov`](Self::center_error_cov)) instead of these
+    ///   three.
     pub confidence: f32,
     /// Marker center in raw image pixel coordinates.
     ///
@@ -138,20 +140,24 @@ impl DetectedMarker {
 ///
 /// Returned only via
 /// [`Detector::detect_with_diagnostics`](crate::Detector::detect_with_diagnostics).
-#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, serde::Serialize, serde::Deserialize)]
 #[non_exhaustive]
 pub struct MarkerDiagnostics {
     /// Fit quality metrics (edge sampling and ellipse fit).
     pub fit: FitMetrics,
-    /// Decode metrics (present if decoding was attempted).
+    /// Decode metrics, when the marker's own code band decoded.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub decode: Option<DecodeMetrics>,
     /// Pipeline stage that produced this marker.
     pub source: DetectionSource,
-    /// Raw sub-pixel outer edge inlier points used for ellipse fitting.
+    /// Every sub-pixel outer edge point the ellipse fit was given, RANSAC
+    /// outliers included. Like the ellipses, in working-frame coordinates
+    /// when a mapper is active and in image pixels otherwise.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub edge_points_outer: Option<Vec<[f64; 2]>>,
-    /// Raw sub-pixel inner edge inlier points used for ellipse fitting.
+    /// Every sub-pixel inner edge point sampled, in the same frame as
+    /// [`edge_points_outer`](Self::edge_points_outer); present (possibly
+    /// empty) also when no inner ellipse was accepted.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub edge_points_inner: Option<Vec<[f64; 2]>>,
     /// Photometric fit summary, when the photometric stage ran on this marker.
@@ -222,7 +228,7 @@ pub struct BoardFrame {
 /// Algorithm internals and RANSAC statistics are not part of this type; obtain
 /// them through the opt-in [`DetectionDiagnostics`] channel via
 /// [`Detector::detect_with_diagnostics`](crate::Detector::detect_with_diagnostics).
-#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, serde::Serialize, serde::Deserialize)]
 #[non_exhaustive]
 pub struct DetectionResult {
     /// Detected markers. Their [`center`](DetectedMarker::center) is always in
@@ -252,7 +258,7 @@ pub struct DetectionResult {
 /// Returned alongside a [`DetectionResult`] by
 /// [`Detector::detect_with_diagnostics`](crate::Detector::detect_with_diagnostics).
 /// Carries per-marker algorithm internals and homography RANSAC statistics.
-#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, serde::Serialize, serde::Deserialize)]
 #[non_exhaustive]
 pub struct DetectionDiagnostics {
     /// Per-marker algorithm internals.
@@ -289,12 +295,16 @@ pub struct DetectionDiagnostics {
 ///
 /// Returned inside [`DetectionDiagnostics`] from
 /// [`Detector::detect_with_diagnostics`](crate::Detector::detect_with_diagnostics)
-/// and from the multi-scale / adaptive entry points.
+/// in every detection mode.
 ///
 /// [`total_ms`](Self::total_ms) is always the wall-clock time of the whole
-/// call. For single-pass detection the stages run one after another, so the
-/// stage fields sum to approximately `total_ms` (which additionally captures
-/// minor inter-stage overhead).
+/// call. The stage fields are the time spent in each stage, **summed over
+/// every pass** of the call. Fixed-scale detection runs its passes and stages
+/// one after another, so they add up to `total_ms` less a small overhead: one
+/// pass without lens handling, two with a pixel mapper or an applied
+/// self-undistort model. The proposal stage runs in the first pass only (the
+/// second is seeded with the rings of the first), and the self-undistort
+/// estimate between the passes is part of `total_ms` alone.
 ///
 /// Multi-scale and adaptive detection run the proposal, fit/decode and
 /// finalize stages once per scale tier (and adaptive candidate). Each of those
@@ -307,7 +317,7 @@ pub struct DetectionDiagnostics {
 ///
 /// Timing uses a platform-portable clock and is therefore available on native
 /// and WASM targets alike.
-#[derive(Debug, Clone, Copy, Default, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Default, serde::Serialize, serde::Deserialize)]
 #[non_exhaustive]
 pub struct StageTimings {
     /// Proposal stage (center detection), in milliseconds.
@@ -327,8 +337,8 @@ pub struct StageTimings {
 }
 
 impl StageTimings {
-    /// Add `other`'s proposal, fit/decode and finalize time to `self`
-    /// (multi-scale and adaptive runs sum these over tiers and candidates).
+    /// Add `other`'s proposal, fit/decode and finalize time to `self` (these
+    /// are summed over passes, tiers and adaptive candidates).
     pub(crate) fn add_stages(&mut self, other: &StageTimings) {
         self.proposal_ms += other.proposal_ms;
         self.fit_decode_ms += other.fit_decode_ms;
@@ -338,6 +348,7 @@ impl StageTimings {
 
 impl DetectionResult {
     /// Construct an empty result for an image with the provided dimensions.
+    #[must_use]
     pub fn empty(width: u32, height: u32) -> Self {
         Self {
             detected_markers: Vec::new(),
@@ -372,7 +383,7 @@ pub(crate) struct PipelineResult {
     pub ransac: Option<crate::homography::RansacStats>,
     /// Estimated self-undistort division model, if self-undistort was run.
     pub self_undistort: Option<crate::pixelmap::SelfUndistortResult>,
-    /// Per-stage wall-clock timing, populated by single-pass detection.
+    /// Per-stage timing. `total_ms` is set last, on the finished result.
     pub timings: Option<StageTimings>,
     /// Printed radii estimated by the photometric stage (board mm).
     pub photometric_print_radii_mm: Option<[f64; 4]>,

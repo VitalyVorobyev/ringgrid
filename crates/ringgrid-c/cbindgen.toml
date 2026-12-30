@@ -10,6 +10,7 @@ include_guard = "RINGGRID_H"
 tab_width = 4
 style = "type"
 cpp_compat = true          # wrap in extern "C" so C++ can include the C header
+usize_is_size_t = true      # `usize` is `size_t`, not `uintptr_t`
 documentation = true
 documentation_style = "doxy"
 sys_includes = ["stdint.h", "stddef.h", "stdbool.h"]

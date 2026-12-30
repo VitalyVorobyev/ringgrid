@@ -1,4 +1,11 @@
-use image::GrayImage;
+//! WebAssembly bindings for ringgrid. Targets, configs, lens models and results
+//! cross the boundary as JSON strings, pixels as typed arrays. Every failure
+//! throws an `Error` whose `message` says what is wrong.
+
+use ringgrid::gray::{PixelFormat, PixelLayout, PixelLayoutError};
+use ringgrid::image::GrayImage;
+use ringgrid::{DetectConfig, DetectError, Detector, LensModel, PixelMapper, TargetLayout};
+use serde::de::DeserializeOwned;
 use wasm_bindgen::prelude::*;
 
 /// Install console_error_panic_hook for better WASM panic messages.
@@ -8,161 +15,101 @@ pub fn init_panic_hook() {
     console_error_panic_hook::set_once();
 }
 
-// ── Config dump / overlay helpers ──────────────────────────────────
+// ── Argument helpers ────────────────────────────────────────────────
 
-/// Reconstitute a [`ringgrid::DetectConfig`] from its JSON representation,
-/// attaching `target` and re-deriving the target-coupled / scale-coupled fields.
-fn config_from_json(
-    target: ringgrid::TargetLayout,
-    config_json: &serde_json::Value,
-) -> Result<ringgrid::DetectConfig, JsValue> {
-    let config: ringgrid::DetectConfig = serde_json::from_value(config_json.clone())
-        .map_err(|e| JsValue::from_str(&e.to_string()))?;
-    Ok(config.with_target(target))
+/// Parse the JSON argument `name`.
+fn parse_json<T: DeserializeOwned>(json: &str, name: &str) -> Result<T, JsError> {
+    serde_json::from_str(json).map_err(|e| bad_argument(name, e))
 }
 
-fn parse_overlay_object(overlay_json: &str) -> Result<serde_json::Value, JsValue> {
-    let overlay: serde_json::Value =
-        serde_json::from_str(overlay_json).map_err(|e| JsValue::from_str(&e.to_string()))?;
-    match overlay {
-        obj @ serde_json::Value::Object(_) => Ok(obj),
-        _ => Err(JsValue::from_str("config overlay must be a JSON object")),
+fn bad_argument(name: &str, error: impl std::fmt::Display) -> JsError {
+    JsError::new(&format!("`{name}`: {error}"))
+}
+
+fn to_json<T: serde::Serialize>(value: &T) -> Result<String, JsError> {
+    Ok(serde_json::to_string(value)?)
+}
+
+/// Every config that enters a detector passes here, so a detector never holds
+/// one that detection would reject for its values.
+fn checked_detector(config: DetectConfig) -> Result<Detector, DetectError> {
+    config.validate()?;
+    Ok(Detector::with_config(config))
+}
+
+fn gray_image(pixels: Vec<u8>, width: u32, height: u32) -> Result<GrayImage, PixelLayoutError> {
+    let layout = PixelLayout::packed(width, height, PixelFormat::Gray);
+    if layout.min_len()? == pixels.len() {
+        // wasm-bindgen has already copied the pixels into this buffer: a
+        // packed gray buffer is the image, so take it over as it is.
+        return Ok(GrayImage::from_raw(width, height, pixels).expect("one byte per pixel"));
     }
+    layout.to_gray(&pixels)
 }
 
-/// Apply a partial config overlay onto `config`.
-///
-/// The overlay is a (possibly partial) [`ringgrid::DetectConfig`] JSON object;
-/// stage tuning nests under `"advanced"`. It is recursively merged onto the
-/// current config's JSON form so a deeply nested partial section (e.g.
-/// `{"advanced": {"completion": {"enable": false}}}`) overrides only the named
-/// leaves. After the merge the config is deserialized and the target
-/// re-attached, which re-derives all target- and scale-coupled fields.
-fn apply_config_overlay(
-    config: &mut ringgrid::DetectConfig,
-    overlay_json: &str,
-) -> Result<(), JsValue> {
-    let overlay = parse_overlay_object(overlay_json)?;
-    *config = config
-        .with_json_overlay(overlay)
-        .map_err(|e| JsValue::from_str(&e.to_string()))?;
-    Ok(())
-}
-
-/// Canonical serde JSON of a tier set (`[{"prior": {...}}, ...]`): the value of
-/// `tiers` in a `{"scale": {"mode": "tiers", "tiers": ...}}` config.
-fn scale_tiers_json(tiers: &ringgrid::ScaleTiers) -> String {
-    serde_json::to_string(tiers).expect("scale tiers serialize")
-}
-
-// ── Pixel helpers ──────────────────────────────────────────────────
-
-/// Checked pixel count: returns `width * height` as `usize`, or `Err` on overflow.
-fn checked_pixel_count(width: u32, height: u32) -> Result<usize, JsValue> {
-    (width as usize)
-        .checked_mul(height as usize)
-        .ok_or_else(|| {
-            JsValue::from_str(&format!(
-                "image dimensions overflow: {}x{} exceeds addressable range",
-                width, height
-            ))
-        })
-}
-
-/// BT.601 luma: Y = (77R + 150G + 29B + 128) >> 8
-fn rgba_to_gray(rgba: &[u8], width: u32, height: u32) -> GrayImage {
-    // Caller must validate dimensions first; this is only called after validate_rgba.
-    let n = (width as usize) * (height as usize);
-    let mut gray = Vec::with_capacity(n);
-    for i in 0..n {
-        let r = rgba[4 * i] as u32;
-        let g = rgba[4 * i + 1] as u32;
-        let b = rgba[4 * i + 2] as u32;
-        gray.push(((77 * r + 150 * g + 29 * b + 128) >> 8) as u8);
-    }
-    GrayImage::from_raw(width, height, gray).expect("buffer size matches width * height")
-}
-
-fn validate_gray(pixels: &[u8], width: u32, height: u32) -> Result<GrayImage, JsValue> {
-    let expected = checked_pixel_count(width, height)?;
-    if pixels.len() != expected {
-        return Err(JsValue::from_str(&format!(
-            "expected {} grayscale pixels ({}x{}), got {}",
-            expected,
-            width,
-            height,
-            pixels.len()
-        )));
-    }
-    Ok(GrayImage::from_raw(width, height, pixels.to_vec()).expect("buffer size validated"))
-}
-
-fn validate_rgba(pixels: &[u8], width: u32, height: u32) -> Result<(), JsValue> {
-    let expected = checked_pixel_count(width, height)?
-        .checked_mul(4)
-        .ok_or_else(|| {
-            JsValue::from_str(&format!(
-                "RGBA buffer size overflow: {}x{}x4 exceeds addressable range",
-                width, height
-            ))
-        })?;
-    if pixels.len() != expected {
-        return Err(JsValue::from_str(&format!(
-            "expected {} RGBA bytes ({}x{}x4), got {}",
-            expected,
-            width,
-            height,
-            pixels.len()
-        )));
-    }
-    Ok(())
-}
-
-fn validate_dimensions(width: u32, height: u32) -> Result<(), JsValue> {
-    if width == 0 || height == 0 {
-        return Err(JsValue::from_str("image dimensions must be non-zero"));
-    }
-    checked_pixel_count(width, height)?;
-    Ok(())
-}
-
-/// Parse a target spec (compositional `ringgrid.target.v6`).
-fn parse_target(target_json: &str) -> Result<ringgrid::TargetLayout, JsValue> {
-    ringgrid::TargetLayout::from_json_str(target_json)
-        .map_err(|e| JsValue::from_str(&e.to_string()))
-}
-
-fn to_json<T: serde::Serialize>(value: &T) -> Result<String, JsValue> {
-    serde_json::to_string(value).map_err(|e| JsValue::from_str(&e.to_string()))
-}
-
-fn detect_err(e: ringgrid::DetectError) -> JsValue {
-    JsValue::from_str(&e.to_string())
+fn rgba_image(pixels: &[u8], width: u32, height: u32) -> Result<GrayImage, PixelLayoutError> {
+    PixelLayout::packed(width, height, PixelFormat::Rgba).to_gray(pixels)
 }
 
 // ── Main class ──────────────────────────────────────────────────────
 
 /// Stateful ring marker detector for WebAssembly.
 ///
-/// Holds board layout and detection configuration. Create once,
-/// call detection methods on multiple images. The configuration's `scale`
+/// Holds the target layout and the detection configuration. Create it once and
+/// call the detection methods on many images. The configuration's `scale`
 /// selects the detection strategy (`fixed`, `adaptive` or `tiers`): set it
-/// through [`with_config`](Self::with_config) or
-/// [`update_config`](Self::update_config), then call `detect`.
+/// through `with_config` or `update_config`, then call `detect`.
 #[wasm_bindgen]
 pub struct RinggridDetector {
-    detector: ringgrid::Detector,
+    detector: Detector,
     last_heatmap: Option<Vec<f32>>,
     last_heatmap_size: [u32; 2],
 }
 
-impl Default for RinggridDetector {
-    fn default() -> Self {
-        Self {
-            detector: ringgrid::Detector::new(ringgrid::TargetLayout::default_hex()),
+/// The entry points without the pixel format: each exported method converts its
+/// pixels to grayscale and calls one of these.
+impl RinggridDetector {
+    fn from_config(config: DetectConfig) -> Result<Self, JsError> {
+        Ok(Self {
+            detector: checked_detector(config)?,
             last_heatmap: None,
             last_heatmap_size: [0, 0],
-        }
+        })
+    }
+
+    fn run(&self, gray: &GrayImage) -> Result<String, JsError> {
+        to_json(&self.detector.detect(gray)?)
+    }
+
+    fn run_with_mapper(&self, gray: &GrayImage, lens_json: &str) -> Result<String, JsError> {
+        let lens: LensModel = parse_json(lens_json, "lens_json")?;
+        to_json(&self.detector.detect_with_mapper(gray, &lens)?)
+    }
+
+    fn run_with_diagnostics(
+        &self,
+        gray: &GrayImage,
+        lens_json: Option<&str>,
+    ) -> Result<String, JsError> {
+        let lens: Option<LensModel> = lens_json
+            .map(|json| parse_json(json, "lens_json"))
+            .transpose()?;
+        let mapper = lens.as_ref().map(|lens| lens as &dyn PixelMapper);
+        let (result, diagnostics) = self.detector.detect_with_diagnostics(gray, mapper)?;
+        to_json(&DetectionWithDiagnostics {
+            result,
+            diagnostics,
+        })
+    }
+
+    fn run_propose(&mut self, gray: &GrayImage) -> Result<String, JsError> {
+        let result = self.detector.propose_with_heatmap(gray)?;
+        self.last_heatmap_size = result.image_size;
+        self.last_heatmap = Some(result.heatmap);
+        to_json(&ProposalPayload {
+            image_size: self.last_heatmap_size,
+            proposals: &result.proposals,
+        })
     }
 }
 
@@ -170,13 +117,10 @@ impl Default for RinggridDetector {
 impl RinggridDetector {
     /// Create a detector from a target layout JSON string (`ringgrid.target.v6`).
     #[wasm_bindgen(constructor)]
-    pub fn new(board_json: &str) -> Result<RinggridDetector, JsValue> {
-        let target = parse_target(board_json)?;
-        Ok(Self {
-            detector: ringgrid::Detector::new(target),
-            last_heatmap: None,
-            last_heatmap_size: [0, 0],
-        })
+    pub fn new(target_json: &str) -> Result<RinggridDetector, JsError> {
+        Self::from_config(DetectConfig::from_target(TargetLayout::from_json_str(
+            target_json,
+        )?))
     }
 
     /// Create a detector from a target layout and a `DetectConfig` JSON object.
@@ -184,157 +128,153 @@ impl RinggridDetector {
     /// `config_json` may be partial: omitted fields keep their defaults for
     /// this target, so `{"scale": {"mode": "adaptive", "hint_diameter_px": 32}}`
     /// is a complete adaptive-detection config. A full snapshot from
-    /// `config_json()` works too.
-    pub fn with_config(board_json: &str, config_json: &str) -> Result<RinggridDetector, JsValue> {
-        let target = parse_target(board_json)?;
-        let config_value: serde_json::Value =
-            serde_json::from_str(config_json).map_err(|e| JsValue::from_str(&e.to_string()))?;
-        let config = config_from_json(target, &config_value)?;
-        Ok(Self {
-            detector: ringgrid::Detector::with_config(config),
-            last_heatmap: None,
-            last_heatmap_size: [0, 0],
-        })
+    /// `config_json()` works too. Throws on an unknown key and on a value
+    /// outside its allowed range.
+    pub fn with_config(target_json: &str, config_json: &str) -> Result<RinggridDetector, JsError> {
+        let target = TargetLayout::from_json_str(target_json)?;
+        let config: DetectConfig = parse_json(config_json, "config_json")?;
+        Self::from_config(config.with_target(target))
     }
 
     // ── Config access ──────────────────────────────────────────────
 
-    /// Get current detection config as a JSON string.
-    pub fn config_json(&self) -> Result<String, JsValue> {
+    /// The current detection config as a JSON string.
+    pub fn config_json(&self) -> Result<String, JsError> {
         to_json(self.detector.config())
     }
 
-    /// Apply a partial config overlay (only provided fields are updated).
-    /// Pass a JSON object with any subset of config fields.
-    pub fn update_config(&mut self, overlay_json: &str) -> Result<(), JsValue> {
-        let mut result = Ok(());
-        self.detector
-            .update_config(|cfg| result = apply_config_overlay(cfg, overlay_json));
-        result
+    /// Apply a partial config overlay: a JSON object with any subset of the
+    /// config fields; only the named fields change. When it throws, the
+    /// detector keeps its previous config.
+    pub fn update_config(&mut self, overlay_json: &str) -> Result<(), JsError> {
+        let name = "overlay_json";
+        let overlay: serde_json::Value = parse_json(overlay_json, name)?;
+        if !overlay.is_object() {
+            return Err(bad_argument(name, "expected a JSON object"));
+        }
+        let merged = self
+            .detector
+            .config()
+            .with_json_overlay(overlay)
+            .map_err(|e| bad_argument(name, e))?;
+        self.detector = checked_detector(merged)?;
+        Ok(())
     }
 
-    // ── Detection: grayscale ────────────────────────────────────────
+    // ── Detection ───────────────────────────────────────────────────
 
-    /// Detect markers from grayscale pixels with the configured scale
-    /// strategy. Returns JSON string (DetectionResult).
-    pub fn detect(&self, pixels: &[u8], width: u32, height: u32) -> Result<String, JsValue> {
-        validate_dimensions(width, height)?;
-        let gray = validate_gray(pixels, width, height)?;
-        let result = self.detector.detect(&gray).map_err(detect_err)?;
-        to_json(&result)
+    /// Detect markers in grayscale pixels (one byte each, row by row) with the
+    /// configured scale strategy. Returns a `DetectionResult` JSON string.
+    pub fn detect(
+        &self,
+        #[wasm_bindgen(unchecked_param_type = "Uint8Array | Uint8ClampedArray")] pixels: Vec<u8>,
+        width: u32,
+        height: u32,
+    ) -> Result<String, JsError> {
+        self.run(&gray_image(pixels, width, height)?)
     }
 
-    /// Detect markers from grayscale pixels, returning the slim result plus
-    /// opt-in detection diagnostics.
+    /// `detect` for RGBA pixels, such as a canvas `ImageData.data`.
+    pub fn detect_rgba(
+        &self,
+        #[wasm_bindgen(unchecked_param_type = "Uint8Array | Uint8ClampedArray")] pixels: &[u8],
+        width: u32,
+        height: u32,
+    ) -> Result<String, JsError> {
+        self.run(&rgba_image(pixels, width, height)?)
+    }
+
+    /// Two-pass detection in grayscale pixels through a known lens model.
     ///
-    /// Returns a JSON object `{"result": DetectionResult, "diagnostics":
+    /// `lens_json` is a pinhole camera with radial-tangential distortion,
+    /// `{"kind": "camera", "intrinsics": {"fx", "fy", "cx", "cy"},
+    /// "distortion": {"k1", "k2", "p1", "p2", "k3"}}` (omitted distortion
+    /// coefficients are 0), or a division model, `{"kind": "division",
+    /// "lambda", "cx", "cy"}`. It needs the `fixed` scale mode and no
+    /// `self_undistort`. Returns a `DetectionResult` JSON string: marker
+    /// centers stay in image pixels, `center_mapped` and the homography are in
+    /// undistorted pixels.
+    pub fn detect_with_mapper(
+        &self,
+        #[wasm_bindgen(unchecked_param_type = "Uint8Array | Uint8ClampedArray")] pixels: Vec<u8>,
+        width: u32,
+        height: u32,
+        lens_json: &str,
+    ) -> Result<String, JsError> {
+        self.run_with_mapper(&gray_image(pixels, width, height)?, lens_json)
+    }
+
+    /// `detect_with_mapper` for RGBA pixels, such as a canvas `ImageData.data`.
+    pub fn detect_with_mapper_rgba(
+        &self,
+        #[wasm_bindgen(unchecked_param_type = "Uint8Array | Uint8ClampedArray")] pixels: &[u8],
+        width: u32,
+        height: u32,
+        lens_json: &str,
+    ) -> Result<String, JsError> {
+        self.run_with_mapper(&rgba_image(pixels, width, height)?, lens_json)
+    }
+
+    /// Detect markers in grayscale pixels and return diagnostics as well: the
+    /// JSON object `{"result": DetectionResult, "diagnostics":
     /// DetectionDiagnostics}`. `diagnostics.markers` is positionally aligned
     /// 1:1 with `result.detected_markers`.
+    ///
+    /// Without `lens_json` it detects as `detect` does, with one as
+    /// `detect_with_mapper` does.
     pub fn detect_with_diagnostics(
         &self,
-        pixels: &[u8],
+        #[wasm_bindgen(unchecked_param_type = "Uint8Array | Uint8ClampedArray")] pixels: Vec<u8>,
         width: u32,
         height: u32,
-    ) -> Result<String, JsValue> {
-        validate_dimensions(width, height)?;
-        let gray = validate_gray(pixels, width, height)?;
-        let (result, diagnostics) = self
-            .detector
-            .detect_with_diagnostics(&gray, None)
-            .map_err(detect_err)?;
-        to_json(&DetectionWithDiagnostics {
-            result,
-            diagnostics,
-        })
+        lens_json: Option<String>,
+    ) -> Result<String, JsError> {
+        self.run_with_diagnostics(&gray_image(pixels, width, height)?, lens_json.as_deref())
     }
 
-    /// Detect markers from RGBA pixels, returning the slim result plus opt-in
-    /// detection diagnostics. See [`detect_with_diagnostics`](Self::detect_with_diagnostics).
+    /// `detect_with_diagnostics` for RGBA pixels, such as a canvas
+    /// `ImageData.data`.
     pub fn detect_with_diagnostics_rgba(
         &self,
-        pixels: &[u8],
+        #[wasm_bindgen(unchecked_param_type = "Uint8Array | Uint8ClampedArray")] pixels: &[u8],
         width: u32,
         height: u32,
-    ) -> Result<String, JsValue> {
-        validate_dimensions(width, height)?;
-        validate_rgba(pixels, width, height)?;
-        let gray = rgba_to_gray(pixels, width, height);
-        let (result, diagnostics) = self
-            .detector
-            .detect_with_diagnostics(&gray, None)
-            .map_err(detect_err)?;
-        to_json(&DetectionWithDiagnostics {
-            result,
-            diagnostics,
-        })
-    }
-
-    // ── Detection: RGBA ─────────────────────────────────────────────
-
-    /// Detect markers from RGBA pixels (e.g. canvas ImageData).
-    /// Returns JSON string (DetectionResult).
-    pub fn detect_rgba(&self, pixels: &[u8], width: u32, height: u32) -> Result<String, JsValue> {
-        validate_dimensions(width, height)?;
-        validate_rgba(pixels, width, height)?;
-        let gray = rgba_to_gray(pixels, width, height);
-        let result = self.detector.detect(&gray).map_err(detect_err)?;
-        to_json(&result)
+        lens_json: Option<String>,
+    ) -> Result<String, JsError> {
+        self.run_with_diagnostics(&rgba_image(pixels, width, height)?, lens_json.as_deref())
     }
 
     // ── Proposal + heatmap ──────────────────────────────────────────
 
-    /// Generate proposals with heatmap from grayscale pixels.
-    /// Returns JSON string (proposals and image_size; heatmap via `heatmap_f32()`).
+    /// Generate center proposals and their vote heatmap from grayscale pixels.
+    /// Returns `{"image_size": [w, h], "proposals": [...]}` as a JSON string;
+    /// read the heatmap with `heatmap_f32()`. Needs the `fixed` scale mode.
     pub fn propose_with_heatmap(
         &mut self,
-        pixels: &[u8],
+        #[wasm_bindgen(unchecked_param_type = "Uint8Array | Uint8ClampedArray")] pixels: Vec<u8>,
         width: u32,
         height: u32,
-    ) -> Result<String, JsValue> {
-        validate_dimensions(width, height)?;
-        let gray = validate_gray(pixels, width, height)?;
-        let result = self.detector.propose_with_heatmap(&gray);
-        self.last_heatmap_size = result.image_size;
-        self.last_heatmap = Some(result.heatmap);
-        // Return proposals + image_size as JSON (heatmap excluded for efficiency)
-        let payload = ProposalPayload {
-            image_size: self.last_heatmap_size,
-            proposals: &result.proposals,
-        };
-        to_json(&payload)
+    ) -> Result<String, JsError> {
+        self.run_propose(&gray_image(pixels, width, height)?)
     }
 
-    /// Generate proposals with heatmap from RGBA pixels.
-    /// Returns JSON string (proposals and image_size; heatmap via `heatmap_f32()`).
+    /// `propose_with_heatmap` for RGBA pixels, such as a canvas
+    /// `ImageData.data`.
     pub fn propose_with_heatmap_rgba(
         &mut self,
-        pixels: &[u8],
+        #[wasm_bindgen(unchecked_param_type = "Uint8Array | Uint8ClampedArray")] pixels: &[u8],
         width: u32,
         height: u32,
-    ) -> Result<String, JsValue> {
-        validate_dimensions(width, height)?;
-        validate_rgba(pixels, width, height)?;
-        let gray = rgba_to_gray(pixels, width, height);
-        let result = self.detector.propose_with_heatmap(&gray);
-        self.last_heatmap_size = result.image_size;
-        self.last_heatmap = Some(result.heatmap);
-        let payload = ProposalPayload {
-            image_size: self.last_heatmap_size,
-            proposals: &result.proposals,
-        };
-        to_json(&payload)
+    ) -> Result<String, JsError> {
+        self.run_propose(&rgba_image(pixels, width, height)?)
     }
 
     /// Get the last heatmap as a Float32Array for canvas rendering.
     /// Call `propose_with_heatmap` or `propose_with_heatmap_rgba` first.
-    pub fn heatmap_f32(&self) -> Result<js_sys::Float32Array, JsValue> {
+    pub fn heatmap_f32(&self) -> Result<js_sys::Float32Array, JsError> {
         match &self.last_heatmap {
-            Some(data) => {
-                let array = js_sys::Float32Array::new_with_length(data.len() as u32);
-                array.copy_from(data);
-                Ok(array)
-            }
-            None => Err(JsValue::from_str(
+            Some(data) => Ok(js_sys::Float32Array::from(data.as_slice())),
+            None => Err(JsError::new(
                 "no heatmap available; call propose_with_heatmap first",
             )),
         }
@@ -357,8 +297,8 @@ impl RinggridDetector {
 ///
 /// The classic coded hex target: a 15-row hex lattice of 16-sector coded rings.
 #[wasm_bindgen]
-pub fn default_board_json() -> String {
-    ringgrid::TargetLayout::default_hex().to_json_string()
+pub fn default_target_json() -> String {
+    TargetLayout::default_hex().to_json_string()
 }
 
 /// 24×24 plain rect target as a JSON string (`ringgrid.target.v6` schema).
@@ -368,7 +308,7 @@ pub fn default_board_json() -> String {
 /// an absolute board frame only when the fiducials are located.
 #[wasm_bindgen]
 pub fn rect_24x24_target_json() -> String {
-    ringgrid::TargetLayout::rect_24x24().to_json_string()
+    TargetLayout::rect_24x24().to_json_string()
 }
 
 /// Origin-dot centers of a target, in board millimeters, as a JSON array of
@@ -379,17 +319,20 @@ pub fn rect_24x24_target_json() -> String {
 /// board→image homography, say — must ask the library instead of reading the
 /// target JSON.
 #[wasm_bindgen]
-pub fn target_fiducial_dots_mm(target_json: &str) -> Result<String, JsValue> {
-    let target = parse_target(target_json)?;
-    serde_json::to_string(target.fiducial_dots_mm()).map_err(|e| JsValue::from_str(&e.to_string()))
+pub fn target_fiducial_dots_mm(target_json: &str) -> Result<String, JsError> {
+    let target = TargetLayout::from_json_str(target_json)?;
+    to_json(&target.fiducial_dots_mm())
 }
 
 /// Default detection config for a given target layout, as a JSON string.
 #[wasm_bindgen]
-pub fn default_config_json(board_json: &str) -> Result<String, JsValue> {
-    let target = parse_target(board_json)?;
-    let config = ringgrid::DetectConfig::from_target(target);
-    to_json(&config)
+pub fn default_config_json(target_json: &str) -> Result<String, JsError> {
+    let target = TargetLayout::from_json_str(target_json)?;
+    to_json(&DetectConfig::from_target(target))
+}
+
+fn scale_tiers_to_json(tiers: &ringgrid::ScaleTiers) -> String {
+    serde_json::to_string(tiers).expect("scale tiers serialize")
 }
 
 /// Four-tier wide scale tiers preset (8-220 px marker diameter) as JSON:
@@ -397,39 +340,17 @@ pub fn default_config_json(board_json: &str) -> Result<String, JsValue> {
 /// `tiers` value of a `{"scale": {"mode": "tiers", "tiers": ...}}` config.
 #[wasm_bindgen]
 pub fn scale_tiers_four_tier_wide_json() -> String {
-    scale_tiers_json(&ringgrid::ScaleTiers::four_tier_wide())
+    scale_tiers_to_json(&ringgrid::ScaleTiers::four_tier_wide())
 }
 
 /// Two-tier standard scale tiers preset (rings of about 20-66 px diameter) as JSON,
-/// in the same form as [`scale_tiers_four_tier_wide_json`].
+/// in the same form as `scale_tiers_four_tier_wide_json`.
 #[wasm_bindgen]
 pub fn scale_tiers_two_tier_standard_json() -> String {
-    scale_tiers_json(&ringgrid::ScaleTiers::two_tier_standard())
+    scale_tiers_to_json(&ringgrid::ScaleTiers::two_tier_standard())
 }
 
 // ── Target construction ─────────────────────────────────────────────
-
-/// Look up a built-in preset by name.
-///
-/// Split out of [`target_preset_json`] so the name check is reachable from a
-/// native test: constructing a `JsValue` aborts off-wasm.
-fn preset_target(preset: &str) -> Result<ringgrid::TargetLayout, String> {
-    match preset {
-        "default_hex" => Ok(ringgrid::TargetLayout::default_hex()),
-        "rect_24x24" => Ok(ringgrid::TargetLayout::rect_24x24()),
-        other => Err(format!(
-            "unknown preset {other:?}; expected \"default_hex\" or \"rect_24x24\""
-        )),
-    }
-}
-
-/// Built-in target preset as a JSON string: `"default_hex"` or `"rect_24x24"`.
-#[wasm_bindgen]
-pub fn target_preset_json(preset: &str) -> Result<String, JsValue> {
-    preset_target(preset)
-        .map(|t| t.to_json_string())
-        .map_err(|e| JsValue::from_str(&e))
-}
 
 /// A coded target (mirrors `TargetLayout::coded`). `code_period` (`k`,
 /// default 1) codes every `k`-th cell along both lattice axes; it applies
@@ -441,7 +362,7 @@ fn coded_target(
     inner_radius_mm: f32,
     ring_width_mm: f32,
     code_period: Option<u32>,
-) -> Result<ringgrid::TargetLayout, String> {
+) -> Result<TargetLayout, String> {
     let period = std::num::NonZeroU32::new(code_period.unwrap_or(1))
         .ok_or_else(|| "code_period must be at least 1".to_string())?;
     let ring = ringgrid::RingGeometry {
@@ -449,7 +370,7 @@ fn coded_target(
         inner_radius_mm,
     };
     let spec = ringgrid::CodedRingSpec::new(ring_width_mm).with_code_period(period);
-    ringgrid::TargetLayout::coded(lattice, ring, spec).map_err(|e| e.to_string())
+    TargetLayout::coded(lattice, ring, spec).map_err(|e| e.to_string())
 }
 
 /// Coded hex target as a JSON string. All lengths in millimeters.
@@ -464,7 +385,7 @@ pub fn coded_hex_target_json(
     inner_radius_mm: f32,
     ring_width_mm: f32,
     code_period: Option<u32>,
-) -> Result<String, JsValue> {
+) -> Result<String, JsError> {
     let lattice = ringgrid::LatticeGeometry::Hex(ringgrid::HexGeometry {
         rows,
         long_row_cols,
@@ -478,11 +399,11 @@ pub fn coded_hex_target_json(
         code_period,
     )
     .map(|t| t.to_json_string())
-    .map_err(|e| JsValue::from_str(&e))
+    .map_err(|e| JsError::new(&e))
 }
 
 /// Coded rect target as a JSON string. All lengths in millimeters.
-/// `code_period` as in [`coded_hex_target_json`].
+/// `code_period` as in `coded_hex_target_json`.
 #[wasm_bindgen]
 pub fn coded_rect_target_json(
     pitch_mm: f32,
@@ -492,7 +413,7 @@ pub fn coded_rect_target_json(
     inner_radius_mm: f32,
     ring_width_mm: f32,
     code_period: Option<u32>,
-) -> Result<String, JsValue> {
+) -> Result<String, JsError> {
     let lattice = ringgrid::LatticeGeometry::Rect(ringgrid::RectGeometry {
         rows,
         cols,
@@ -506,7 +427,7 @@ pub fn coded_rect_target_json(
         code_period,
     )
     .map(|t| t.to_json_string())
-    .map_err(|e| JsValue::from_str(&e))
+    .map_err(|e| JsError::new(&e))
 }
 
 /// Plain hex target as a JSON string. `origin_dots` places the validated dot
@@ -519,17 +440,16 @@ pub fn plain_hex_target_json(
     outer_radius_mm: f32,
     inner_radius_mm: f32,
     origin_dots: bool,
-) -> Result<String, JsValue> {
-    ringgrid::TargetLayout::plain_hex(
+) -> Result<String, JsError> {
+    Ok(TargetLayout::plain_hex(
         pitch_mm,
         rows,
         long_row_cols,
         outer_radius_mm,
         inner_radius_mm,
         origin_dots_of(origin_dots),
-    )
-    .map(|t| t.to_json_string())
-    .map_err(|e| JsValue::from_str(&e.to_string()))
+    )?
+    .to_json_string())
 }
 
 /// Plain rect target as a JSON string. `origin_dots` places the validated dot
@@ -542,30 +462,29 @@ pub fn plain_rect_target_json(
     outer_radius_mm: f32,
     inner_radius_mm: f32,
     origin_dots: bool,
-) -> Result<String, JsValue> {
-    ringgrid::TargetLayout::plain_rect(
+) -> Result<String, JsError> {
+    Ok(TargetLayout::plain_rect(
         pitch_mm,
         rows,
         cols,
         outer_radius_mm,
         inner_radius_mm,
         origin_dots_of(origin_dots),
-    )
-    .map(|t| t.to_json_string())
-    .map_err(|e| JsValue::from_str(&e.to_string()))
+    )?
+    .to_json_string())
 }
 
 /// Validate a `ringgrid.target.v6` target JSON and re-serialize it in the
 /// canonical form (normalized key order, defaults omitted).
 #[wasm_bindgen]
-pub fn canonical_target_spec_json(target_json: &str) -> Result<String, JsValue> {
-    Ok(parse_target(target_json)?.to_json_string())
+pub fn canonical_target_spec_json(target_json: &str) -> Result<String, JsError> {
+    Ok(TargetLayout::from_json_str(target_json)?.to_json_string())
 }
 
 // ── Target rendering ────────────────────────────────────────────────
 
-/// `render_target_bundle_json` returns a plain object, which wasm-bindgen types
-/// as `any`. Declare its shape so npm consumers get a real type.
+/// The render functions return plain objects, which wasm-bindgen types as `any`.
+/// Declare their shapes so npm consumers get real types.
 #[wasm_bindgen(typescript_custom_section)]
 const TARGET_BUNDLE_TS: &'static str = r#"
 export interface TargetBundle {
@@ -582,12 +501,12 @@ export interface TargetBundle {
 
 /// Render every printable form of a target in one call.
 ///
-/// `options_json` is a [`ringgrid::TargetRenderOptions`] object; pass `"{}"`
+/// `options_json` is a `TargetRenderOptions` object; pass `"{}"`
 /// for the defaults (a square page fitted to the target, a scale bar, 300 dpi).
 /// To place the target on real paper:
 ///
 /// ```js
-/// const bundle = render_target_bundle_json(targetJson, JSON.stringify({
+/// const bundle = render_target_bundle(targetJson, JSON.stringify({
 ///   page: { size: { kind: "a4" }, orientation: "portrait", margin_mm: 10 },
 ///   include_scale_bar: true,
 ///   png_dpi: 300,
@@ -604,17 +523,16 @@ export interface TargetBundle {
 /// bar or any other page furniture — it is board-frame millimeters for
 /// fabrication — so there the consumer's own line is the only one.
 #[wasm_bindgen(unchecked_return_type = "TargetBundle")]
-pub fn render_target_bundle_json(
-    target_json: &str,
-    options_json: &str,
-) -> Result<JsValue, JsValue> {
-    let target = parse_target(target_json)?;
-    let options: ringgrid::TargetRenderOptions = serde_json::from_str(options_json)
-        .map_err(|e| JsValue::from_str(&format!("invalid render options: {e}")))?;
-    let bundle = target
-        .render_target_artifacts(&options)
-        .map_err(|e| JsValue::from_str(&e.to_string()))?;
-    bundle_to_js(&bundle)
+pub fn render_target_bundle(target_json: &str, options_json: &str) -> Result<JsValue, JsError> {
+    let target = TargetLayout::from_json_str(target_json)?;
+    let options: ringgrid::TargetRenderOptions = parse_json(options_json, "options_json")?;
+    let bundle = target.render_target_artifacts(&options)?;
+    Ok(js_object([
+        ("json_text", bundle.json_text.into()),
+        ("svg_text", bundle.svg_text.into()),
+        ("png_bytes", png_array(&bundle.png_bytes)),
+        ("dxf_text", bundle.dxf_text.into()),
+    ]))
 }
 
 #[wasm_bindgen(typescript_custom_section)]
@@ -648,40 +566,30 @@ export interface ScreenTargetBundle {
 /// Pass `ScreenTargetOptions` as JSON. The returned metadata uses native
 /// pixel-center coordinates and `json_text` holds the fitted detector spec.
 #[wasm_bindgen(unchecked_return_type = "ScreenTargetBundle")]
-pub fn render_fitted_screen_target_json(
+pub fn render_fitted_screen_target(
     target_json: &str,
     options_json: &str,
-) -> Result<JsValue, JsValue> {
-    let target = parse_target(target_json)?;
-    let options: ringgrid::ScreenTargetOptions =
-        serde_json::from_str(options_json).map_err(|e| JsValue::from_str(&e.to_string()))?;
-    let bundle = target
-        .render_fitted_screen_target(&options)
-        .map_err(|e| JsValue::from_str(&e.to_string()))?;
-    let result = js_sys::Object::new();
-    let png = js_sys::Uint8Array::from(bundle.png_bytes.as_slice());
-    let metadata_json =
-        serde_json::to_string(&bundle.metadata).map_err(|e| JsValue::from_str(&e.to_string()))?;
-    let metadata = js_sys::JSON::parse(&metadata_json)?;
-    js_sys::Reflect::set(&result, &"png_bytes".into(), &png)?;
-    js_sys::Reflect::set(&result, &"json_text".into(), &bundle.json_text.into())?;
-    js_sys::Reflect::set(&result, &"metadata".into(), &metadata)?;
-    Ok(result.into())
+) -> Result<JsValue, JsError> {
+    let target = TargetLayout::from_json_str(target_json)?;
+    let options: ringgrid::ScreenTargetOptions = parse_json(options_json, "options_json")?;
+    let bundle = target.render_fitted_screen_target(&options)?;
+    let metadata = js_sys::JSON::parse(&to_json(&bundle.metadata)?).expect("serde_json output");
+    Ok(js_object([
+        ("png_bytes", png_array(&bundle.png_bytes)),
+        ("json_text", bundle.json_text.into()),
+        ("metadata", metadata),
+    ]))
 }
 
 /// Printed page size of a target as a JSON `[width_mm, height_mm]` pair.
 ///
-/// The companion to [`render_target_bundle_json`] for a "will this fit?" check
+/// The companion to `render_target_bundle` for a "will this fit?" check
 /// before rendering. Takes the same `options_json`.
 #[wasm_bindgen]
-pub fn target_page_size_mm(target_json: &str, options_json: &str) -> Result<String, JsValue> {
-    let target = parse_target(target_json)?;
-    let options: ringgrid::TargetRenderOptions = serde_json::from_str(options_json)
-        .map_err(|e| JsValue::from_str(&format!("invalid render options: {e}")))?;
-    let size = target
-        .page_size_mm(&options)
-        .map_err(|e| JsValue::from_str(&e.to_string()))?;
-    serde_json::to_string(&size).map_err(|e| JsValue::from_str(&e.to_string()))
+pub fn target_page_size_mm(target_json: &str, options_json: &str) -> Result<String, JsError> {
+    let target = TargetLayout::from_json_str(target_json)?;
+    let options: ringgrid::TargetRenderOptions = parse_json(options_json, "options_json")?;
+    to_json(&target.page_size_mm(&options)?)
 }
 
 /// Package version string.
@@ -700,26 +608,20 @@ fn origin_dots_of(place: bool) -> ringgrid::OriginDots {
     }
 }
 
-/// Marshal a rendered bundle into a plain JS object.
-///
-/// `png_bytes` crosses as a `Uint8Array` rather than a JSON array so binary
-/// data is a single buffer copy — the same reason `heatmap_f32` returns a
-/// `Float32Array`.
-fn bundle_to_js(bundle: &ringgrid::TargetArtifacts) -> Result<JsValue, JsValue> {
-    let obj = js_sys::Object::new();
-    let png = js_sys::Uint8Array::new_with_length(bundle.png_bytes.len() as u32);
-    png.copy_from(&bundle.png_bytes);
-    let fields: [(&str, JsValue); 4] = [
-        ("json_text", JsValue::from_str(&bundle.json_text)),
-        ("svg_text", JsValue::from_str(&bundle.svg_text)),
-        ("png_bytes", png.into()),
-        ("dxf_text", JsValue::from_str(&bundle.dxf_text)),
-    ];
+/// A plain JS object with the given properties.
+fn js_object<const N: usize>(fields: [(&str, JsValue); N]) -> JsValue {
+    let object = js_sys::Object::new();
     for (key, value) in fields {
-        js_sys::Reflect::set(&obj, &JsValue::from_str(key), &value)
-            .map_err(|_| JsValue::from_str(&format!("failed to set {key} on the bundle object")))?;
+        js_sys::Reflect::set(&object, &key.into(), &value).expect("a new object is extensible");
     }
-    Ok(obj.into())
+    object.into()
+}
+
+/// PNG bytes cross as a `Uint8Array` rather than a JSON array, so binary data is
+/// a single buffer copy — the same reason `heatmap_f32` returns a
+/// `Float32Array`.
+fn png_array(png: &[u8]) -> JsValue {
+    js_sys::Uint8Array::from(png).into()
 }
 
 #[derive(serde::Serialize)]
@@ -751,16 +653,16 @@ mod tests {
     }
 
     fn load_fixture_image() -> GrayImage {
-        ImageReader::open(repo_root().join("testdata/target_3_split_00.png"))
+        let decoded = ImageReader::open(repo_root().join("testdata/target_3_split_00.png"))
             .expect("open fixture image")
             .decode()
-            .expect("decode fixture image")
-            .to_luma8()
+            .expect("decode fixture image");
+        ringgrid::gray::from_image(decoded)
     }
 
-    fn load_fixture_board_json() -> String {
+    fn fixture_target_json() -> String {
         std::fs::read_to_string(repo_root().join("testdata/board_ringgrid.json"))
-            .unwrap_or_else(|_| default_board_json())
+            .unwrap_or_else(|_| default_target_json())
     }
 
     fn gray_to_rgba(gray: &GrayImage) -> Vec<u8> {
@@ -769,97 +671,53 @@ mod tests {
             .collect()
     }
 
-    // ── Group 1: Validation ────────────────────────────────────────
-    // Note: validate_* functions return Result<_, JsValue>. JsValue aborts
-    // on non-wasm targets when an Err is constructed. We test the underlying
-    // logic (buffer length checks) directly to avoid JsValue in error paths.
+    // Native tests cover what does not throw; `JsError` aborts off-wasm, so
+    // `tests/` checks the errors.
+
+    // ── Group 1: Arguments ─────────────────────────────────────────
 
     #[test]
-    fn validate_dimensions_accepts_nonzero() {
-        assert!(validate_dimensions(10, 10).is_ok());
+    fn gray_pixels_are_taken_over_not_copied() {
+        let pixels = vec![7u8; 6];
+        let buffer = pixels.as_ptr();
+        let image = gray_image(pixels, 3, 2).unwrap();
+        assert_eq!(image.dimensions(), (3, 2));
+        assert_eq!(image.as_raw().as_ptr(), buffer);
     }
 
     #[test]
-    fn validate_gray_correct_length() {
-        let img = validate_gray(&[128; 4], 2, 2).unwrap();
-        assert_eq!(img.width(), 2);
-        assert_eq!(img.height(), 2);
+    fn buffers_that_do_not_fit_are_rejected() {
+        for (len, width, height, message) in [
+            (5, 2, 2, "5 bytes, expected 4"),
+            (3, 2, 2, "3 bytes, expected 4"),
+            (0, 0, 2, "image is empty"),
+            (0, 2, 0, "image is empty"),
+            (4, u32::MAX, u32::MAX, "4 bytes, expected"),
+        ] {
+            let error = gray_image(vec![0; len], width, height).unwrap_err();
+            assert!(error.to_string().contains(message), "{error}");
+        }
+        let error = rgba_image(&[0; 8], 2, 2).unwrap_err();
+        assert_eq!(error.to_string(), "pixel buffer has 8 bytes, expected 16");
+        assert_eq!(rgba_image(&[255, 0, 0, 7], 1, 1).unwrap().into_raw(), [77]);
     }
 
     #[test]
-    fn validate_gray_wrong_length_detected() {
-        // Buffer length != width * height should be an error
-        let expected = 2usize * 2;
-        assert_ne!([0u8; 5].len(), expected);
+    fn out_of_range_config_values_are_rejected() {
+        let config = DetectConfig::from_target(TargetLayout::default_hex())
+            .with_json_overlay(serde_json::json!({"advanced": {"decode": {"n_radial_rings": 0}}}))
+            .unwrap();
+        let error = checked_detector(config).unwrap_err();
+        assert!(error.to_string().contains("n_radial_rings"), "{error}");
     }
 
-    #[test]
-    fn validate_rgba_correct_length() {
-        assert!(validate_rgba(&[0; 16], 2, 2).is_ok());
-    }
+    // ── Group 3: Targets ───────────────────────────────────────────
 
     #[test]
-    fn validate_rgba_wrong_length_detected() {
-        let expected = 4 * 2usize * 2;
-        assert_ne!([0u8; 8].len(), expected);
-    }
-
-    // ── Group 2: RGBA-to-gray conversion ───────────────────────────
-
-    #[test]
-    fn rgba_to_gray_bt601_known_value() {
-        // R=100, G=150, B=50 → (77*100 + 150*150 + 29*50 + 128) >> 8
-        let expected = ((77 * 100 + 150 * 150 + 29 * 50 + 128) >> 8) as u8;
-        let rgba = [100u8, 150, 50, 255];
-        let img = rgba_to_gray(&rgba, 1, 1);
-        assert_eq!(img.get_pixel(0, 0).0[0], expected);
-    }
-
-    #[test]
-    fn rgba_to_gray_pure_white() {
-        let img = rgba_to_gray(&[255, 255, 255, 255], 1, 1);
-        assert_eq!(img.get_pixel(0, 0).0[0], 255);
-    }
-
-    #[test]
-    fn rgba_to_gray_pure_black() {
-        let img = rgba_to_gray(&[0, 0, 0, 255], 1, 1);
-        assert_eq!(img.get_pixel(0, 0).0[0], 0);
-    }
-
-    #[test]
-    fn rgba_to_gray_ignores_alpha() {
-        let img_a = rgba_to_gray(&[100, 150, 50, 255], 1, 1);
-        let img_b = rgba_to_gray(&[100, 150, 50, 0], 1, 1);
-        assert_eq!(img_a.get_pixel(0, 0), img_b.get_pixel(0, 0));
-    }
-
-    // ── Group 3: Board parsing ─────────────────────────────────────
-
-    #[test]
-    fn parse_target_valid_json() {
-        let json = default_board_json();
-        assert!(parse_target(&json).is_ok());
-    }
-
-    #[test]
-    fn parse_target_invalid_json() {
-        // parse_target returns JsValue on error, which aborts in native tests.
-        // Test the underlying TargetLayout parsing instead.
-        assert!(ringgrid::TargetLayout::from_json_str("not json").is_err());
-    }
-
-    #[test]
-    fn parse_target_accepts_v6_json() {
-        let v6 = ringgrid::TargetLayout::default_hex().to_json_string();
-        assert!(parse_target(&v6).is_ok());
-    }
-
-    #[test]
-    fn default_board_json_roundtrip() {
-        let json = default_board_json();
-        let target = ringgrid::TargetLayout::from_json_str(&json).unwrap();
-        let default = ringgrid::TargetLayout::default_hex();
+    fn default_target_json_roundtrip() {
+        let json = default_target_json();
+        let target = TargetLayout::from_json_str(&json).unwrap();
+        let default = TargetLayout::default_hex();
         assert_eq!(target.name(), default.name());
         assert_eq!(target.n_cells(), default.n_cells());
         assert!((target.pitch_mm() - default.pitch_mm()).abs() < 1e-6);
@@ -870,17 +728,17 @@ mod tests {
     #[test]
     fn detect_parity_grayscale() {
         let img = load_fixture_image();
-        let board_json = load_fixture_board_json();
-        let target = parse_target(&board_json).unwrap();
+        let target_json = fixture_target_json();
+        let target = TargetLayout::from_json_str(&target_json).unwrap();
         let (w, h) = (img.width(), img.height());
-        let pixels = img.as_raw();
+        let pixels = img.as_raw().clone();
 
         // Native detection
         let native_detector = ringgrid::Detector::new(target);
         let native_result = native_detector.detect(&img).unwrap();
 
         // WASM wrapper detection (returns JSON)
-        let wasm_det = RinggridDetector::new(&board_json).unwrap();
+        let wasm_det = RinggridDetector::new(&target_json).unwrap();
         let json_str = wasm_det.detect(pixels, w, h).unwrap();
         let wasm_result: ringgrid::DetectionResult = serde_json::from_str(&json_str).unwrap();
 
@@ -926,13 +784,13 @@ mod tests {
     #[test]
     fn detect_adaptive_parity() {
         let img = load_fixture_image();
-        let board_json = load_fixture_board_json();
-        let target = parse_target(&board_json).unwrap();
+        let target_json = fixture_target_json();
+        let target = TargetLayout::from_json_str(&target_json).unwrap();
         let (w, h) = (img.width(), img.height());
-        let pixels = img.as_raw();
+        let pixels = img.as_raw().clone();
 
         let native_detector = ringgrid::Detector::with_config(
-            ringgrid::DetectConfig::from_target(target).with_scale(ringgrid::ScaleMode::Adaptive {
+            DetectConfig::from_target(target).with_scale(ringgrid::ScaleMode::Adaptive {
                 hint_diameter_px: None,
             }),
         );
@@ -940,7 +798,7 @@ mod tests {
 
         // A partial config selects the scale mode; `detect` runs it.
         let wasm_det =
-            RinggridDetector::with_config(&board_json, r#"{"scale": {"mode": "adaptive"}}"#)
+            RinggridDetector::with_config(&target_json, r#"{"scale": {"mode": "adaptive"}}"#)
                 .unwrap();
         let json_str = wasm_det.detect(pixels, w, h).unwrap();
         let wasm_result: ringgrid::DetectionResult = serde_json::from_str(&json_str).unwrap();
@@ -979,17 +837,17 @@ mod tests {
     #[test]
     fn propose_with_heatmap_parity() {
         let img = load_fixture_image();
-        let board_json = load_fixture_board_json();
-        let target = parse_target(&board_json).unwrap();
+        let target_json = fixture_target_json();
+        let target = TargetLayout::from_json_str(&target_json).unwrap();
         let (w, h) = (img.width(), img.height());
-        let pixels = img.as_raw();
+        let pixels = img.as_raw().clone();
 
         // Native
         let native_detector = ringgrid::Detector::new(target);
-        let native_result = native_detector.propose_with_heatmap(&img);
+        let native_result = native_detector.propose_with_heatmap(&img).unwrap();
 
         // WASM wrapper
-        let mut wasm_det = RinggridDetector::new(&board_json).unwrap();
+        let mut wasm_det = RinggridDetector::new(&target_json).unwrap();
         let json_str = wasm_det.propose_with_heatmap(pixels, w, h).unwrap();
         let payload: serde_json::Value = serde_json::from_str(&json_str).unwrap();
 
@@ -1030,11 +888,11 @@ mod tests {
     #[test]
     fn heatmap_state_lifecycle() {
         let img = load_fixture_image();
-        let board_json = load_fixture_board_json();
+        let target_json = fixture_target_json();
         let (w, h) = (img.width(), img.height());
-        let pixels = img.as_raw();
+        let pixels = img.as_raw().clone();
 
-        let mut det = RinggridDetector::new(&board_json).unwrap();
+        let mut det = RinggridDetector::new(&target_json).unwrap();
 
         // Before any proposal call
         assert!(det.last_heatmap.is_none());
@@ -1052,14 +910,14 @@ mod tests {
     #[test]
     fn detect_rgba_matches_grayscale() {
         let img = load_fixture_image();
-        let board_json = load_fixture_board_json();
+        let target_json = fixture_target_json();
         let (w, h) = (img.width(), img.height());
         let gray_pixels = img.as_raw();
         let rgba_pixels = gray_to_rgba(&img);
 
-        let det = RinggridDetector::new(&board_json).unwrap();
+        let det = RinggridDetector::new(&target_json).unwrap();
 
-        let gray_json = det.detect(gray_pixels, w, h).unwrap();
+        let gray_json = det.detect(gray_pixels.clone(), w, h).unwrap();
         let rgba_json = det.detect_rgba(&rgba_pixels, w, h).unwrap();
 
         let gray_result: ringgrid::DetectionResult = serde_json::from_str(&gray_json).unwrap();
@@ -1088,9 +946,11 @@ mod tests {
     #[test]
     fn constructor_new_detects_markers() {
         let img = load_fixture_image();
-        let board_json = load_fixture_board_json();
-        let det = RinggridDetector::new(&board_json).unwrap();
-        let json = det.detect(img.as_raw(), img.width(), img.height()).unwrap();
+        let target_json = fixture_target_json();
+        let det = RinggridDetector::new(&target_json).unwrap();
+        let json = det
+            .detect(img.as_raw().clone(), img.width(), img.height())
+            .unwrap();
         let result: ringgrid::DetectionResult = serde_json::from_str(&json).unwrap();
         assert!(!result.detected_markers.is_empty());
     }
@@ -1098,13 +958,15 @@ mod tests {
     #[test]
     fn fixed_scale_config_detects_markers() {
         let img = load_fixture_image();
-        let board_json = load_fixture_board_json();
+        let target_json = fixture_target_json();
         let det = RinggridDetector::with_config(
-            &board_json,
+            &target_json,
             r#"{"scale": {"mode": "fixed", "diameter_min_px": 10.0, "diameter_max_px": 50.0}}"#,
         )
         .unwrap();
-        let json = det.detect(img.as_raw(), img.width(), img.height()).unwrap();
+        let json = det
+            .detect(img.as_raw().clone(), img.width(), img.height())
+            .unwrap();
         let result: ringgrid::DetectionResult = serde_json::from_str(&json).unwrap();
         assert!(!result.detected_markers.is_empty());
     }
@@ -1112,17 +974,19 @@ mod tests {
     #[test]
     fn partial_config_keeps_the_target_defaults() {
         let img = load_fixture_image();
-        let board_json = load_fixture_board_json();
+        let target_json = fixture_target_json();
         let det = RinggridDetector::with_config(
-            &board_json,
+            &target_json,
             r#"{"scale": {"mode": "fixed", "diameter_min_px": 30.0, "diameter_max_px": 30.0}}"#,
         )
         .unwrap();
-        let target = parse_target(&board_json).unwrap();
-        let expected = ringgrid::DetectConfig::from_target(target)
+        let target = TargetLayout::from_json_str(&target_json).unwrap();
+        let expected = DetectConfig::from_target(target)
             .with_scale(ringgrid::ScaleMode::fixed_diameter_px(30.0));
         assert_eq!(det.config_json().unwrap(), to_json(&expected).unwrap());
-        let json = det.detect(img.as_raw(), img.width(), img.height()).unwrap();
+        let json = det
+            .detect(img.as_raw().clone(), img.width(), img.height())
+            .unwrap();
         let result: ringgrid::DetectionResult = serde_json::from_str(&json).unwrap();
         assert!(!result.detected_markers.is_empty());
     }
@@ -1136,12 +1000,12 @@ mod tests {
 
     #[test]
     fn config_json_roundtrip() {
-        let board_json = load_fixture_board_json();
-        let det1 = RinggridDetector::new(&board_json).unwrap();
+        let target_json = fixture_target_json();
+        let det1 = RinggridDetector::new(&target_json).unwrap();
         let config_json = det1.config_json().unwrap();
 
         // Reconstruct from the dumped config
-        let det2 = RinggridDetector::with_config(&board_json, &config_json).unwrap();
+        let det2 = RinggridDetector::with_config(&target_json, &config_json).unwrap();
         let config_json2 = det2.config_json().unwrap();
 
         // JSON roundtrip should be stable
@@ -1152,8 +1016,8 @@ mod tests {
 
     #[test]
     fn update_config_applies_overlay() {
-        let board_json = load_fixture_board_json();
-        let mut det = RinggridDetector::new(&board_json).unwrap();
+        let target_json = fixture_target_json();
+        let mut det = RinggridDetector::new(&target_json).unwrap();
 
         // Verify completion is enabled by default. Stage tuning nests under "advanced".
         let cfg: serde_json::Value = serde_json::from_str(&det.config_json().unwrap()).unwrap();
@@ -1169,8 +1033,8 @@ mod tests {
 
     #[test]
     fn update_config_merges_nested_completion_overlay() {
-        let board_json = load_fixture_board_json();
-        let mut det = RinggridDetector::new(&board_json).unwrap();
+        let target_json = fixture_target_json();
+        let mut det = RinggridDetector::new(&target_json).unwrap();
 
         det.update_config(
             r#"{"advanced": {"completion": {"require_perfect_decode": true, "max_attempts": 17}}}"#,
@@ -1193,8 +1057,8 @@ mod tests {
 
     #[test]
     fn default_config_json_parses() {
-        let board_json = load_fixture_board_json();
-        let config_str = default_config_json(&board_json).unwrap();
+        let target_json = fixture_target_json();
+        let config_str = default_config_json(&target_json).unwrap();
         let value: serde_json::Value = serde_json::from_str(&config_str).unwrap();
         // Stage tuning nests under "advanced" in the new schema.
         assert!(value.get("advanced").is_some());
@@ -1206,10 +1070,10 @@ mod tests {
     #[test]
     fn detect_multiscale_parity() {
         let img = load_fixture_image();
-        let board_json = load_fixture_board_json();
-        let target = parse_target(&board_json).unwrap();
+        let target_json = fixture_target_json();
+        let target = TargetLayout::from_json_str(&target_json).unwrap();
         let (w, h) = (img.width(), img.height());
-        let pixels = img.as_raw();
+        let pixels = img.as_raw().clone();
 
         let tiers = ringgrid::ScaleTiers::two_tier_standard();
         let tiers_json = scale_tiers_two_tier_standard_json();
@@ -1217,13 +1081,12 @@ mod tests {
 
         // Native
         let native_detector = ringgrid::Detector::with_config(
-            ringgrid::DetectConfig::from_target(target)
-                .with_scale(ringgrid::ScaleMode::Tiers { tiers }),
+            DetectConfig::from_target(target).with_scale(ringgrid::ScaleMode::Tiers { tiers }),
         );
         let native_result = native_detector.detect(&img).unwrap();
 
         // WASM wrapper: the preset JSON plugs into the config's tiers mode.
-        let mut wasm_det = RinggridDetector::new(&board_json).unwrap();
+        let mut wasm_det = RinggridDetector::new(&target_json).unwrap();
         wasm_det.update_config(&overlay).unwrap();
         let json_str = wasm_det.detect(pixels, w, h).unwrap();
         let wasm_result: ringgrid::DetectionResult = serde_json::from_str(&json_str).unwrap();
@@ -1254,20 +1117,20 @@ mod tests {
     #[test]
     fn detect_adaptive_with_hint_parity() {
         let img = load_fixture_image();
-        let board_json = load_fixture_board_json();
-        let target = parse_target(&board_json).unwrap();
+        let target_json = fixture_target_json();
+        let target = TargetLayout::from_json_str(&target_json).unwrap();
         let (w, h) = (img.width(), img.height());
-        let pixels = img.as_raw();
+        let pixels = img.as_raw().clone();
 
         let native_detector = ringgrid::Detector::with_config(
-            ringgrid::DetectConfig::from_target(target).with_scale(ringgrid::ScaleMode::Adaptive {
+            DetectConfig::from_target(target).with_scale(ringgrid::ScaleMode::Adaptive {
                 hint_diameter_px: Some(30.0),
             }),
         );
         let native_result = native_detector.detect(&img).unwrap();
 
         let wasm_det = RinggridDetector::with_config(
-            &board_json,
+            &target_json,
             r#"{"scale": {"mode": "adaptive", "hint_diameter_px": 30.0}}"#,
         )
         .unwrap();
@@ -1314,32 +1177,56 @@ mod tests {
     #[test]
     fn detect_with_diagnostics_matches_detect_and_is_aligned() {
         let img = load_fixture_image();
-        let board_json = load_fixture_board_json();
+        let target_json = fixture_target_json();
         let (w, h) = (img.width(), img.height());
-        let pixels = img.as_raw();
+        let pixels = img.as_raw().clone();
 
-        let det = RinggridDetector::new(&board_json).unwrap();
+        let det = RinggridDetector::new(&target_json).unwrap();
 
-        let slim_json = det.detect(pixels, w, h).unwrap();
-        let slim: ringgrid::DetectionResult = serde_json::from_str(&slim_json).unwrap();
+        let lens = lens_json();
+        let slim = det.detect(pixels.clone(), w, h).unwrap();
+        let mapped = det.detect_with_mapper(pixels.clone(), w, h, &lens).unwrap();
+        for (lens, expected) in [(None, slim), (Some(lens), mapped)] {
+            let combined = det
+                .detect_with_diagnostics(pixels.clone(), w, h, lens)
+                .unwrap();
+            let combined: serde_json::Value = serde_json::from_str(&combined).unwrap();
+            let expected: serde_json::Value = serde_json::from_str(&expected).unwrap();
+            assert_eq!(combined["result"], expected);
+            let markers = expected["detected_markers"].as_array().unwrap().len();
+            assert!(markers > 0);
+            let diagnostics = combined["diagnostics"]["markers"].as_array().unwrap();
+            assert_eq!(diagnostics.len(), markers);
+        }
+    }
 
-        let combined_json = det.detect_with_diagnostics(pixels, w, h).unwrap();
-        let combined: serde_json::Value = serde_json::from_str(&combined_json).unwrap();
+    // ── Group 15: Lens models ──────────────────────────────────────
 
-        let result: ringgrid::DetectionResult =
-            serde_json::from_value(combined["result"].clone()).unwrap();
-        let diagnostics: ringgrid::diagnostics::DetectionDiagnostics =
-            serde_json::from_value(combined["diagnostics"].clone()).unwrap();
+    /// A weak lens centred on the fixture image.
+    fn lens_json() -> String {
+        r#"{"kind": "camera",
+            "intrinsics": {"fx": 900.0, "fy": 900.0, "cx": 360.0, "cy": 270.0},
+            "distortion": {"k1": -0.02}}"#
+            .to_string()
+    }
 
-        // detect() and detect_with_diagnostics() agree on the slim result.
-        assert_eq!(
-            slim.detected_markers.len(),
-            result.detected_markers.len(),
-            "diagnostics result marker count mismatch"
-        );
-        // Diagnostics align 1:1 with detected markers.
-        assert_eq!(diagnostics.markers.len(), result.detected_markers.len());
-        assert!(!result.detected_markers.is_empty());
+    #[test]
+    fn detect_with_mapper_parity() {
+        let img = load_fixture_image();
+        let (w, h) = img.dimensions();
+        let target_json = fixture_target_json();
+        let lens: LensModel = serde_json::from_str(&lens_json()).unwrap();
+        let native = Detector::new(TargetLayout::from_json_str(&target_json).unwrap())
+            .detect_with_mapper(&img, &lens)
+            .unwrap();
+        assert!(native.detected_markers[0].center_mapped.is_some());
+
+        let det = RinggridDetector::new(&target_json).unwrap();
+        let expected = to_json(&native).unwrap();
+        let gray = det.detect_with_mapper(img.as_raw().clone(), w, h, &lens_json());
+        assert_eq!(gray.unwrap(), expected);
+        let rgba = det.detect_with_mapper_rgba(&gray_to_rgba(&img), w, h, &lens_json());
+        assert_eq!(rgba.unwrap(), expected);
     }
 }
 
@@ -1392,11 +1279,8 @@ mod target_render_tests {
     #[test]
     fn target_constructors_produce_loadable_specs() {
         for json in [
-            super::default_board_json(),
+            super::default_target_json(),
             super::rect_24x24_target_json(),
-            super::preset_target("default_hex")
-                .expect("preset")
-                .to_json_string(),
             super::coded_hex_target_json(8.0, 5, 5, 4.8, 3.2, 1.152, None).expect("coded hex"),
             super::coded_rect_target_json(14.0, 5, 5, 4.8, 3.2, 1.152, None).expect("coded rect"),
             super::coded_rect_target_json(14.0, 40, 40, 4.8, 3.2, 1.152, Some(2))
@@ -1434,14 +1318,8 @@ mod target_render_tests {
     }
 
     #[test]
-    fn unknown_preset_names_are_rejected() {
-        let err = super::preset_target("nope").expect_err("unknown preset");
-        assert!(err.contains("default_hex"), "{err}");
-    }
-
-    #[test]
-    fn canonical_spec_migrates_and_is_idempotent() {
-        let once = super::canonical_target_spec_json(&super::default_board_json()).expect("once");
+    fn canonical_spec_is_idempotent() {
+        let once = super::canonical_target_spec_json(&super::default_target_json()).expect("once");
         let twice = super::canonical_target_spec_json(&once).expect("twice");
         assert_eq!(once, twice);
     }

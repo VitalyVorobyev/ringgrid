@@ -108,6 +108,7 @@ pub enum CodingRecipe {
     },
     /// Plain (uncoded) annuli.
     #[default]
+    #[serde(deserialize_with = "crate::target::deserialize_no_fields")]
     Plain,
 }
 
@@ -506,5 +507,39 @@ mod tests {
             recipe.to_target(),
             Err(RecipeError::MissingRingWidth)
         ));
+    }
+
+    /// An unknown key anywhere in a recipe is an error, whichever format it is
+    /// written in.
+    #[test]
+    fn unknown_keys_are_rejected() {
+        let base = super::super::example_recipe("rect_plain_dots").expect("example");
+        let recipe = TargetRecipe::parse_toml(base).expect("parse");
+        let doc = serde_json::to_value(&recipe).expect("json");
+        assert!(TargetRecipe::parse_json(&doc.to_string()).is_ok());
+        for (pointer, key) in [
+            ("", "codebook"),
+            ("/lattice", "long_row_cols"),
+            ("/marker", "radius_mm"),
+            ("/coding", "code_period"),
+            ("/render", "margin_mm"),
+            ("/render/page", "margin"),
+            ("/render/page/size", "width_mm"),
+        ] {
+            let mut bad = doc.clone();
+            bad.pointer_mut(pointer)
+                .and_then(serde_json::Value::as_object_mut)
+                .unwrap_or_else(|| panic!("{pointer} is an object"))
+                .insert(key.to_string(), serde_json::json!(1));
+            assert!(
+                TargetRecipe::parse_json(&bad.to_string()).is_err(),
+                "JSON {pointer}/{key}"
+            );
+            let toml_text = toml::to_string(&bad).expect("toml");
+            assert!(
+                TargetRecipe::parse_toml(&toml_text).is_err(),
+                "TOML {pointer}/{key}"
+            );
+        }
     }
 }

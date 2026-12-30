@@ -30,11 +30,19 @@ with a mapper and self-undistort together, `detect*` returns
 
 `CameraModel` is the pinhole intrinsics plus Brown–Conrady radial-tangential
 distortion (`k1`, `k2`, `k3`, `p1`, `p2`). Python takes
-`detector.detect_with_mapper(image, ringgrid.CameraModel(...))`; the C API
-takes a JSON mapper,
-`{"kind": "camera", "intrinsics": {"fx", "fy", "cx", "cy"}, "distortion": {"k1", "k2", "p1", "p2", "k3"}}`
-or `{"kind": "division", "lambda", "cx", "cy"}`. The CLI and the WebAssembly
-package take no mapper.
+`detector.detect_with_mapper(image, ringgrid.CameraModel(...))`. The C and
+WebAssembly APIs take the lens model as JSON, which Rust reads into a
+`LensModel`:
+
+```json
+{ "kind": "camera",
+  "intrinsics": { "fx": 900.0, "fy": 900.0, "cx": 640.0, "cy": 480.0 },
+  "distortion": { "k1": -0.15, "k2": 0.05 } }
+{ "kind": "division", "lambda": -2.9e-7, "cx": 360.0, "cy": 270.0 }
+```
+
+Omitted distortion coefficients are zero; an unknown one (`k4`) is an error.
+The CLI takes no lens model.
 
 ### Custom mapper
 
@@ -49,6 +57,11 @@ calibration tool:
 Return `None` for points the model cannot map. The two methods must be
 inverses of each other: the second pass samples in the working frame and maps
 the results back.
+
+The built-in models do the same. A strong barrel polynomial has a largest
+image radius beyond which no undistorted point exists, and a division model
+covers `|λ|·r² < 1`; outside, `CameraModel` and `DivisionModel` return `None`,
+and rings there are not detected in the second pass.
 
 ### Self-undistort
 
@@ -66,8 +79,9 @@ x_u = c + (x_d − c) / (1 + λ r²),    r = |x_d − c|,  c = image centre
 ```
 
 1. A first pass detects markers in the image.
-2. λ is found by golden-section search over `lambda_range` (default
-   ±8 × 10⁻⁷). The objective is the homography's reprojection error when at
+2. λ is found by golden-section search over the part of `lambda_range`
+   (default ±8 × 10⁻⁷) whose models map every ring point found in the first
+   pass. The objective is the homography's reprojection error when at
    least `validation_min_markers` (24) markers fit a board homography, and
    otherwise how well each marker's undistorted inner and outer edge points
    fit ellipses.
@@ -103,13 +117,14 @@ the detector looks:
 
 - `Detector::propose` / `propose_with_heatmap` use the detector's own scale
   and return scored centres (and the vote heatmap, an `f32` image of the
-  input's size).
+  input's size). They run one pass, so the scale mode must be `Fixed`; with
+  another they return `DetectError::UnsupportedMode`.
 - `ringgrid::proposal::find_ellipse_centers` and
   `find_ellipse_centers_with_heatmap` take a `ProposalConfig::new(r_min,
   r_max, min_distance)` and work on any image; `propose_with_marker_scale`
   derives the radii from a `MarkerScalePrior`.
 
-In Python, `detector.propose_with_heatmap(image).plot()` draws the heatmap
+In Python, `detector.propose_with_heatmap(image).plot(image=image)` draws the heatmap
 with the proposals (`pip install ringgrid[viz]`).
 
 If markers are missing from the result, check the proposals first: a marker

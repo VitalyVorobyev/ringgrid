@@ -88,6 +88,11 @@ impl TargetLayout {
     ///
     /// Any other schema tag, including the earlier `v4` / `v5`, fails with
     /// [`TargetValidationError::UnsupportedSchema`].
+    ///
+    /// # Errors
+    ///
+    /// [`TargetLoadError`] when `data` is not a valid v6 document (unknown keys
+    /// included) or describes an unusable target.
     pub fn from_json_str(data: &str) -> Result<Self, TargetLoadError> {
         // Dispatch on the tag first so an older file reports its schema, not
         // whichever field the v6 parser happens to trip over.
@@ -103,6 +108,11 @@ impl TargetLayout {
     }
 
     /// Load a target layout from a `ringgrid.target.v6` JSON file.
+    ///
+    /// # Errors
+    ///
+    /// As [`from_json_str`](Self::from_json_str), and when the file cannot be
+    /// read.
     #[cfg(feature = "fs")]
     pub fn from_json_file(path: &Path) -> Result<Self, TargetLoadError> {
         let data = std::fs::read_to_string(path)?;
@@ -116,6 +126,10 @@ impl TargetLayout {
     }
 
     /// Write the canonical `ringgrid.target.v6` JSON representation to disk.
+    ///
+    /// # Errors
+    ///
+    /// The I/O error when the file or its directory cannot be written.
     #[cfg(feature = "fs")]
     pub fn write_json_file(&self, path: &Path) -> Result<(), std::io::Error> {
         if let Some(parent) = path.parent()
@@ -367,6 +381,33 @@ mod tests {
             let ids: Vec<_> = target.cells().iter().map(|c| c.id).collect();
             let reloaded_ids: Vec<_> = reloaded.cells().iter().map(|c| c.id).collect();
             assert_eq!(ids, reloaded_ids, "{path}: ids survive a round-trip");
+        }
+    }
+
+    /// A misspelled or misplaced key fails to load in every section, unit
+    /// codings included; it is never dropped.
+    #[test]
+    fn rejects_unknown_fields_in_every_section() {
+        let coded: serde_json::Value =
+            serde_json::from_str(&TargetLayout::default_hex().to_json_string()).expect("json");
+        let plain: serde_json::Value =
+            serde_json::from_str(&TargetLayout::rect_24x24().to_json_string()).expect("json");
+        for (base, section, key) in [
+            (&coded, "lattice", "cols"),
+            (&coded, "marker", "ring_width_mm"),
+            (&coded, "coding", "code_perod"),
+            (&plain, "lattice", "long_row_cols"),
+            (&plain, "coding", "code_period"),
+            (&plain, "fiducials", "dots_mm"),
+        ] {
+            assert!(TargetLayout::from_json_str(&base.to_string()).is_ok());
+            let mut doc = base.clone();
+            doc[section][key] = serde_json::json!(3);
+            let err = TargetLayout::from_json_str(&doc.to_string())
+                .err()
+                .unwrap_or_else(|| panic!("{section}.{key} must be rejected"))
+                .to_string();
+            assert!(err.contains(key), "names the key {section}.{key}: {err}");
         }
     }
 }

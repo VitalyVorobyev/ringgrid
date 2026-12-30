@@ -647,7 +647,7 @@ dependencies = [
 
 [[package]]
 name = "ringgrid"
-version = "0.20.4"
+version = "0.21.0"
 dependencies = [
  "image",
  "nalgebra",
@@ -664,9 +664,8 @@ dependencies = [
 
 [[package]]
 name = "ringgrid-py"
-version = "0.20.4"
+version = "0.21.0"
 dependencies = [
- "image",
  "numpy",
  "pyo3",
  "ringgrid",

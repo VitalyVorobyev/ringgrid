@@ -42,11 +42,8 @@ pub(super) fn finish(
 
         let start = Instant::now();
         refine(gray, config, mapper, &mut result, residuals.as_deref_mut());
-        // The stage is part of the end-to-end total.
         if let Some(timings) = result.timings.as_mut() {
-            let elapsed_ms = duration_ms(start.elapsed());
-            timings.photometric_ms = elapsed_ms;
-            timings.total_ms += elapsed_ms;
+            timings.photometric_ms = duration_ms(start.elapsed());
         }
     }
     let new_index = super::finalize::apply_output_contract(&mut result, config);
@@ -54,9 +51,7 @@ pub(super) fn finish(
         let start = Instant::now();
         super::joint_center::refine(gray, config, mapper, &mut result);
         if let Some(t) = result.timings.as_mut() {
-            let elapsed = duration_ms(start.elapsed());
-            t.finalize_ms += elapsed;
-            t.total_ms += elapsed;
+            t.finalize_ms += duration_ms(start.elapsed());
         }
     }
     reindex_residuals(residuals, &new_index);

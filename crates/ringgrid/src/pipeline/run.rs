@@ -33,25 +33,21 @@ pub(super) fn run(
     let finalize_start = Instant::now();
     let mut result = super::finalize::run(gray, fit_markers, config, mapper);
     let finalize_elapsed = finalize_start.elapsed();
-    let total_elapsed = total_start.elapsed();
 
     tracing::info!(
         markers_after_fit_decode = fit_marker_count,
         markers_final = result.markers.len(),
         fit_decode_ms = duration_ms(fit_decode_elapsed),
         finalize_ms = duration_ms(finalize_elapsed),
-        total_ms = duration_ms(total_elapsed),
+        total_ms = duration_ms(total_start.elapsed()),
         "pipeline timing summary"
     );
 
-    // Surface the downstream stage split on the result. `proposal_ms` is filled
-    // in by `detect_single_pass`, which owns the proposal stage; the `total_ms`
-    // recorded here covers fit/decode + finalize and is overwritten with the
-    // full end-to-end total by the single-pass caller.
+    // The stages this function runs. The proposal stage is added by the flow
+    // that owns it, and `total_ms` once per call by `detect_into`.
     result.timings = Some(StageTimings {
         fit_decode_ms: duration_ms(fit_decode_elapsed),
         finalize_ms: duration_ms(finalize_elapsed),
-        total_ms: duration_ms(total_elapsed),
         ..StageTimings::default()
     });
 
@@ -61,6 +57,7 @@ pub(super) fn run(
 // ---------------------------------------------------------------------------
 // Pass-2 orchestration (shared by two-pass and self-undistort)
 // ---------------------------------------------------------------------------
+/// The seeded second pass; its timings are the stages of both passes.
 fn run_pass2(
     gray: &GrayImage,
     config: &DetectConfig,
@@ -69,13 +66,17 @@ fn run_pass2(
 ) -> PipelineResult {
     let seed_params = &config.advanced.seed_proposals;
     let proposals = seed_proposals(&pass1.markers, seed_params.max_seeds);
-    run(
+    let mut result = run(
         gray,
         config,
         Some(mapper),
         proposals,
         DetectionSource::SeededPass,
-    )
+    );
+    if let (Some(timings), Some(pass1_timings)) = (result.timings.as_mut(), &pass1.timings) {
+        timings.add_stages(pass1_timings);
+    }
+    result
 }
 
 // ---------------------------------------------------------------------------
@@ -133,6 +134,7 @@ fn detect_into(
     flow: Flow<'_>,
     residuals: ResidualSink<'_>,
 ) -> PipelineResult {
+    let start = Instant::now();
     let (result, mapper) = match flow {
         Flow::SinglePass => (single_pass(gray, config), None),
         Flow::Mapper(mapper) => (with_mapper(gray, config, mapper), Some(mapper)),
@@ -140,7 +142,13 @@ fn detect_into(
         Flow::Tiers(tiers) => (multiscale(gray, config, tiers), None),
         Flow::Adaptive(hint) => (adaptive(gray, config, hint), None),
     };
-    super::photometric::finish(gray, config, mapper, result, residuals)
+    let mut result = super::photometric::finish(gray, config, mapper, result, residuals);
+    // The one place the total is set: the wall clock of the whole call,
+    // whatever passes, tiers and candidates the flow ran.
+    if let Some(timings) = result.timings.as_mut() {
+        timings.total_ms = duration_ms(start.elapsed());
+    }
+    result
 }
 
 // ---------------------------------------------------------------------------
@@ -178,11 +186,10 @@ fn single_pass(gray: &GrayImage, config: &DetectConfig) -> PipelineResult {
         "detect_single_pass timing summary"
     );
 
-    // Complete the stage timings recorded by `run`: add the proposal stage this
-    // function owns and the full end-to-end total (proposal + downstream).
+    // Complete the stage timings recorded by `run` with the proposal stage
+    // this function owns.
     if let Some(timings) = result.timings.as_mut() {
         timings.proposal_ms = duration_ms(proposal_elapsed);
-        timings.total_ms = duration_ms(total_elapsed);
     }
 
     result
@@ -275,17 +282,16 @@ fn multiscale_on(
     config: &DetectConfig,
     tiers: &ScaleTiers,
 ) -> PipelineResult {
-    let total_start = Instant::now();
+    let proposal_start = Instant::now();
     let configs = tier_configs(config, tiers);
     let passes: Vec<ProposalPass> = configs.iter().map(ProposalPass::of).collect();
     let seeds = image.seeds_together(&passes);
-    let proposal_ms = duration_ms(total_start.elapsed());
+    let proposal_ms = duration_ms(proposal_start.elapsed());
 
     let seeded: Vec<SeededTier> = configs.into_iter().zip(seeds).collect();
     let mut result = multiscale_seeded(image.gray(), config, &seeded);
     if let Some(timings) = result.timings.as_mut() {
         timings.proposal_ms += proposal_ms;
-        timings.total_ms = duration_ms(total_start.elapsed());
     }
     result
 }
@@ -309,8 +315,6 @@ fn multiscale_seeded(
     tiers: &[SeededTier],
 ) -> PipelineResult {
     warn_center_correction_without_intrinsics(config, false);
-
-    let total_start = Instant::now();
 
     let per_tier = map_ordered(tiers, |tier| {
         let scale = tier.0.marker_scale();
@@ -352,30 +356,8 @@ fn multiscale_seeded(
 
     let mut result = super::finalize::finalize_postmerge(gray, merged, config, None);
     timings.finalize_ms += duration_ms(finalize_start.elapsed());
-    timings.total_ms = duration_ms(total_start.elapsed());
     result.timings = Some(timings);
     result
-}
-
-/// Select adaptive scale tiers for one image.
-///
-/// When `nominal_diameter_px` is `Some`, skips the scale probe and builds a
-/// two-tier bracket around `[0.5×, 1.5×]` the hint with a small overlap at the
-/// split point.
-///
-/// When `nominal_diameter_px` is `None`, runs scale probing and derives tiers
-/// from dominant radii. Falls back to [`ScaleTiers::four_tier_wide`] when the
-/// probe returns no usable signal.
-pub fn select_adaptive_tiers(gray: &GrayImage, nominal_diameter_px: Option<f32>) -> ScaleTiers {
-    adaptive_tiers(&ProposalImage::new(gray), nominal_diameter_px)
-}
-
-/// [`select_adaptive_tiers`] on a shared proposal image.
-fn adaptive_tiers(image: &ProposalImage<'_>, nominal_diameter_px: Option<f32>) -> ScaleTiers {
-    match nominal_diameter_px {
-        Some(d) => hint_tiers(d),
-        None => probe_tiers(&super::scale_probe::scale_probe(image)),
-    }
 }
 
 /// Two tiers bracketing `[0.5×, 1.5×]` a diameter hint.
@@ -688,7 +670,6 @@ fn adaptive(
     config: &DetectConfig,
     nominal_diameter_px: Option<f32>,
 ) -> PipelineResult {
-    let total_start = Instant::now();
     let mut timings = StageTimings::default();
     // One proposal image for every candidate's tiers and the scale probe.
     let image = ProposalImage::new(gray);
@@ -728,7 +709,6 @@ fn adaptive(
     let join_start = Instant::now();
     super::finalize::join_anchored_candidates(&mut result, results, config);
     timings.finalize_ms += duration_ms(join_start.elapsed());
-    timings.total_ms = duration_ms(total_start.elapsed());
     result.timings = Some(timings);
     result
 }
@@ -845,6 +825,21 @@ mod tests {
         let a = score_from(12, 12, true, 10, 0.6);
         let b = score_from(12, 12, false, 0, 0.0);
         assert!(a.is_better_than(&b));
+    }
+
+    #[test]
+    fn diameter_hint_builds_a_two_tier_bracket() {
+        let tiers = hint_tiers(32.0);
+        let bounds: Vec<[f32; 2]> = tiers
+            .tiers()
+            .iter()
+            .map(|t| [t.prior.diameter_min_px, t.prior.diameter_max_px])
+            .collect();
+        let expected = [[16.0, 33.6], [31.92, 48.0]];
+        assert_eq!(bounds.len(), expected.len());
+        for (got, want) in bounds.iter().zip(expected) {
+            assert!((got[0] - want[0]).abs() < 1e-4 && (got[1] - want[1]).abs() < 1e-4);
+        }
     }
 
     fn candidate_labels(runs: &[(AdaptiveCandidate, CandidateRun)]) -> Vec<&'static str> {

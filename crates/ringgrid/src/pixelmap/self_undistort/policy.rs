@@ -17,10 +17,11 @@ pub(super) fn should_apply_model(
     markers: &[MarkerRecord],
     image_size: [u32; 2],
     config: &SelfUndistortConfig,
+    lambda_range: [f64; 2],
     board: Option<&TargetLayout>,
 ) -> bool {
     passes_primary_gates(candidate, config)
-        && passes_range_edge_gate(candidate.lambda_opt, config)
+        && passes_range_edge_gate(candidate.lambda_opt, lambda_range, config)
         && passes_homography_validation(candidate.lambda_opt, markers, image_size, config, board)
 }
 
@@ -39,19 +40,22 @@ fn passes_primary_gates(candidate: EstimateCandidate, config: &SelfUndistortConf
         && candidate.lambda_opt.abs() >= config.min_lambda_abs
 }
 
-fn passes_range_edge_gate(lambda_opt: f64, config: &SelfUndistortConfig) -> bool {
+/// An optimum at an end of the searched range is not a minimum.
+fn passes_range_edge_gate(
+    lambda_opt: f64,
+    [lo, hi]: [f64; 2],
+    config: &SelfUndistortConfig,
+) -> bool {
     if !config.reject_range_edge {
         return true;
     }
 
-    let lo = config.lambda_range[0].min(config.lambda_range[1]);
-    let hi = config.lambda_range[0].max(config.lambda_range[1]);
-    let span = (hi - lo).abs();
+    let span = hi - lo;
     if span == 0.0 {
         return true;
     }
 
-    let margin = span * config.range_edge_margin_frac.clamp(0.0, 0.49);
+    let margin = span * config.range_edge_margin_frac;
     !((lambda_opt - lo).abs() <= margin || (hi - lambda_opt).abs() <= margin)
 }
 

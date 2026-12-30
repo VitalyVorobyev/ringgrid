@@ -111,6 +111,12 @@ $ ringgrid batch --images imgs --target testdata/board_ringgrid.json --out-dir b
 batch: 1 images, 1 detected, 0 complete -> batch/summary.json
 ```
 
+An image that cannot be read does not stop the batch: the others are
+processed, the summary records the failure, and the command exits with an
+error. Two images with the same stem (`a.png` and `a.jpg`), or one named like
+the summary, would write the same file; that is an error before any image is
+processed.
+
 `summary.json` has one item per image (`board_complete` is that image's
 `board_frame.complete`):
 
@@ -143,7 +149,7 @@ cfg.scale = ringgrid.AdaptiveScale()                            # FixedScale(pri
 cfg.circle_refinement = ringgrid.CircleRefinementMethod.PHOTOMETRIC
 detector = ringgrid.Detector(cfg)                               # or Detector.from_target(target)
 
-result = detector.detect("photo.png")                           # a path or a 2-D uint8 array
+result = detector.detect("photo.png")                           # a path or a uint8 array: gray, RGB or RGBA
 result, diagnostics = detector.detect_with_diagnostics("photo.png")
 result.to_json("result.json")
 result.plot(image="photo.png")                                  # with ringgrid[viz]
@@ -154,20 +160,24 @@ result.plot(image="photo.png")                                  # with ringgrid[
   `write_svg`, `write_png`, `write_dxf`, `render_artifacts`, `page_size_mm`,
   `render_fitted_screen_target`, `to_spec_json`.
 - Detection: `detect`, `detect_with_mapper(image, CameraModel | DivisionModel)`,
-  `detect_with_diagnostics(image, mapper=None)`, `propose`,
-  `propose_with_heatmap`, `adaptive_tiers`. Detection releases the GIL, so
+  `detect_with_diagnostics(image, mapper=None)`, and with a `FixedScale`
+  `propose` and `propose_with_heatmap`. Detection releases the GIL, so
   threads can detect concurrently.
-- Config: the stage sections are top-level properties that return copies;
-  assign a modified copy back ([Configuration](configuration.md#changing-settings)).
+- Config: the stage sections are immutable top-level properties; assign a
+  changed one, made with `dataclasses.replace`
+  ([Configuration](configuration.md#changing-settings)).
+- Plots: `result.plot(image=...)` draws the markers. For a result of
+  `detect_with_mapper`, pass the lens model as `mapper=` to have the ellipses
+  drawn.
 - Results are typed objects mirroring the JSON (`DetectedMarker.grid_coord`
   is a `GridCoord(u, v)` named tuple).
 
 ## C and C++
 
 `crates/ringgrid-c` builds a shared and a static library with a C header
-(`ringgrid.h`) and a header-only C++ wrapper (`ringgrid.hpp`). Everything
-crosses the boundary as JSON strings: targets, config overlays, mappers and
-results.
+(`ringgrid.h`) and a header-only C++ wrapper (`ringgrid.hpp`). Targets,
+config overlays, lens models and results cross the boundary as JSON strings,
+images as a view of your pixels.
 
 ```bash
 cmake -S crates/ringgrid-c -B build -DCMAKE_INSTALL_PREFIX=/your/prefix
@@ -185,27 +195,37 @@ target_link_libraries(app PRIVATE ringgrid::ringgrid)
 ```cpp
 #include "ringgrid.hpp"
 
-ringgrid::Detector detector(target_json);                     // throws ringgrid::Error
-std::string result = detector.detect(pixels, width, height);  // 8-bit grayscale
+ringgrid::Detector detector(target_json);                    // throws ringgrid::Error
+std::string result = detector.detect({pixels, width, height});       // 8-bit gray
+std::string color = detector.detect(
+    {rgb, width, height, ringgrid::PixelFormat::Rgb, bytes_per_row});  // padded rows
 ringgrid::Detector adaptive = ringgrid::Detector::with_config(
     target_json, R"({"scale": {"mode": "adaptive"}})");
-std::string both = adaptive.detect_with_diagnostics(pixels, width, height);
+std::string both = adaptive.detect_with_diagnostics({pixels, width, height});
 // {"result": ..., "diagnostics": ...}
 ```
 
-The C API (`RINGGRID_ABI_VERSION` 2): `ringgrid_detector_new`,
-`ringgrid_detector_with_config`, `ringgrid_detector_update_config`,
-`ringgrid_detector_config_json`, `ringgrid_detector_free`; `ringgrid_detect`,
-`ringgrid_detect_with_mapper`, `ringgrid_detect_with_diagnostics` (each with
-an `_rgba` variant); `ringgrid_propose_with_heatmap` and the
-`ringgrid_heatmap_*` accessors; `ringgrid_default_target_json`,
-`ringgrid_rect_24x24_target_json`, `ringgrid_default_config_json`, the scale
-tier presets; `ringgrid_string_free`, `ringgrid_status_str`,
-`ringgrid_version`, `ringgrid_abi_version`. Every call returns a
-`RinggridStatus`; returned strings are owned by the caller and freed with
-`ringgrid_string_free`. Mappers are
-`{"kind": "camera", ...}` or `{"kind": "division", ...}`
-([Detection Modes](detection-modes.md#known-camera-model)).
+The C API (`RINGGRID_ABI_VERSION` 3):
+
+- Detector: `ringgrid_detector_new`, `ringgrid_detector_with_config`,
+  `ringgrid_detector_update_config`, `ringgrid_detector_config_json`,
+  `ringgrid_detector_free`.
+- Detection: `ringgrid_detect`, `ringgrid_detect_with_mapper`,
+  `ringgrid_detect_with_diagnostics`, `ringgrid_propose_with_heatmap` and the
+  `ringgrid_heatmap_*` accessors. Each takes a `RinggridImage`: data, width,
+  height, bytes per row (0 for packed rows) and pixel format (gray, RGB or
+  RGBA).
+- Errors: a call that can fail returns a `RinggridStatus`;
+  `ringgrid_last_error_message` then says what was wrong, and
+  `ringgrid_status_str` names the status. An unusable config value is reported
+  when the detector is created or updated.
+- Data: `ringgrid_default_target_json`, `ringgrid_rect_24x24_target_json`,
+  `ringgrid_default_config_json`, the scale tier presets, `ringgrid_version`,
+  `ringgrid_abi_version`. Returned strings are owned by the caller and freed
+  with `ringgrid_string_free`, except the two error strings.
+
+Lens models are described in
+[Detection Modes](detection-modes.md#known-camera-model).
 
 ## WebAssembly
 
@@ -214,11 +234,11 @@ npm install @vitavision/ringgrid
 ```
 
 ```js
-import init, { RinggridDetector, default_board_json } from "@vitavision/ringgrid";
+import init, { RinggridDetector, default_target_json } from "@vitavision/ringgrid";
 
 await init();
 const detector = RinggridDetector.with_config(
-  default_board_json(),
+  default_target_json(),
   JSON.stringify({ scale: { mode: "adaptive" } }),   // partial config
 );
 const imageData = ctx.getImageData(0, 0, width, height);
@@ -228,19 +248,23 @@ const result = JSON.parse(detector.detect_rgba(imageData.data, width, height));
 - Detector: `new RinggridDetector(target_json)`,
   `RinggridDetector.with_config(target_json, config_json)`, `update_config`,
   `config_json`, `detect` (grayscale) / `detect_rgba`,
-  `detect_with_diagnostics` / `_rgba` (`{"result", "diagnostics"}`),
+  `detect_with_mapper` / `_rgba` with a
+  [lens model](detection-modes.md#known-camera-model),
+  `detect_with_diagnostics` / `_rgba` (`{"result", "diagnostics"}`, with an
+  optional lens model),
   `propose_with_heatmap` / `_rgba` with `heatmap_f32`, `heatmap_width`,
   `heatmap_height`.
-- Targets: `default_board_json`, `rect_24x24_target_json`,
-  `target_preset_json`, `coded_hex_target_json`, `coded_rect_target_json`
+- Targets: `default_target_json`, `rect_24x24_target_json`,
+  `coded_hex_target_json`, `coded_rect_target_json`
   (with an optional code period), `plain_hex_target_json`,
   `plain_rect_target_json`, `canonical_target_spec_json`,
-  `target_fiducial_dots_mm`, `render_target_bundle_json` (all four formats),
-  `target_page_size_mm`, `render_fitted_screen_target_json`.
+  `target_fiducial_dots_mm`, `render_target_bundle` (all four formats),
+  `target_page_size_mm`, `render_fitted_screen_target`.
 - Config: `default_config_json(target_json)`,
   `scale_tiers_four_tier_wide_json`, `scale_tiers_two_tier_standard_json`.
 
-The build has no file system and no threads, and takes no lens mapper. The
+Every failure throws an `Error` whose `message` names the problem. The build
+has no file system and no threads. The
 JSON Schemas for configs, targets and render options ship in the package's
 `schemas/` directory.
 

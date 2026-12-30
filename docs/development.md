@@ -123,6 +123,7 @@ own (Python: [Local setup](#python-tooling)).
 **WebAssembly.** Build the package:
 
 ```sh
+wasm-pack test --node --release crates/ringgrid-wasm
 wasm-pack build crates/ringgrid-wasm --target web --release
 ```
 

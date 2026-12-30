@@ -3,7 +3,7 @@
 
 Pipeline:
   1) Generate a 3-image synthetic set with low blur (<1 px) and no noise.
-  2) Run detection in four refinement variants.
+  2) Run detection in every refinement variant.
   3) Score each output and write a compact summary.
 """
 
@@ -22,8 +22,7 @@ from rich.table import Table
 ALL_MODES = {
     "none": ["--circle-refine-method", "none"],
     "projective_center": ["--circle-refine-method", "projective-center"],
-    "nl_board_lm": ["--circle-refine-method", "nl-board", "--nl-solver", "lm"],
-    "nl_board_irls": ["--circle-refine-method", "nl-board", "--nl-solver", "irls"],
+    "photometric": ["--circle-refine-method", "photometric"],
 }
 
 ALL_CORRECTIONS = ("none", "external", "self_undistort")

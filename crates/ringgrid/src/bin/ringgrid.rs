@@ -13,6 +13,7 @@
 //! ringgrid example    --list | --name NAME [--out FILE]
 //! ```
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
@@ -48,6 +49,9 @@ enum Command {
     /// Detect markers in a single image.
     Detect(DetectArgs),
     /// Detect markers across every image in a directory.
+    ///
+    /// Exits with an error when any image failed, after processing the rest
+    /// and writing the summary.
     Batch(BatchArgs),
     /// Write or list the built-in example recipes.
     Example(ExampleArgs),
@@ -138,6 +142,10 @@ struct BatchArgs {
     #[arg(long)]
     target: PathBuf,
     /// Directory for per-image `<stem>.json` results (created if absent).
+    ///
+    /// Images that would write the same file (`a.png` and `a.jpg`, or
+    /// `summary.png` and the summary) are an error, reported before any
+    /// image is processed.
     #[arg(long)]
     out_dir: PathBuf,
     /// Aggregate summary path (defaults to `<out_dir>/summary.json`).
@@ -363,6 +371,10 @@ fn run_batch_cmd(args: BatchArgs) -> Result<(), String> {
     if images.is_empty() {
         return Err(format!("no images found in {}", args.images.display()));
     }
+    let summary_path = args
+        .summary
+        .unwrap_or_else(|| args.out_dir.join("summary.json"));
+    let outputs = batch_outputs(&images, &args.out_dir, &summary_path)?;
     std::fs::create_dir_all(&args.out_dir)
         .map_err(|e| format!("{}: {e}", args.out_dir.display()))?;
 
@@ -371,13 +383,8 @@ fn run_batch_cmd(args: BatchArgs) -> Result<(), String> {
     let mut n_ok = 0usize;
     let mut n_complete = 0usize;
     let mut items = Vec::with_capacity(outcomes.len());
-    for outcome in &outcomes {
-        let stem = outcome
-            .image
-            .file_stem()
-            .and_then(|s| s.to_str())
-            .unwrap_or("image");
-        let item = summarize_outcome(outcome, &args.out_dir, stem)?;
+    for (outcome, output) in outcomes.iter().zip(&outputs) {
+        let item = summarize_outcome(outcome, output)?;
         if outcome.result.is_some() {
             n_ok += 1;
         }
@@ -398,9 +405,6 @@ fn run_batch_cmd(args: BatchArgs) -> Result<(), String> {
         "n_complete": n_complete,
         "items": items,
     });
-    let summary_path = args
-        .summary
-        .unwrap_or_else(|| args.out_dir.join("summary.json"));
     let summary_json = serde_json::to_string_pretty(&summary).map_err(|e| e.to_string())?;
     std::fs::write(&summary_path, summary_json)
         .map_err(|e| format!("{}: {e}", summary_path.display()))?;
@@ -410,21 +414,54 @@ fn run_batch_cmd(args: BatchArgs) -> Result<(), String> {
         outcomes.len(),
         summary_path.display()
     );
-    Ok(())
+    match outcomes.len() - n_ok {
+        0 => Ok(()),
+        n_failed => Err(format!(
+            "{n_failed} of {} images failed; the summary says why",
+            outcomes.len()
+        )),
+    }
 }
 
-/// Write one batch outcome's result to `<out_dir>/<stem>.json` and return its
-/// compact summary entry.
-fn summarize_outcome(
-    outcome: &BatchOutcome,
+/// The result file `<out_dir>/<stem>.json` of each image, or an error when
+/// two of them, or one and the summary, are the same file.
+fn batch_outputs(
+    images: &[PathBuf],
     out_dir: &Path,
-    stem: &str,
-) -> Result<serde_json::Value, String> {
+    summary_path: &Path,
+) -> Result<Vec<PathBuf>, String> {
+    // Names that differ in case only are one file on some file systems.
+    let key = |path: &Path| {
+        std::path::absolute(path)
+            .unwrap_or_else(|_| path.to_path_buf())
+            .to_string_lossy()
+            .to_lowercase()
+    };
+    let mut writers = HashMap::from([(key(summary_path), "the summary".to_string())]);
+    let mut outputs = Vec::with_capacity(images.len());
+    for image in images {
+        let mut name = image.file_stem().unwrap_or_default().to_os_string();
+        name.push(".json");
+        let output = out_dir.join(name);
+        let writer = image.display().to_string();
+        if let Some(other) = writers.insert(key(&output), writer.clone()) {
+            return Err(format!(
+                "{other} and {writer} would both be written to {}; rename one of them",
+                output.display()
+            ));
+        }
+        outputs.push(output);
+    }
+    Ok(outputs)
+}
+
+/// Write one batch outcome's result to `path` and return its compact summary
+/// entry.
+fn summarize_outcome(outcome: &BatchOutcome, path: &Path) -> Result<serde_json::Value, String> {
     match &outcome.result {
         Some(result) => {
-            let path = out_dir.join(format!("{stem}.json"));
             let json = serde_json::to_string_pretty(result).map_err(|e| e.to_string())?;
-            std::fs::write(&path, json).map_err(|e| format!("{}: {e}", path.display()))?;
+            std::fs::write(path, json).map_err(|e| format!("{}: {e}", path.display()))?;
             Ok(serde_json::json!({
                 "image": outcome.image.display().to_string(),
                 "ok": true,

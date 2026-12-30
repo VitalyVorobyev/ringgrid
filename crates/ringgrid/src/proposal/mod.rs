@@ -19,10 +19,11 @@
 //!
 //! let image = image::open("photo.png").unwrap().to_luma8();
 //! let config = ProposalConfig::new(5.0, 25.0, 10.0);
-//! let centers = find_ellipse_centers(&image, &config);
+//! let centers = find_ellipse_centers(&image, &config)?;
 //! for c in &centers {
 //!     println!("center at ({:.1}, {:.1}), score={:.1}", c.x, c.y, c.score);
 //! }
+//! # Ok::<(), ringgrid::ConfigError>(())
 //! ```
 
 mod config;
@@ -30,7 +31,11 @@ mod config;
 pub use crate::api::{propose_with_heatmap_and_marker_scale, propose_with_marker_scale};
 pub use config::ProposalConfig;
 
+use std::collections::HashMap;
+
 use image::GrayImage;
+
+use crate::validation::ConfigError;
 
 // ── Public types ─────────────────────────────────────────────────────────
 
@@ -48,6 +53,7 @@ pub struct Proposal {
 /// Proposals together with the vote heatmap for visualization or custom
 /// processing.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[non_exhaustive]
 pub struct ProposalResult {
     /// Image dimensions `[width, height]`.
     pub image_size: [u32; 2],
@@ -63,27 +69,41 @@ pub struct ProposalResult {
 ///
 /// Returns proposals sorted by score (highest first), with all pairs
 /// separated by at least [`ProposalConfig::min_distance`] pixels.
-pub fn find_ellipse_centers(gray: &GrayImage, config: &ProposalConfig) -> Vec<Proposal> {
-    ImageGradient::new(gray).proposals(config)
+///
+/// # Errors
+///
+/// [`ConfigError`] when a field of `config` has a value the proposal stage
+/// cannot use.
+pub fn find_ellipse_centers(
+    gray: &GrayImage,
+    config: &ProposalConfig,
+) -> Result<Vec<Proposal>, ConfigError> {
+    config.validate("")?;
+    Ok(ImageGradient::new(gray).proposals(config))
 }
 
 /// Detect candidate ellipse centers and return the vote heatmap.
 ///
 /// The heatmap is the post-smoothed RSD accumulator in row-major order
 /// with shape `[image_height, image_width]`.
+///
+/// # Errors
+///
+/// As [`find_ellipse_centers`].
 pub fn find_ellipse_centers_with_heatmap(
     gray: &GrayImage,
     config: &ProposalConfig,
-) -> ProposalResult {
-    ImageGradient::new(gray).proposals_with_heatmap(config)
+) -> Result<ProposalResult, ConfigError> {
+    config.validate("")?;
+    Ok(ImageGradient::new(gray).proposals_with_heatmap(config))
 }
 
 // ── Internal: radsym RSD adapter ─────────────────────────────────────────
 
 /// Build RSD radii from the continuous `[r_min, r_max]` range.
 ///
-/// Tests integer radii from `r_min` to `r_max` with stride `step` (clamped to
-/// ≥ 1). `step > 1` subsamples the radius set to cut voting cost roughly
+/// Tests integer radii from `r_min` to `r_max` with stride `step` (at least
+/// 1). `step > 1` subsamples the radius set to cut voting cost roughly
 /// proportionally; the maximum radius is always included so the largest
 /// features still cast votes. The pipeline's `ProposalDownscale` independently
 /// reduces the image (and thus the radii) for large images.
@@ -93,8 +113,7 @@ fn build_radii(r_min: f32, r_max: f32, step: u32) -> Vec<u32> {
     if hi < lo {
         return Vec::new();
     }
-    let step = step.max(1) as usize;
-    let mut radii: Vec<u32> = (lo..=hi).step_by(step).collect();
+    let mut radii: Vec<u32> = (lo..=hi).step_by(step as usize).collect();
     // Keep the top of the range even when the stride skips past it.
     if radii.last() != Some(&hi) {
         radii.push(hi);
@@ -334,27 +353,67 @@ fn extract(response: &radsym::ResponseMap, config: &ProposalConfig) -> Vec<Propo
     // NMS radius: cap at 10 for efficiency
     let nms_radius = (config.min_distance as usize).clamp(1, 10);
 
-    // Initial budget: generous to allow distance suppression to work properly
-    let initial_budget = config.max_candidates.unwrap_or(4096).max(512);
+    // Peaks kept for the distance suppression: more than a small cap asks for,
+    // because the suppression drops some of them.
+    let peak_budget = config.max_candidates.map_or(usize::MAX, |n| n.max(512));
 
     // radsym's `NmsConfig` is `#[non_exhaustive]`; override post-default.
     let mut nms_config = radsym::NmsConfig::default();
     nms_config.radius = nms_radius;
     nms_config.threshold = nms_threshold;
-    nms_config.max_detections = initial_budget;
+    nms_config.max_detections = peak_budget;
 
-    let radsym_proposals = radsym::extract_proposals(response, &nms_config, POLARITY);
-
-    // Apply greedy distance suppression
-    let max_detections = config.max_candidates.unwrap_or(initial_budget);
-    radsym::suppress_proposals_by_distance(&radsym_proposals, config.min_distance, max_detections)
-        .iter()
+    let peaks = radsym::extract_proposals(response, &nms_config, POLARITY)
+        .into_iter()
         .map(|p| Proposal {
             x: p.seed.position.x,
             y: p.seed.position.y,
             score: p.seed.score,
-        })
-        .collect()
+        });
+    suppress_within(
+        peaks,
+        config.min_distance,
+        config.max_candidates.unwrap_or(usize::MAX),
+    )
+}
+
+/// Greedy distance suppression: keep each peak, best first, unless a kept one
+/// is closer than `min_distance`; stop at `max_kept`.
+///
+/// Kept peaks are looked up by grid cell. Without a candidate cap a large
+/// textured image has tens of thousands of peaks, too many to compare all
+/// pairs.
+fn suppress_within(
+    peaks: impl Iterator<Item = Proposal>,
+    min_distance: f32,
+    max_kept: usize,
+) -> Vec<Proposal> {
+    let min_distance_sq = min_distance.max(0.0).powi(2);
+    // Slightly wider than the distance, so that rounding in the division
+    // cannot put two peaks in reach of each other more than one cell apart.
+    let cell_size = (1.001 * min_distance).max(1.0);
+    let cell_of = |p: &Proposal| ((p.x / cell_size) as i32, (p.y / cell_size) as i32);
+    let mut kept_by_cell: HashMap<(i32, i32), Vec<usize>> = HashMap::new();
+    let mut kept: Vec<Proposal> = Vec::new();
+    for peak in peaks {
+        if kept.len() == max_kept {
+            break;
+        }
+        let (cx, cy) = cell_of(&peak);
+        let is_suppressed = (cx - 1..=cx + 1)
+            .flat_map(|x| (cy - 1..=cy + 1).map(move |y| (x, y)))
+            .filter_map(|cell| kept_by_cell.get(&cell))
+            .flatten()
+            .any(|&i| {
+                let (dx, dy) = (peak.x - kept[i].x, peak.y - kept[i].y);
+                dx * dx + dy * dy < min_distance_sq
+            });
+        if !is_suppressed {
+            kept_by_cell.entry((cx, cy)).or_default().push(kept.len());
+            kept.push(peak);
+        }
+    }
+    kept
 }
 
 #[cfg(test)]

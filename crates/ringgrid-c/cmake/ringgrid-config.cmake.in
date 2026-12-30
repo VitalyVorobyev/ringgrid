@@ -25,10 +25,17 @@ if(NOT TARGET ringgrid::ringgrid)
     else()
         # Static archive, or a non-Windows shared object: a single linkable file
         # in lib is both the link-time and (for .so/.dylib) runtime artifact.
-        add_library(ringgrid::ringgrid UNKNOWN IMPORTED)
+        add_library(ringgrid::ringgrid @_rg_kind@ IMPORTED)
         set_target_properties(ringgrid::ringgrid PROPERTIES
             IMPORTED_LOCATION "${_ringgrid_libdir}/${_ringgrid_libfile}"
             INTERFACE_INCLUDE_DIRECTORIES "${RINGGRID_INCLUDE_DIR}")
+        # The library's run-time name: CMake adds its directory to the run path
+        # of the programs that link it.
+        set(_ringgrid_soname "@_rg_soname@")
+        if(_ringgrid_soname)
+            set_target_properties(ringgrid::ringgrid PROPERTIES
+                IMPORTED_SONAME "${_ringgrid_soname}")
+        endif()
     endif()
 
     set(_ringgrid_system_libs "@RINGGRID_SYSTEM_LIBS@")

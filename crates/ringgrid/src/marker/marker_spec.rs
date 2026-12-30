@@ -3,6 +3,8 @@
 //! This is the single source of truth for expected inner/outer geometry in
 //! normalized coordinates (outer radius == 1.0).
 
+use crate::validation::ConfigError;
+
 /// Expected polarity of the radial intensity derivative `dI/dr` at an edge.
 ///
 /// Used by both inner and outer edge estimators to constrain the search
@@ -23,15 +25,32 @@ pub enum GradPolarity {
 #[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
 #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
+#[non_exhaustive]
 pub enum AngularAggregator {
     /// Median across theta responses.
     Median,
     /// Trimmed mean (drops `trim_fraction` on each side).
     TrimmedMean {
-        /// Fraction removed from each tail before averaging; values are clamped to `[0, 0.45]`.
+        /// Fraction removed from each tail before averaging, 0 to 0.45.
         #[cfg_attr(feature = "schemars", schemars(range(min = 0.0, max = 0.45)))]
         trim_fraction: f32,
     },
+}
+
+impl AngularAggregator {
+    /// Check every field; `path` prefixes the names in errors.
+    pub(crate) fn validate(&self, path: &str) -> Result<(), ConfigError> {
+        match *self {
+            Self::Median => Ok(()),
+            Self::TrimmedMean { trim_fraction } => crate::validation::check_range(
+                path,
+                "trimmed_mean.trim_fraction",
+                f64::from(trim_fraction),
+                0.0,
+                0.45,
+            ),
+        }
+    }
 }
 
 /// Marker spec in outer-normalized radius units.
@@ -48,7 +67,7 @@ pub enum AngularAggregator {
 /// the expected (inner_edge / outer_edge) ratio in *outer-normalized* units is:
 ///   r_inner_expected =
 ///       (inner_radius - ring_half_thickness) / (outer_radius + ring_half_thickness)
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
 #[serde(default, deny_unknown_fields)]
 #[non_exhaustive]
@@ -58,6 +77,7 @@ pub struct MarkerSpecConfig {
     #[cfg_attr(feature = "schemars", schemars(extend("readOnly" = true)))]
     pub(crate) r_inner_expected: f32,
     /// Half-width of the inner-edge search window, in outer-normalized radius units (dimensionless), around `r_inner_expected`.
+    #[cfg_attr(feature = "schemars", schemars(range(min = 0.0, max = 1.0)))]
     pub inner_search_halfwidth: f32,
     /// Expected sign of dI/dr at the inner edge.
     pub inner_grad_polarity: GradPolarity,
@@ -65,14 +85,14 @@ pub struct MarkerSpecConfig {
     ///
     /// Same convention as [`OuterEstimationConfig::radial_samples`](crate::config::OuterEstimationConfig::radial_samples), calibrated
     /// independently for the inner estimation stage.
-    #[cfg_attr(feature = "schemars", schemars(range(min = 5)))]
+    #[cfg_attr(feature = "schemars", schemars(range(min = 5, max = crate::validation::MAX_SAMPLES)))]
     pub radial_samples: usize,
     /// Number of theta samples (rays) for inner-scale estimation.
     ///
     /// Unlike the outer estimator (where ray count is set to `edge_sample.n_rays`
     /// at the call site), this value is used directly — the inner scan is not
     /// coupled to the edge-sampling resolution.
-    #[cfg_attr(feature = "schemars", schemars(range(min = 8)))]
+    #[cfg_attr(feature = "schemars", schemars(range(min = 8, max = crate::validation::MAX_SAMPLES)))]
     pub theta_samples: usize,
     /// Aggregator across theta.
     ///
@@ -83,6 +103,7 @@ pub struct MarkerSpecConfig {
     ///
     /// Same convention as [`OuterEstimationConfig::min_theta_coverage`](crate::config::OuterEstimationConfig::min_theta_coverage), calibrated
     /// independently for the inner estimation stage.
+    #[cfg_attr(feature = "schemars", schemars(range(min = 0.0, max = 1.0)))]
     pub min_theta_coverage: f32,
     /// Minimum fraction of theta samples that must agree on the inner edge
     /// location (used as a quality gate).
@@ -94,6 +115,7 @@ pub struct MarkerSpecConfig {
     /// Kept separate from `min_theta_coverage`: "coverage" is about in-bounds
     /// sampling, while "consistency" is about peak agreement.
     #[serde(default = "default_min_theta_consistency")]
+    #[cfg_attr(feature = "schemars", schemars(range(min = 0.0, max = 1.0)))]
     pub min_theta_consistency: f32,
 }
 
@@ -126,8 +148,22 @@ impl Default for MarkerSpecConfig {
 }
 
 impl MarkerSpecConfig {
+    /// Check every field; `path` prefixes the names in errors.
+    pub(crate) fn validate(&self, path: &str) -> Result<(), ConfigError> {
+        use crate::validation::{MAX_SAMPLES, check_count, check_fraction};
+        check_fraction(path, "inner_search_halfwidth", self.inner_search_halfwidth)?;
+        check_count(path, "radial_samples", self.radial_samples, 5, MAX_SAMPLES)?;
+        check_count(path, "theta_samples", self.theta_samples, 8, MAX_SAMPLES)?;
+        self.aggregator.validate(&format!("{path}aggregator."))?;
+        check_fraction(path, "min_theta_coverage", self.min_theta_coverage)?;
+        check_fraction(path, "min_theta_consistency", self.min_theta_consistency)?;
+        Ok(())
+    }
+}
+
+impl MarkerSpecConfig {
     /// Return normalized radial search window around `r_inner_expected`.
-    pub fn search_window(&self) -> [f32; 2] {
+    pub(crate) fn search_window(&self) -> [f32; 2] {
         [
             self.r_inner_expected - self.inner_search_halfwidth,
             self.r_inner_expected + self.inner_search_halfwidth,

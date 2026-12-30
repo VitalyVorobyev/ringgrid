@@ -370,7 +370,7 @@ impl CliGenPresetArgs {
 
 #[derive(Debug, Clone, Args)]
 struct CliGenFromSpecArgs {
-    /// Path to a target spec JSON file (v6, or legacy v5/v4).
+    /// Path to a target spec JSON file (`ringgrid.target.v6`).
     #[arg(long)]
     spec: PathBuf,
 
@@ -622,41 +622,10 @@ struct CliCameraArgs {
 }
 
 #[derive(Debug, Clone, serde::Deserialize)]
-#[serde(default)]
-#[serde(deny_unknown_fields)]
-struct CameraModelJson {
-    intrinsics: ringgrid::CameraIntrinsics,
-    distortion: ringgrid::RadialTangentialDistortion,
-}
-
-impl Default for CameraModelJson {
-    fn default() -> Self {
-        Self {
-            intrinsics: ringgrid::CameraIntrinsics {
-                fx: 0.0,
-                fy: 0.0,
-                cx: 0.0,
-                cy: 0.0,
-            },
-            distortion: ringgrid::RadialTangentialDistortion::default(),
-        }
-    }
-}
-
-impl From<CameraModelJson> for ringgrid::CameraModel {
-    fn from(value: CameraModelJson) -> Self {
-        Self {
-            intrinsics: value.intrinsics,
-            distortion: value.distortion,
-        }
-    }
-}
-
-#[derive(Debug, Clone, serde::Deserialize)]
 #[serde(untagged)]
 enum CameraCalibrationFile {
-    Direct(CameraModelJson),
-    Wrapped { camera: CameraModelJson },
+    Direct(ringgrid::CameraModel),
+    Wrapped { camera: ringgrid::CameraModel },
 }
 
 fn load_camera_model_from_file(path: &std::path::Path) -> CliResult<ringgrid::CameraModel> {
@@ -671,18 +640,9 @@ fn load_camera_model_from_file(path: &std::path::Path) -> CliResult<ringgrid::Ca
         )
         .into()
     })?;
-    let model: ringgrid::CameraModel = match parsed {
-        CameraCalibrationFile::Direct(model) => model.into(),
-        CameraCalibrationFile::Wrapped { camera } => camera.into(),
-    };
-    if !model.intrinsics.is_valid() {
-        return Err(format!(
-            "invalid calibration file {}: fx/fy must be finite and non-zero",
-            path.display()
-        )
-        .into());
-    }
-    Ok(model)
+    Ok(match parsed {
+        CameraCalibrationFile::Direct(camera) | CameraCalibrationFile::Wrapped { camera } => camera,
+    })
 }
 
 impl CliCameraArgs {
@@ -892,8 +852,7 @@ impl CliDetectArgs {
 /// Apply a JSON config-file overlay onto a scale-derived base config.
 ///
 /// Delegates to [`ringgrid::DetectConfig::with_json_overlay`]: recursive merge
-/// onto the serialized base, legacy pre-0.8 key normalization, and target
-/// re-attachment with geometry/scale re-derivation.
+/// onto the serialized base, then target re-attachment with geometry/scale re-derivation.
 fn apply_config_file_overlay(
     config: ringgrid::DetectConfig,
     config_file: &DetectConfigFile,
@@ -972,20 +931,14 @@ fn build_detect_config(
     }
 
     // Outer estimator / decode / scoring tuning options.
-    if let Some(v) = overrides.outer_min_theta_consistency
-        && v.is_finite()
-    {
-        adv.outer_estimation.min_theta_consistency = v.clamp(0.0, 1.0);
+    if let Some(v) = overrides.outer_min_theta_consistency {
+        adv.outer_estimation.min_theta_consistency = v;
     }
-    if let Some(v) = overrides.outer_second_peak_min_rel
-        && v.is_finite()
-    {
-        adv.outer_estimation.second_peak_min_rel = v.clamp(0.0, 1.0);
+    if let Some(v) = overrides.outer_second_peak_min_rel {
+        adv.outer_estimation.second_peak_min_rel = v;
     }
-    if let Some(v) = overrides.outer_size_score_weight
-        && v.is_finite()
-    {
-        adv.outer_fit.size_score_weight = v.clamp(0.0, 1.0);
+    if let Some(v) = overrides.outer_size_score_weight {
+        adv.outer_fit.size_score_weight = v;
     }
 
     // ID correction: CLI --id-correct enables it on top of whatever the config file set.
@@ -1355,7 +1308,7 @@ fn run_detect(args: &CliDetectArgs) -> CliResult<()> {
     let img = image::open(&args.image).map_err(|e| -> CliError {
         format!("Failed to open image {}: {}", args.image.display(), e).into()
     })?;
-    let gray = img.to_luma8();
+    let gray = ringgrid::gray::from_image(img);
     let (w, h) = gray.dimensions();
 
     tracing::info!("Image size: {}x{}", w, h);
@@ -1376,7 +1329,7 @@ fn run_detect(args: &CliDetectArgs) -> CliResult<()> {
 
     let detector = ringgrid::Detector::with_config(config);
     let proposals = if args.include_proposals {
-        let proposals = detector.propose(&gray);
+        let proposals = detector.propose(&gray)?;
         tracing::info!(
             "Proposal diagnostics enabled: {} proposals recorded",
             proposals.len()
@@ -1490,8 +1443,9 @@ struct BenchImageReport {
     file: String,
     width: u32,
     height: u32,
-    /// Proposal (raw center) count — maps to the page's `raw_corners`.
-    raw_corners: usize,
+    /// Proposal (raw center) count of the one proposal pass; `null` with
+    /// `--adaptive`, which has no single pass.
+    raw_corners: Option<usize>,
     /// Total detected markers — maps to the page's `labelled`.
     labelled: usize,
     /// Decoded markers (valid ID) — maps to the page's `markers`.
@@ -1581,11 +1535,15 @@ fn run_bench(args: &CliBenchArgs) -> CliResult<()> {
         let img = image::open(image_path).map_err(|e| -> CliError {
             format!("Failed to open image {}: {}", image_path.display(), e).into()
         })?;
-        let gray = img.to_luma8();
+        let gray = ringgrid::gray::from_image(img);
         let (width, height) = gray.dimensions();
 
         // Proposal count is deterministic; one call matches what detection uses.
-        let raw_corners = detector.propose(&gray).len();
+        let raw_corners = if args.adaptive {
+            None
+        } else {
+            Some(detector.propose(&gray)?.len())
+        };
 
         for _ in 0..args.warmup {
             let _ = detect(&gray);
@@ -1975,7 +1933,7 @@ mod tests {
         let path = write_temp_json_file(
             "flag_free_overlay",
             r#"{
-              "circle_refinement": "None",
+              "circle_refinement": "none",
               "self_undistort": { "lambda_range": [-1e-6, 2e-6], "min_markers": 9 },
               "advanced": {
                 "use_global_filter": false,

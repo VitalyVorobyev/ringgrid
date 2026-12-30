@@ -4,7 +4,8 @@ use crate::target::TargetLayout;
 use super::super::DivisionModel;
 use super::config::SelfUndistortConfig;
 use super::objective::{
-    MarkerEdgeData, collect_marker_edge_data, conic_consistency_objective, homography_self_error_px,
+    MarkerEdgeData, collect_marker_edge_data, conic_consistency_objective,
+    homography_self_error_px, max_feasible_lambda_abs,
 };
 use super::optimizer::golden_section_minimize;
 use super::policy::{EstimateCandidate, should_apply_model};
@@ -30,6 +31,24 @@ struct OptimizationOutcome {
     n_markers_used: usize,
 }
 
+/// The configured search range, limited to the lambdas whose model maps every
+/// observed point. `None` when that leaves nothing to search.
+///
+/// The search only compares objective values, so it must not visit candidates
+/// that have none: with infeasible probes on both sides of a feasible interval
+/// it would walk to an end of the range.
+fn feasible_lambda_range(
+    markers: &[MarkerRecord],
+    image_size: [u32; 2],
+    config: &SelfUndistortConfig,
+) -> Option<[f64; 2]> {
+    let center = [image_size[0] as f64 / 2.0, image_size[1] as f64 / 2.0];
+    let limit = max_feasible_lambda_abs(markers, center);
+    let [lo, hi] = config.lambda_range;
+    let (lo, hi) = (lo.max(-limit), hi.min(limit));
+    (lo <= hi).then_some([lo, hi])
+}
+
 /// Estimate a division-model distortion parameter from detected markers.
 ///
 /// Uses a robust mean of Sampson residuals of fitted inner/outer ellipses:
@@ -37,7 +56,7 @@ struct OptimizationOutcome {
 ///
 /// Returns `None` if fewer than `config.min_markers` have both inner and
 /// outer edge points with sufficient count and homography-based objective is
-/// unavailable.
+/// unavailable, or if no lambda in the search range maps every observed point.
 pub(crate) fn estimate_self_undistort(
     markers: &[MarkerRecord],
     image_size: [u32; 2],
@@ -45,7 +64,8 @@ pub(crate) fn estimate_self_undistort(
     board: Option<&TargetLayout>,
 ) -> Option<SelfUndistortResult> {
     let strategy = select_objective_strategy(markers, image_size, config, board)?;
-    let outcome = optimize_strategy(markers, image_size, config, strategy)?;
+    let lambda_range = feasible_lambda_range(markers, image_size, config)?;
+    let outcome = optimize_strategy(markers, image_size, config, lambda_range, strategy)?;
 
     let candidate = EstimateCandidate {
         lambda_opt: outcome.lambda_opt,
@@ -53,7 +73,7 @@ pub(crate) fn estimate_self_undistort(
         objective_at_lambda: outcome.objective_at_lambda,
     };
 
-    let applied = should_apply_model(candidate, markers, image_size, config, board);
+    let applied = should_apply_model(candidate, markers, image_size, config, lambda_range, board);
 
     Some(SelfUndistortResult {
         model: DivisionModel::centered(outcome.lambda_opt, image_size[0], image_size[1]),
@@ -95,6 +115,7 @@ fn optimize_strategy(
     markers: &[MarkerRecord],
     image_size: [u32; 2],
     config: &SelfUndistortConfig,
+    [lambda_min, lambda_max]: [f64; 2],
     strategy: ObjectiveStrategy<'_>,
 ) -> Option<OptimizationOutcome> {
     let image_center = [image_size[0] as f64 / 2.0, image_size[1] as f64 / 2.0];
@@ -112,8 +133,8 @@ fn optimize_strategy(
                         .map(|v| v.mean_error_px)
                         .unwrap_or(f64::MAX)
                 },
-                config.lambda_range[0],
-                config.lambda_range[1],
+                lambda_min,
+                lambda_max,
                 config.max_evals,
             );
 
@@ -144,8 +165,8 @@ fn optimize_strategy(
                         config.trim_fraction,
                     )
                 },
-                config.lambda_range[0],
-                config.lambda_range[1],
+                lambda_min,
+                lambda_max,
                 config.max_evals,
             );
 

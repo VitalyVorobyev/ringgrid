@@ -6,7 +6,7 @@
 <canvas id="canvas" width="200" height="200"></canvas>
 <pre id="log"></pre>
 <script type="module">
-import init, { RinggridDetector, default_board_json, version } from '../pkg/ringgrid_wasm.js';
+import init, { RinggridDetector, default_target_json, version } from '../pkg/ringgrid_wasm.js';
 
 function log(msg) {
     document.getElementById('log').textContent += msg + '\n';
@@ -17,10 +17,10 @@ async function run() {
     await init();
     log('WASM initialized, version: ' + version());
 
-    const boardJson = default_board_json();
-    log('Board loaded: ' + boardJson.substring(0, 60) + '...');
+    const targetJson = default_target_json();
+    log('Target loaded: ' + targetJson.substring(0, 60) + '...');
 
-    const detector = new RinggridDetector(boardJson);
+    const detector = new RinggridDetector(targetJson);
     log('Detector created');
 
     // Generate a test pattern (checkerboard)

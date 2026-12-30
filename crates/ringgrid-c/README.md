@@ -6,32 +6,42 @@ header-only C++ convenience wrapper, distributed via CMake and vcpkg.
 
 ## Design
 
-A flat C ABI following the JSON-at-the-boundary convention of the Python and
-WASM bindings: targets, configs, and results cross as JSON strings, and pixel
-buffers as raw pointers. The surface is isomorphic to the WASM binding — one
-long-lived detector handle, reused across images.
+A flat C ABI over the Rust `Detector`. Targets, configs, lens models and
+results cross as JSON strings, in the same form as in the Python and WASM
+bindings; images are passed as a pointer to the caller's pixels.
 
 - **Handle:** create a `RinggridDetector*` from a target JSON (optionally with a
-  config) and release it with `ringgrid_detector_free`.
+  config), reuse it across images, and release it with `ringgrid_detector_free`.
+- **Images:** every function that takes an image takes a `const RinggridImage *`:
+  the pixel pointer, the size, the row stride in bytes (0 when rows are packed)
+  and the pixel format (`RINGGRID_PIXEL_FORMAT_GRAY`, `_RGB` or `_RGBA`). The
+  library reads the pixels only during the call.
 - **One detection model:** the detection strategy is configuration, as in the
   Rust `DetectConfig`: `scale` selects `fixed`, `adaptive` or `tiers`, and
   `self_undistort` turns on lens self-calibration. The detect functions differ
-  only in their inputs (a pixel mapper) and outputs (diagnostics).
+  only in their inputs (a lens model) and outputs (diagnostics).
 - **Errors:** every fallible call returns a `RinggridStatus`
-  (`RINGGRID_STATUS_OK == 0`) and writes its payload to an out-parameter.
-  `ringgrid_status_str` describes a code. Panics are caught at the boundary and
-  reported as `RINGGRID_STATUS_ERR_PANIC` (never unwound across FFI).
+  (`RINGGRID_STATUS_OK == 0`) and writes its payload to an out-parameter, which
+  a failing call leaves untouched. After a failure,
+  `ringgrid_last_error_message` says what went wrong in that call: the argument,
+  the key, the value. The message is kept per thread. `ringgrid_status_str`
+  describes the status code itself. A config value outside its range is reported
+  by the call that sets the config, as `RINGGRID_STATUS_ERR_BAD_CONFIG`. Panics
+  are caught at the boundary and reported as `RINGGRID_STATUS_ERR_PANIC`.
 - **Ownership:** every `char*` written to a `char**` out-parameter is heap-owned
-  by the caller — free it with `ringgrid_string_free`. `ringgrid_status_str`
-  returns a static string (never free it). `ringgrid_heatmap_data` returns a
-  pointer borrowed from the handle (never free it; invalidated by the next
-  `propose`/`free`).
+  by the caller — free it with `ringgrid_string_free`. The library owns the
+  rest, so never free it: `ringgrid_status_str` returns a static string,
+  `ringgrid_last_error_message` one that is valid until the next failing call on
+  the thread, and `ringgrid_heatmap_data` a pointer borrowed from the handle,
+  valid until the next `ringgrid_propose_with_heatmap` or
+  `ringgrid_detector_free`.
 - **ABI guard:** `ringgrid_abi_version()` should match the header's
   `RINGGRID_ABI_VERSION`; the C++ wrapper checks this automatically.
 
 The C ABI in `include/ringgrid.h` is the source of truth. `include/ringgrid.hpp`
-is a thin, header-only C++17 RAII layer over it (move-only `ringgrid::Detector`,
-`std::string` results, exceptions).
+is a thin, header-only C++17 RAII layer over it: a move-only
+`ringgrid::Detector`, a `ringgrid::ImageView`, `std::string` results, and a
+`ringgrid::Error` exception whose `what()` is the error message.
 
 **Why a C ABI rather than a C++-first binding (such as the `cxx` crate):** a
 flat `extern "C"` surface is the most stable and most widely consumable
@@ -46,13 +56,16 @@ the C surface needs no mirrored struct layouts. The library builds as both a
 Lifecycle/config: `ringgrid_detector_new` / `_with_config` / `_config_json` /
 `_update_config` / `_free`.
 
-Detection (each with an `_rgba` variant), mirroring the Rust `Detector`:
-`ringgrid_detect`, `ringgrid_detect_with_mapper` (a `MapperSpec` JSON) and
-`ringgrid_detect_with_diagnostics` (its `mapper_json` is NULL or a
-`MapperSpec`; the output is `{"result": ..., "diagnostics": ...}`).
+Detection, mirroring the Rust `Detector`: `ringgrid_detect`,
+`ringgrid_detect_with_mapper` (through a [lens model](#lens-model-json)) and
+`ringgrid_detect_with_diagnostics` (its `lens_json` is NULL or a lens model; the
+output is `{"result": ..., "diagnostics": ...}`).
 
 Proposals: `ringgrid_propose_with_heatmap`, `ringgrid_heatmap_data` /
 `_heatmap_width` / `_heatmap_height`.
+
+Errors and memory: `ringgrid_last_error_message`, `ringgrid_status_str`,
+`ringgrid_string_free`.
 
 Introspection: `ringgrid_version`, `ringgrid_abi_version`,
 `ringgrid_default_target_json`, `ringgrid_rect_24x24_target_json`,
@@ -75,9 +88,22 @@ fields keep their defaults for the target:
 ```
 
 The `ringgrid_scale_tiers_*_json` presets return the `tiers` array in exactly
-that form. A pixel mapper or `self_undistort` needs the `fixed` mode; any other
-combination returns `RINGGRID_STATUS_ERR_DETECT`. `schemas/detect_config.json`
+that form. A lens model or `self_undistort` needs the `fixed` mode, and so does
+`ringgrid_propose_with_heatmap`; any other combination returns `RINGGRID_STATUS_ERR_DETECT`. `schemas/detect_config.json`
 describes every field.
+
+### Lens model JSON
+
+`ringgrid_detect_with_mapper` and `ringgrid_detect_with_diagnostics` take a
+pinhole camera with radial-tangential distortion (omitted distortion
+coefficients are 0) or a division model:
+
+```json
+{ "kind": "camera",
+  "intrinsics": { "fx": 900.0, "fy": 900.0, "cx": 640.0, "cy": 480.0 },
+  "distortion": { "k1": -0.15, "k2": 0.05, "p1": 0.0, "p2": 0.0, "k3": 0.0 } }
+{ "kind": "division", "lambda": -1e-7, "cx": 640.0, "cy": 480.0 }
+```
 
 ### Target JSON
 
@@ -122,7 +148,7 @@ omitted):
 ```
 
 `board_frame` is absent when no marker was labeled. With
-`"circle_refinement": "Photometric"`, `center_source` is
+`"circle_refinement": "photometric"`, `center_source` is
 `{"kind": "photometric", "cov": [[..]], "systematic_px": [..], "blur": {..}}`.
 
 ### Threads
@@ -168,37 +194,75 @@ cmake --install build
 maps `VCPKG_LIBRARY_LINKAGE`). A `pkg-config` file (`ringgrid.pc`) is installed
 for non-CMake consumers.
 
+The installed prefix can be moved: the CMake package and the `pkg-config` file
+locate the library relative to themselves, and the shared library is named
+`@rpath/libringgrid_c.dylib` on macOS and `libringgrid_c.so` on Linux. CMake
+sets the run path of the programs it links; others need the library's directory
+on their run path.
+
 ### C example
 
 ```c
+#include <stdint.h>
+#include <stdio.h>
+
 #include "ringgrid.h"
 
-char *target = NULL;
-ringgrid_default_target_json(&target);
-RinggridDetector *det = NULL;
-ringgrid_detector_new(target, &det);
-ringgrid_string_free(target);
+int print_markers(const uint8_t *pixels, uint32_t width, uint32_t height) {
+    char *target = NULL;
+    char *result = NULL;
+    RinggridDetector *det = NULL;
+    RinggridImage image = {
+        .data = pixels, .width = width, .height = height,
+        .format = RINGGRID_PIXEL_FORMAT_GRAY, /* .row_stride = 0: packed rows */
+    };
 
-char *result = NULL;
-if (ringgrid_detect(det, pixels, width, height, &result) == RINGGRID_STATUS_OK) {
-    /* result is a DetectionResult JSON string */
-    ringgrid_string_free(result);
+    RinggridStatus st = ringgrid_default_target_json(&target);
+    if (st == RINGGRID_STATUS_OK) {
+        st = ringgrid_detector_new(target, &det);
+    }
+    if (st == RINGGRID_STATUS_OK) {
+        st = ringgrid_detect(det, &image, &result);
+    }
+    if (st == RINGGRID_STATUS_OK) {
+        puts(result); /* a DetectionResult JSON string */
+    } else {
+        fprintf(stderr, "ringgrid: %s\n", ringgrid_last_error_message());
+    }
+    ringgrid_string_free(result); /* NULL is a no-op */
+    ringgrid_string_free(target);
+    ringgrid_detector_free(det);
+    return st == RINGGRID_STATUS_OK ? 0 : 1;
 }
-ringgrid_detector_free(det);
 ```
 
 ### C++ example
 
 ```cpp
+#include <cstddef>
+#include <cstdint>
+#include <iostream>
+
 #include "ringgrid.hpp"
 
-ringgrid::Detector det(ringgrid::default_target_json());
-std::string result = det.detect(pixels, width, height);  // throws ringgrid::Error on failure
+void print_markers(const std::uint8_t* rgb, std::uint32_t width, std::uint32_t height,
+                   std::size_t row_stride) {
+    try {
+        const ringgrid::ImageView image(rgb, width, height, ringgrid::PixelFormat::Rgb,
+                                        row_stride);
+        const ringgrid::Detector detector(ringgrid::default_target_json());
+        std::cout << detector.detect(image) << "\n";
 
-// Adaptive scale search, chosen through the config:
-auto adaptive = ringgrid::Detector::with_config(ringgrid::default_target_json(),
-                                                R"({"scale": {"mode": "adaptive"}})");
-std::string combined = adaptive.detect_with_diagnostics(pixels, width, height);
+        // Adaptive scale search, chosen through the config:
+        const auto adaptive = ringgrid::Detector::with_config(
+            ringgrid::default_target_json(), R"({"scale": {"mode": "adaptive"}})");
+        std::cout << adaptive.detect_with_diagnostics(image) << "\n";
+    } catch (const ringgrid::Error& e) {
+        std::cerr << "ringgrid: " << e.what() << "\n";
+    }
+}
 ```
+
+Packed grayscale pixels need no more than `detector.detect({pixels, width, height})`.
 
 See `examples/smoke.c` and `examples/example.cpp` for complete programs.

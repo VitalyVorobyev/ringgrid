@@ -88,7 +88,7 @@ pub(super) fn score_outer_candidate(
     };
     let residual_score = 1.0 / (1.0 + residual);
 
-    let size_weight = size_score_weight.clamp(0.0, 1.0);
+    let size_weight = size_score_weight;
     let remaining = 1.0 - size_weight;
     // Preserve legacy non-size term ratios (0.55 : 0.25 : 0.05 = 0.85 total).
     let scale = remaining / 0.85;

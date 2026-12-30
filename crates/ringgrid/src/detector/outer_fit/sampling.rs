@@ -151,9 +151,8 @@ fn pick_best_radius_on_ray(
     edge_cfg: &EdgeSampleConfig,
     refine_halfwidth_px: f32,
 ) -> Option<f32> {
-    let refine_hw = refine_halfwidth_px.clamp(0.0, 4.0);
-    let refine_step = edge_cfg.r_step.clamp(0.25, 1.0);
-    let n_ref = ((refine_hw / refine_step).ceil() as i32).max(1);
+    let refine_step = edge_cfg.r_step;
+    let n_ref = ((refine_halfwidth_px / refine_step).ceil() as i32).max(1);
 
     let mut best_score = f32::NEG_INFINITY;
     let mut best_r = None::<f32>;
@@ -301,7 +300,7 @@ fn collect_outer_edge_points(
     edge_cfg: &EdgeSampleConfig,
     refine_halfwidth_px: f32,
 ) -> (Vec<[f64; 2]>, Vec<f32>) {
-    let n_t = edge_cfg.n_rays.max(8);
+    let n_t = edge_cfg.n_rays;
     let mut outer_points = Vec::with_capacity(n_t);
     let mut outer_radii = Vec::with_capacity(n_t);
 

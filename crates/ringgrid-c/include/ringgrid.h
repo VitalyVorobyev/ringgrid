@@ -9,20 +9,17 @@
 
 /**
  * The ABI version of this library, bumped on any breaking change to the C
- * surface. Consumers compiled against a header should check it matches
- * [`ringgrid_abi_version`](crate::introspect::ringgrid_abi_version).
- *
- * - 2 (ringgrid 0.20): detection strategy is config (`scale`); the adaptive,
- *   multi-scale and scale-constructor functions are removed and
- *   `ringgrid_detect_with_diagnostics*` take a nullable `mapper_json`.
+ * surface. Consumers compiled against a header should check that it equals
+ * what `ringgrid_abi_version` returns.
  */
-#define RINGGRID_ABI_VERSION 2
+#define RINGGRID_ABI_VERSION 3
 
 /**
  * Result status for every fallible `ringgrid_*` call.
  *
- * `RINGGRID_STATUS_OK` (0) is success; any other value is an error and the
- * call's out-parameter is left untouched.
+ * `RINGGRID_STATUS_OK` (0) is success. Any other value is an error: the
+ * call's out-parameters are left untouched and `ringgrid_last_error_message`
+ * says what went wrong.
  */
 typedef enum {
     /**
@@ -34,17 +31,19 @@ typedef enum {
      */
     RINGGRID_STATUS_ERR_NULL_ARG = 1,
     /**
-     * A JSON argument (target, config, tiers, or mapper) failed to parse.
+     * A JSON argument is not usable: malformed, an unknown key, a value of
+     * the wrong type, or a target or lens model that cannot exist.
      */
     RINGGRID_STATUS_ERR_BAD_JSON = 2,
     /**
-     * Image dimensions were zero, overflowed, or the buffer did not match.
+     * The image is empty, its row stride is shorter than a row, or its pixel
+     * format is unknown.
      */
     RINGGRID_STATUS_ERR_BAD_IMAGE = 3,
     /**
-     * Detection failed: the config asks for a mode combination the detector
-     * does not implement (an `adaptive`/`tiers` scale mode with a mapper or
-     * `self_undistort`, or a mapper with `self_undistort`).
+     * The config asks for a mode combination the detector does not implement:
+     * an `adaptive` or `tiers` scale mode with a lens model, `self_undistort`
+     * or proposal generation, or a lens model with `self_undistort`.
      */
     RINGGRID_STATUS_ERR_DETECT = 4,
     /**
@@ -59,6 +58,11 @@ typedef enum {
      * A Rust panic was caught at the FFI boundary.
      */
     RINGGRID_STATUS_ERR_PANIC = 7,
+    /**
+     * The config is well-formed JSON, but a value is outside its allowed
+     * range.
+     */
+    RINGGRID_STATUS_ERR_BAD_CONFIG = 8,
 } RinggridStatus;
 
 /**
@@ -70,6 +74,62 @@ typedef enum {
  * or synchronize externally.
  */
 typedef struct RinggridDetector RinggridDetector;
+
+/**
+ * Channel layout of a `RinggridImage`: one of the `RINGGRID_PIXEL_FORMAT_*`
+ * constants. Any other value is `RINGGRID_STATUS_ERR_BAD_IMAGE`.
+ */
+typedef uint32_t RinggridPixelFormat;
+
+/**
+ * A caller-owned 8-bit image, row by row from the top. The library only reads
+ * it, and only during the call it is passed to.
+ *
+ * `data` must be readable up to the end of the last row's pixels; the padding
+ * after the last row may be missing. Colour is converted to gray with the
+ * BT.601 weights `(77 R + 150 G + 29 B + 128) >> 8`.
+ *
+ * With the trailing fields left zero, as in `{pixels, width, height}`, it is
+ * a grayscale image without row padding.
+ */
+typedef struct {
+    /**
+     * The first pixel of the top row.
+     */
+    const uint8_t *data;
+    /**
+     * Width in pixels.
+     */
+    uint32_t width;
+    /**
+     * Height in pixels.
+     */
+    uint32_t height;
+    /**
+     * Bytes from the start of one row to the start of the next, or 0 when
+     * rows follow each other without padding.
+     */
+    size_t row_stride;
+    /**
+     * One of the `RINGGRID_PIXEL_FORMAT_*` constants.
+     */
+    RinggridPixelFormat format;
+} RinggridImage;
+
+/**
+ * One gray byte per pixel.
+ */
+#define RINGGRID_PIXEL_FORMAT_GRAY 0
+
+/**
+ * Three bytes per pixel: red, green, blue.
+ */
+#define RINGGRID_PIXEL_FORMAT_RGB 1
+
+/**
+ * Four bytes per pixel: red, green, blue, alpha. Alpha is ignored.
+ */
+#define RINGGRID_PIXEL_FORMAT_RGBA 2
 
 #ifdef __cplusplus
 extern "C" {
@@ -87,93 +147,52 @@ extern "C" {
 void ringgrid_string_free(char *s);
 
 /**
- * Detect markers in an 8-bit grayscale image with the handle's config (its
- * `scale` selects the fixed, adaptive or tiers strategy). Writes a
- * `DetectionResult` JSON string to `out` (owned; free with
- * `ringgrid_string_free`).
+ * Detect markers with the handle's config (its `scale` selects the fixed,
+ * adaptive or tiers strategy). Writes a `DetectionResult` JSON string to `out`
+ * (owned; free with `ringgrid_string_free`).
  *
  * # Safety
- * `handle` must be a live handle; `pixels` must point to at least
- * `width * height` readable bytes; `out` must point to a writable `char*` slot.
+ * `handle` must be a live handle; `image` must point to a `RinggridImage`
+ * whose `data` is readable as described there; `out` must point to a writable
+ * `char*` slot.
  */
 RinggridStatus ringgrid_detect(const RinggridDetector *handle,
-                               const uint8_t *pixels,
-                               uint32_t width,
-                               uint32_t height,
+                               const RinggridImage *image,
                                char **out);
 
 /**
- * Detect markers in an RGBA image (BT.601-converted to grayscale first).
+ * Two-pass detection through a known lens model, `lens_json`:
+ *
+ * - `{"kind": "camera", "intrinsics": {"fx", "fy", "cx", "cy"},
+ *   "distortion": {"k1", "k2", "p1", "p2", "k3"}}` (omitted distortion
+ *   coefficients are 0)
+ * - `{"kind": "division", "lambda", "cx", "cy"}`
+ *
+ * The config's scale must be `fixed` and `self_undistort` unset, else
+ * `RINGGRID_STATUS_ERR_DETECT`.
  *
  * # Safety
- * As [`ringgrid_detect`], but `pixels` must point to `width * height * 4` bytes.
- */
-RinggridStatus ringgrid_detect_rgba(const RinggridDetector *handle,
-                                    const uint8_t *pixels,
-                                    uint32_t width,
-                                    uint32_t height,
-                                    char **out);
-
-/**
- * Two-pass detection through an external pixel mapper (grayscale).
- * `mapper_json` is a `MapperSpec` (`{"kind":"camera",...}` /
- * `{"kind":"division",...}`). The config's scale must be `fixed` and
- * `self_undistort` unset, else `RINGGRID_STATUS_ERR_DETECT`.
- *
- * # Safety
- * As [`ringgrid_detect`]; `mapper_json` must be a valid NUL-terminated C string.
+ * As `ringgrid_detect`; `lens_json` must be a valid NUL-terminated C string.
  */
 RinggridStatus ringgrid_detect_with_mapper(const RinggridDetector *handle,
-                                           const uint8_t *pixels,
-                                           uint32_t width,
-                                           uint32_t height,
-                                           const char *mapper_json,
+                                           const RinggridImage *image,
+                                           const char *lens_json,
                                            char **out);
 
 /**
- * Two-pass detection through an external pixel mapper (RGBA).
+ * Detect markers, writing `{"result": ..., "diagnostics": ...}` to `out`.
+ * `diagnostics.markers` aligns 1:1 with `result.detected_markers`.
+ * `lens_json` is NULL to detect as `ringgrid_detect` does, or a lens model to
+ * detect as `ringgrid_detect_with_mapper` does.
  *
  * # Safety
- * As [`ringgrid_detect_rgba`]; `mapper_json` must be a valid NUL-terminated C string.
- */
-RinggridStatus ringgrid_detect_with_mapper_rgba(const RinggridDetector *handle,
-                                                const uint8_t *pixels,
-                                                uint32_t width,
-                                                uint32_t height,
-                                                const char *mapper_json,
-                                                char **out);
-
-/**
- * Detect markers (grayscale), writing `{"result": ..., "diagnostics": ...}` to
- * `out`. `diagnostics.markers` aligns 1:1 with `result.detected_markers`.
- * `mapper_json` is NULL for [`ringgrid_detect`] semantics, or a `MapperSpec`
- * for [`ringgrid_detect_with_mapper`] semantics.
- *
- * # Safety
- * As [`ringgrid_detect`]; `mapper_json` must be NULL or a valid
- * NUL-terminated C string.
+ * As `ringgrid_detect`; `lens_json` must be NULL or a valid NUL-terminated C
+ * string.
  */
 RinggridStatus ringgrid_detect_with_diagnostics(const RinggridDetector *handle,
-                                                const uint8_t *pixels,
-                                                uint32_t width,
-                                                uint32_t height,
-                                                const char *mapper_json,
+                                                const RinggridImage *image,
+                                                const char *lens_json,
                                                 char **out);
-
-/**
- * Detect markers (RGBA) with diagnostics. See
- * [`ringgrid_detect_with_diagnostics`].
- *
- * # Safety
- * As [`ringgrid_detect_rgba`]; `mapper_json` must be NULL or a valid
- * NUL-terminated C string.
- */
-RinggridStatus ringgrid_detect_with_diagnostics_rgba(const RinggridDetector *handle,
-                                                     const uint8_t *pixels,
-                                                     uint32_t width,
-                                                     uint32_t height,
-                                                     const char *mapper_json,
-                                                     char **out);
 
 /**
  * Create a detector from a target layout JSON string (`ringgrid.target.v6`).
@@ -190,7 +209,8 @@ RinggridStatus ringgrid_detector_new(const char *target_json, RinggridDetector *
  * — so `{"scale": {"mode": "adaptive"}}` selects adaptive detection and
  * `{"scale": {"mode": "fixed", "diameter_min_px": 20, "diameter_max_px": 40}}`
  * a fixed marker-diameter range. A snapshot from
- * `ringgrid_detector_config_json` works too.
+ * `ringgrid_detector_config_json` works too. A value outside its allowed range
+ * is `RINGGRID_STATUS_ERR_BAD_CONFIG`.
  *
  * # Safety
  * `target_json` and `config_json` must be valid NUL-terminated C strings;
@@ -212,6 +232,7 @@ RinggridStatus ringgrid_detector_config_json(const RinggridDetector *handle, cha
 /**
  * Apply a partial config overlay (a JSON object with any subset of config
  * fields; stage tuning nests under `"advanced"`). Only the named leaves change.
+ * When the call fails, the handle keeps its previous config.
  *
  * # Safety
  * `handle` must be a live handle; `overlay_json` must be a valid
@@ -269,7 +290,9 @@ RinggridStatus ringgrid_rect_24x24_target_json(char **out);
 RinggridStatus ringgrid_default_config_json(const char *target_json, char **out);
 
 /**
- * The four-tier-wide scale-tier preset (≈8–220 px) as JSON.
+ * The four-tier-wide scale-tier preset (≈8–220 px) as JSON:
+ * `[{"prior": {...}}, ...]`, the `tiers` value of a
+ * `{"scale": {"mode": "tiers", "tiers": ...}}` config.
  *
  * # Safety
  * `out` must point to a writable `char*` slot.
@@ -277,7 +300,8 @@ RinggridStatus ringgrid_default_config_json(const char *target_json, char **out)
 RinggridStatus ringgrid_scale_tiers_four_tier_wide_json(char **out);
 
 /**
- * The two-tier-standard scale-tier preset (rings of ≈20–66 px) as JSON.
+ * The two-tier-standard scale-tier preset (rings of ≈20–66 px) as JSON, in
+ * the same form.
  *
  * # Safety
  * `out` must point to a writable `char*` slot.
@@ -285,37 +309,23 @@ RinggridStatus ringgrid_scale_tiers_four_tier_wide_json(char **out);
 RinggridStatus ringgrid_scale_tiers_two_tier_standard_json(char **out);
 
 /**
- * Generate proposals with a heatmap (grayscale). The heatmap is cached; read
- * it with `ringgrid_heatmap_data`. Writes proposals + image size to `out`.
+ * Generate proposals with a heatmap. The heatmap is cached in the handle; read
+ * it with `ringgrid_heatmap_data`. Writes `{"image_size": [w, h],
+ * "proposals": [...]}` to `out` (owned; free with `ringgrid_string_free`).
+ * The config's scale must be `fixed`, else `RINGGRID_STATUS_ERR_DETECT`.
  *
  * # Safety
- * `handle` must be a live handle; `pixels` must point to `width*height` bytes;
- * `out` must be a writable `char*` slot.
+ * As `ringgrid_detect`.
  */
 RinggridStatus ringgrid_propose_with_heatmap(RinggridDetector *handle,
-                                             const uint8_t *pixels,
-                                             uint32_t width,
-                                             uint32_t height,
+                                             const RinggridImage *image,
                                              char **out);
-
-/**
- * Generate proposals with a heatmap (RGBA, BT.601-converted).
- *
- * # Safety
- * As [`ringgrid_propose_with_heatmap`], but `pixels` must point to
- * `width*height*4` bytes.
- */
-RinggridStatus ringgrid_propose_with_heatmap_rgba(RinggridDetector *handle,
-                                                  const uint8_t *pixels,
-                                                  uint32_t width,
-                                                  uint32_t height,
-                                                  char **out);
 
 /**
  * Borrow the last heatmap as a `float` buffer of `width*height` values.
  *
  * The pointer written to `out_ptr` is **borrowed** from the handle: it is
- * valid until the next `ringgrid_propose_with_heatmap*` call or
+ * valid until the next `ringgrid_propose_with_heatmap` call or
  * `ringgrid_detector_free`, and must **not** be freed. Returns
  * `RINGGRID_STATUS_ERR_NO_HEATMAP` if no proposal call has run yet.
  *
@@ -325,7 +335,7 @@ RinggridStatus ringgrid_propose_with_heatmap_rgba(RinggridDetector *handle,
  */
 RinggridStatus ringgrid_heatmap_data(const RinggridDetector *handle,
                                      const float **out_ptr,
-                                     uintptr_t *out_len);
+                                     size_t *out_len);
 
 /**
  * Width of the last heatmap (0 if none, or on NULL handle).
@@ -344,13 +354,26 @@ uint32_t ringgrid_heatmap_width(const RinggridDetector *handle);
 uint32_t ringgrid_heatmap_height(const RinggridDetector *handle);
 
 /**
- * Human-readable description of a status code.
+ * Short description of a `RinggridStatus` value, `"unknown status"` for any
+ * other number. For what went wrong in a particular call, see
+ * `ringgrid_last_error_message`.
  *
  * The returned pointer is a static, NUL-terminated string owned by the
  * library — the caller must **not** free it (unlike the owned strings the
  * other entry points return).
  */
-const char *ringgrid_status_str(RinggridStatus status);
+const char *ringgrid_status_str(int status);
+
+/**
+ * What went wrong in the last failed `ringgrid_*` call on this thread, as a
+ * NUL-terminated UTF-8 string: which argument, and for JSON and configs which
+ * key and value. Empty when no call has failed on this thread; never NULL. A
+ * successful call does not clear it, so read it only after a failure.
+ *
+ * The string is owned by the library: do **not** free it. It is valid until
+ * the next failing call on the same thread, or the end of the thread.
+ */
+const char *ringgrid_last_error_message(void);
 
 #ifdef __cplusplus
 }  // extern "C"

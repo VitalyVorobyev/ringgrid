@@ -106,16 +106,8 @@ fn compute_outer_radii_px(markers: &[MarkerRecord]) -> Vec<f64> {
 }
 
 fn build_outer_mul_schedule(config: &IdCorrectionConfig) -> Vec<f64> {
-    let mut out: Vec<f64> = config
-        .auto_search_radius_outer_muls
-        .iter()
-        .copied()
-        .filter(|v| v.is_finite() && *v > 0.0)
-        .collect();
-    if out.is_empty() {
-        out.push(3.2);
-    }
-    out.sort_by(|a, b| a.partial_cmp(b).unwrap_or(Ordering::Equal));
+    let mut out = config.auto_search_radius_outer_muls.clone();
+    out.sort_by(f64::total_cmp);
     out.dedup_by(|a, b| (*a - *b).abs() < 1e-9);
     out
 }
@@ -294,23 +286,13 @@ mod tests {
     }
 
     #[test]
-    fn build_outer_mul_schedule_filters_sorts_and_dedups() {
+    fn build_outer_mul_schedule_sorts_and_dedups() {
         let cfg = IdCorrectionConfig {
-            auto_search_radius_outer_muls: vec![3.5, 2.4, 2.4, -1.0, f64::NAN, 2.9],
+            auto_search_radius_outer_muls: vec![3.5, 2.4, 2.4, 2.9],
             ..IdCorrectionConfig::default()
         };
         let schedule = build_outer_mul_schedule(&cfg);
         assert_eq!(schedule, vec![2.4, 2.9, 3.5]);
-    }
-
-    #[test]
-    fn build_outer_mul_schedule_falls_back_when_empty() {
-        let cfg = IdCorrectionConfig {
-            auto_search_radius_outer_muls: vec![-1.0, 0.0, f64::NAN],
-            ..IdCorrectionConfig::default()
-        };
-        let schedule = build_outer_mul_schedule(&cfg);
-        assert_eq!(schedule, vec![3.2]);
     }
 
     #[test]

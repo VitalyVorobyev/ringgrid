@@ -49,8 +49,6 @@ little below that bound: the default 14–66 px prior detects rings of about
 `ScaleMode::fixed_diameter_px(d)`; for anything else, `Adaptive`. The CLI
 runs `Adaptive` unless `--marker-diameter` is given; `--marker-diameter d`
 means `Fixed` at exactly `d` px, so pass it only when you know the size well.
-`Detector::adaptive_tiers(image, hint)` returns the tiers the adaptive mode
-would build for an image.
 
 Lens handling (an external mapper or self-undistort) works with `Fixed`
 only; combining it with `Adaptive` or `Tiers` is a typed
@@ -86,20 +84,45 @@ TOML), the WebAssembly and C APIs take:
 ```
 
 Every section rejects unknown keys, so a misspelt key is an error rather than
-a silently ignored setting.
+a silently ignored setting. A key you leave out keeps the default of the
+section it belongs to.
 
-In Python the stage sections are top-level properties that return copies;
-assign the modified copy back:
+### Invalid values
+
+`DetectConfig::validate` checks every value and names the first one detection
+cannot use:
+
+```text
+`scale.diameter_min_px` (60) must not exceed `scale.diameter_max_px` (20)
+```
+
+Every detection and proposal call runs the same check and returns
+`DetectError::InvalidConfig`; nothing is clamped or replaced. The rules:
+
+- no number is NaN; fractions lie in 0–1; sizes, distances and thresholds are
+  not negative; an infinite threshold switches its gate off;
+- marker diameters and the adaptive hint lie in 4–4096 px, and the lower
+  bound does not exceed the upper one; a tier list has 1 to 64 tiers;
+- counts that drive work have generous limits, such as 4096 rays or samples
+  and 100 000 RANSAC iterations.
+
+The JSON Schema carries the same ranges.
+
+In Python the stage sections are top-level properties and immutable; assign a
+changed one:
 
 ```python
+from dataclasses import replace
+
 cfg = ringgrid.DetectConfig(target)
 cfg.scale = ringgrid.AdaptiveScale(hint_diameter_px=40.0)
 cfg.circle_refinement = ringgrid.CircleRefinementMethod.PHOTOMETRIC
-decode = cfg.decode
-decode.min_decode_contrast = 0.01
-cfg.decode = decode            # without this line the change is lost
+cfg.decode = replace(cfg.decode, min_decode_contrast=0.01)
 detector = ringgrid.Detector(cfg)
 ```
+
+An unusable value raises `ValueError` when it is assigned, and a misspelt
+setting `AttributeError`.
 
 ### Derived parameters
 
@@ -223,8 +246,9 @@ See [Detection Modes](detection-modes.md).
 ## Parallelism
 
 With the `parallel` cargo feature, independent work runs on rayon's global
-thread pool: the proposal vote, the scale tiers and adaptive candidates, and
-the photometric fits. The pool size comes from `RAYON_NUM_THREADS` (all cores
+thread pool: the proposal vote, the fit and decoding of each proposal, the
+centre corrections, the scale tiers and adaptive candidates, and the
+photometric fits. The pool size comes from `RAYON_NUM_THREADS` (all cores
 by default); there is no config setting. Results are bit-identical to the
 sequential build and do not depend on the thread count.
 
@@ -237,5 +261,6 @@ cargo add ringgrid --features parallel
 ```
 
 On the 720 × 540 test image (12-core machine), a single pass takes about
-30 ms, adaptive detection 46–61 ms, and the photometric stage 0.3–0.45 s
-against 1.3 s on one thread.
+13 ms, adaptive detection 30 ms, and the photometric stage 0.17 s against
+1.3 s on one thread. A 12-megapixel image takes about 0.13 s in a single pass
+and 1.4 s in adaptive mode, which then needs about 2 GB of memory.

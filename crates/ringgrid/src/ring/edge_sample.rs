@@ -1,16 +1,18 @@
 //! Edge sampling primitives shared by ring detection stages.
 
+use crate::validation::ConfigError;
 use image::GrayImage;
 
 use crate::pixelmap::PixelMapper;
 
 /// Configuration for radial edge sampling.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
 #[serde(default, deny_unknown_fields)]
 #[non_exhaustive]
 pub struct EdgeSampleConfig {
     /// Number of radial rays to cast per candidate.
+    #[cfg_attr(feature = "schemars", schemars(range(min = 8, max = crate::validation::MAX_SAMPLES)))]
     pub n_rays: usize,
     /// Maximum sampling radius (pixels).
     /// Derived from the `scale` prior and the target layout (read-only): a value supplied in a config document or overlay is ignored and re-derived.
@@ -22,6 +24,7 @@ pub struct EdgeSampleConfig {
     pub(crate) r_min: f32,
     /// Step size along each ray (pixels).
     #[cfg_attr(feature = "schemars", schemars(extend("x-unit" = "px")))]
+    #[cfg_attr(feature = "schemars", schemars(range(min = 0.25, max = 1.0)))]
     pub r_step: f32,
     /// Absolute noise floor (0 to 1, normalized intensity) of the intensity
     /// rise an outer edge point must sit on (the edge's full ink-to-paper
@@ -32,6 +35,7 @@ pub struct EdgeSampleConfig {
     /// radius past the edge), so a dark, low-contrast or defocused image
     /// passes the same edges as a sharp bright one. The floor only rejects
     /// edges indistinguishable from sensor noise.
+    #[cfg_attr(feature = "schemars", schemars(range(min = 0.0, max = 1.0)))]
     pub min_ring_depth: f32,
     /// Minimum number of rays with a detected ring for a valid candidate.
     pub min_rays_with_ring: usize,
@@ -47,6 +51,17 @@ impl Default for EdgeSampleConfig {
             min_ring_depth: 0.03,
             min_rays_with_ring: 16,
         }
+    }
+}
+
+impl EdgeSampleConfig {
+    /// Check every field; `path` prefixes the names in errors.
+    pub(crate) fn validate(&self, path: &str) -> Result<(), ConfigError> {
+        use crate::validation::{MAX_SAMPLES, check_count, check_fraction, check_range};
+        check_count(path, "n_rays", self.n_rays, 8, MAX_SAMPLES)?;
+        check_range(path, "r_step", f64::from(self.r_step), 0.25, 1.0)?;
+        check_fraction(path, "min_ring_depth", self.min_ring_depth)?;
+        Ok(())
     }
 }
 

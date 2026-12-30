@@ -793,7 +793,7 @@ pub(crate) fn complete_with_h(
     }
 
     let (w, h_img) = gray.dimensions();
-    let image_margin = f64::from(params.image_margin_px.max(0.0));
+    let image_margin = f64::from(params.image_margin_px);
 
     let mut stats = CompletionStats::default();
     let mut tried: HashSet<Coord> = HashSet::new();

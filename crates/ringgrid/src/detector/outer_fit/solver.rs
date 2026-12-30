@@ -10,13 +10,12 @@ pub(super) enum OuterEllipseFitReject {
 }
 
 fn point_thresholds(config: &DetectConfig) -> (usize, usize) {
-    let min_direct_fit_points = config.advanced.outer_fit.min_direct_fit_points.max(6);
-    let min_ransac_points = config
-        .advanced
-        .outer_fit
-        .min_ransac_points
-        .max(min_direct_fit_points);
-    (min_direct_fit_points, min_ransac_points)
+    let outer_fit = &config.advanced.outer_fit;
+    let min_direct_fit_points = outer_fit.min_direct_fit_points;
+    (
+        min_direct_fit_points,
+        outer_fit.min_ransac_points.max(min_direct_fit_points),
+    )
 }
 
 pub(super) fn fit_outer_ellipse_with_reason(

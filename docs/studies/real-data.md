@@ -32,7 +32,7 @@ doc names tiles by file name only and reports aggregates.
 
 | strategy | what runs |
 |---|---|
-| **adaptive** (primary) | the published CLI, `ringgrid detect --target …` without `--marker-diameter`: `Detector::detect_adaptive`, default config |
+| **adaptive** (primary) | the published CLI, `ringgrid detect --target …` without `--marker-diameter`: the adaptive scale mode, default config |
 | adaptive + photometric | the same with `--refine photometric` |
 | A | `ringgrid-dev detect`, single pass, scale prior [20, 56] px |
 | B | single pass, the default prior [14, 66] px |
@@ -40,45 +40,44 @@ doc names tiles by file name only and reports aggregates.
 
 Runtime is wall clock per CLI process (start-up, PNG load, detection, JSON
 write), strategies run one after another on one machine (Apple M4 Pro, release
-build, the `parallel` feature as the CLIs enable it). Concurrent validation
-work increased contention. Use the [interleaved measurements](center-validation.md#runtime-and-real-captures) for timing comparisons.
+build, the `parallel` feature as the CLIs enable it) with nothing else running.
 
 ## Results (102 tiles)
 
 | strategy | decoded IDs | IDs / tile (mean, median) | tiles with 0 IDs | tiles < 10 IDs | top / middle / bottom | runtime / tile (median, max) | total |
 |---|---|---|---|---|---|---|---|
-| **adaptive** | 8238 | 80.8, 99.5 | 0 | 0 | 1526 / 4069 / 2643 | 206 ms, 731 ms | 22.4 s |
-| adaptive + photometric | 8804 | 86.3, 105.5 | 0 | 0 | 1780 / 4146 / 2878 | 752 ms, 1529 ms | 81.3 s |
-| A [20, 56] px | 5890 | 57.8, 85.5 | 42 | 42 | 648 / 3003 / 2239 | 79 ms, 197 ms | 7.8 s |
-| B [14, 66] px | 4905 | 48.1, 71.5 | 40 | 42 | 331 / 2490 / 2084 | 73 ms, 144 ms | 7.4 s |
-| D per strip | 3513 | 34.4, 0 | 58 | 60 | 309 / 1766 / 1438 | 67 ms, 137 ms | 7.0 s |
+| **adaptive** | 8267 | 81.0, 97.5 | 0 | 0 | 1574 / 4057 / 2636 | 38 ms, 274 ms | 4.1 s |
+| adaptive + photometric | 8774 | 86.0, 103 | 0 | 0 | 1777 / 4142 / 2855 | 186 ms, 306 ms | 19.4 s |
+| A [20, 56] px | 5902 | 57.9, 85.5 | 42 | 42 | 670 / 3015 / 2217 | 19 ms, 33 ms | 1.7 s |
+| B [14, 66] px | 4963 | 48.7, 72.5 | 40 | 42 | 345 / 2523 / 2095 | 19 ms, 25 ms | 1.6 s |
+| D per strip | 3550 | 34.8, 0 | 58 | 60 | 317 / 1787 / 1446 | 9 ms, 24 ms | 1.4 s |
 
 Per strip (sum over six cameras):
 
 | strip | adaptive | adaptive + photometric | A | B | D |
 |---|---:|---:|---:|---:|---:|
-| target_1 | 305 | 329 | 0 | 0 | 0 |
-| target_2 | 459 | 495 | 423 | 434 | 434 |
-| target_3 | 600 | 648 | 568 | 558 | 558 |
-| target_4 | 732 | 771 | 662 | 579 | 579 |
-| target_5 | 762 | 803 | 665 | 469 | 469 |
-| target_6 | 210 | 244 | 0 | 0 | 0 |
-| target_8 | 229 | 247 | 0 | 0 | 0 |
-| target_9 | 187 | 217 | 0 | 0 | 0 |
-| target_10 | 238 | 252 | 0 | 0 | 0 |
-| target_11 | 201 | 242 | 0 | 16 | 16 |
-| target_12 | 220 | 238 | 0 | 0 | 0 |
-| target_14 | 707 | 734 | 613 | 498 | 0 |
-| target_16 | 686 | 738 | 595 | 489 | 489 |
-| target_17 | 634 | 666 | 537 | 445 | 0 |
-| target_18 | 739 | 774 | 653 | 498 | 498 |
-| target_19 | 667 | 700 | 593 | 449 | 0 |
-| target_20 | 662 | 706 | 581 | 470 | 470 |
+| target_1 | 303 | 324 | 0 | 0 | 0 |
+| target_2 | 465 | 497 | 419 | 438 | 438 |
+| target_3 | 612 | 641 | 563 | 568 | 568 |
+| target_4 | 736 | 767 | 652 | 582 | 582 |
+| target_5 | 768 | 790 | 651 | 474 | 474 |
+| target_6 | 211 | 242 | 0 | 0 | 0 |
+| target_8 | 228 | 247 | 0 | 0 | 0 |
+| target_9 | 189 | 220 | 0 | 0 | 0 |
+| target_10 | 239 | 262 | 0 | 0 | 0 |
+| target_11 | 192 | 231 | 0 | 15 | 15 |
+| target_12 | 219 | 237 | 0 | 0 | 0 |
+| target_14 | 694 | 721 | 626 | 500 | 0 |
+| target_16 | 685 | 742 | 590 | 493 | 493 |
+| target_17 | 633 | 660 | 543 | 454 | 0 |
+| target_18 | 748 | 792 | 659 | 497 | 497 |
+| target_19 | 668 | 696 | 597 | 459 | 0 |
+| target_20 | 677 | 705 | 602 | 483 | 483 |
 
 - Adaptive finds IDs on every tile. Its weakest three tiles retain 18,
-  22 and 23 IDs. The single-pass strategies have at least 40 empty tiles.
-- Photometric refinement adds 704 IDs (278 top, 131 middle, 295 bottom),
-  including 199 without an inner ellipse, and drops 138. See the
+  22 and 22 IDs. The single-pass strategies have at least 40 empty tiles.
+- Photometric refinement adds 667 IDs (245 top, 123 middle, 299 bottom),
+  including 182 without an inner ellipse, and drops 160. See the
   [centre comparison](center-validation.md#runtime-and-real-captures)
   for the effect of added blur on the same IDs.
 
@@ -88,8 +87,8 @@ There is no ground truth, so these are proxies; none can rule out a wrong ID.
 
 - **No duplicate IDs** within a tile, in any strategy.
 - **No ID disagreements between strategies.** Every ring that adaptive and
-  another strategy both report within 3 px carries the same ID: 8065 pairs
-  (photometric), 5658 (A), 4825 (B), 3454 (D), 0 disagreements.
+  another strategy both report within 3 px carries the same ID: 8105 pairs
+  (photometric), 5690 (A), 4886 (B), 3488 (D), 0 disagreements.
 - **Centre consistency (LOO).** For each decoded marker a homography (board mm
   → image px) is fitted to its 8 nearest decoded neighbours (all within 30 mm),
   using centred coordinates and linear least squares. The residual is
@@ -98,8 +97,8 @@ There is no ground truth, so these are proxies; none can rule out a wrong ID.
 
   | | markers | median | p95 | over 2 px |
   |---|---:|---:|---:|---:|
-  | adaptive | 7813 | 0.37 px | 1.22 px | 31 |
-  | adaptive + photometric | 8519 | 0.21 px | 0.73 px | 10 |
+  | adaptive | 7856 | 0.23 px | 0.79 px | 22 |
+  | adaptive + photometric | 8483 | 0.22 px | 0.75 px | 11 |
 
 - A cubic-warp proxy over 20 neighbours, which absorbs the display's smooth
   curvature, puts the photometric centres at a median 0.047 px
@@ -110,7 +109,7 @@ There is no ground truth, so these are proxies; none can rule out a wrong ID.
 
 ## Known failure modes
 
-1. **Top band.** The top band holds 19 % of the adaptive IDs (1526 of 8238)
+1. **Top band.** The top band holds 19 % of the adaptive IDs (1574 of 8267)
    against 32 % in the bottom band, which is defocused as well. The top band
    also has the lowest contrast (79 against 131 grey levels); contrast and blur
    together are the likely cause (not tested).
@@ -151,7 +150,7 @@ The adaptive strategies are the primary target.
 
 ```sh
 cargo build --release              # builds target/release/ringgrid and ringgrid-dev
-.venv/bin/python tools/run_rtv3d_eval.py          # ≈ 75 s; report: tools/out/rtv3d_eval/report.json
+.venv/bin/python tools/run_rtv3d_eval.py          # ≈ 30 s; report: tools/out/rtv3d_eval/report.json
 .venv/bin/python tools/run_rtv3d_eval.py --strategies adaptive adaptive_photometric
 .venv/bin/python tools/run_rtv3d_eval.py --data-dir <path> --out <dir>
 ```

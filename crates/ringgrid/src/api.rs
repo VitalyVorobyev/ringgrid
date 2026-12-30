@@ -8,7 +8,7 @@
 use image::GrayImage;
 
 use crate::DetectionResult;
-use crate::detector::config::{ScaleMode, ScaleTiers, derive_proposal_config};
+use crate::detector::config::{ScaleMode, derive_proposal_config};
 #[cfg(feature = "study")]
 use crate::detector::photometric_refine::{
     PhotometricResidualMarker, PhotometricStudyOptions, StudySink,
@@ -20,6 +20,7 @@ use crate::pixelmap::PixelMapper;
 use crate::proposal::{Proposal, ProposalConfig, ProposalResult};
 use crate::proposal::{find_ellipse_centers, find_ellipse_centers_with_heatmap};
 use crate::target::TargetLayout;
+use crate::validation::ConfigError;
 
 /// Result, diagnostics and per-marker fit residuals of
 /// [`Detector::detect_with_photometric_residuals`].
@@ -32,10 +33,10 @@ pub type PhotometricResiduals = (
 
 /// Detection-time failures reported by [`Detector`] methods.
 ///
-/// Detection itself is infallible for every built-in lattice × coding
-/// combination; a `Detector` fails only when its configuration asks for a
-/// combination of modes the pipeline does not implement, which it reports
-/// instead of ignoring a setting.
+/// Detection itself does not fail, whatever the image shows. A `Detector`
+/// fails only when its configuration holds a value it cannot use or asks for
+/// a combination of modes the pipeline does not implement; both are reported
+/// instead of being replaced or ignored.
 ///
 /// Supported combinations of [`DetectConfig::scale`] with lens handling:
 ///
@@ -46,23 +47,22 @@ pub type PhotometricResiduals = (
 /// | `Tiers`    | yes              | no           | no               |
 ///
 /// A pixel mapper together with `self_undistort` is rejected in every mode.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 #[non_exhaustive]
 pub enum DetectError {
+    /// A configuration value breaks a rule of [`DetectConfig::validate`].
+    InvalidConfig(ConfigError),
     /// The config's multi-pass scale mode ([`ScaleMode::Adaptive`] or
-    /// [`ScaleMode::Tiers`]) was combined with lens-distortion handling — a
-    /// pixel mapper or [`DetectConfig::self_undistort`].
-    ///
-    /// Distortion-aware detection runs a seeded second pass at the config's
-    /// one scale prior, which the multi-pass modes do not have. Use
-    /// [`ScaleMode::Fixed`] with the expected diameter range for
-    /// distortion-aware detection.
+    /// [`ScaleMode::Tiers`]) was combined with something that needs the one
+    /// scale prior of [`ScaleMode::Fixed`]: a pixel mapper,
+    /// [`DetectConfig::self_undistort`] (both run a seeded second pass at
+    /// that prior) or [`Detector::propose`] (one proposal pass).
     UnsupportedMode {
         /// The scale mode, as its JSON tag (`"adaptive"` or `"tiers"`).
         scale: &'static str,
-        /// The lens handling asked for with it: `"a pixel mapper"` or
-        /// `"self-undistort"`.
-        lens: &'static str,
+        /// What was asked for with it: `"a pixel mapper"`,
+        /// `"self-undistort"` or `"proposal generation"`.
+        request: &'static str,
     },
     /// A pixel mapper was passed while [`DetectConfig::self_undistort`] is
     /// set: two competing distortion models. Pass the mapper or set
@@ -73,10 +73,11 @@ pub enum DetectError {
 impl std::fmt::Display for DetectError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::UnsupportedMode { scale, lens } => write!(
+            Self::InvalidConfig(error) => write!(f, "invalid detector configuration: {error}"),
+            Self::UnsupportedMode { scale, request } => write!(
                 f,
                 "unsupported detection mode: scale mode `{scale}` cannot be combined with \
-                 {lens}; use the `fixed` scale mode for distortion-aware detection"
+                 {request}; use the `fixed` scale mode"
             ),
             Self::ConflictingLensModels => f.write_str(
                 "unsupported detection mode: a pixel mapper and `self_undistort` are two \
@@ -86,7 +87,20 @@ impl std::fmt::Display for DetectError {
     }
 }
 
-impl std::error::Error for DetectError {}
+impl std::error::Error for DetectError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::InvalidConfig(error) => Some(error),
+            Self::UnsupportedMode { .. } | Self::ConflictingLensModels => None,
+        }
+    }
+}
+
+impl From<ConfigError> for DetectError {
+    fn from(error: ConfigError) -> Self {
+        Self::InvalidConfig(error)
+    }
+}
 
 /// Primary detection interface.
 ///
@@ -131,6 +145,7 @@ pub struct Detector {
 impl Detector {
     /// Create a detector for a target layout with the default configuration
     /// ([`DetectConfig::from_target`]).
+    #[must_use]
     pub fn new(target: impl Into<TargetLayout>) -> Self {
         Self {
             config: DetectConfig::from_target(target),
@@ -142,7 +157,10 @@ impl Detector {
     /// The config's scale- and target-derived parameters are re-derived, so
     /// a sub-config replaced wholesale (e.g.
     /// `config.advanced.decode = DecodeConfig::default()`) cannot carry
-    /// parameters derived for another scale or target into detection.
+    /// parameters derived for another scale or target into detection. The
+    /// values are not checked here: an unusable one is reported by every
+    /// detection call, and by [`DetectConfig::validate`].
+    #[must_use]
     pub fn with_config(mut config: DetectConfig) -> Self {
         config.rederive();
         Self { config }
@@ -185,6 +203,7 @@ impl Detector {
     ///
     /// # Errors
     ///
+    /// [`DetectError::InvalidConfig`] when a config value is unusable;
     /// [`DetectError::UnsupportedMode`] when `self_undistort` is set with a
     /// multi-pass scale mode (see [`DetectError`] for the supported
     /// combinations).
@@ -200,6 +219,7 @@ impl Detector {
     ///
     /// # Errors
     ///
+    /// [`DetectError::InvalidConfig`] when a config value is unusable;
     /// [`DetectError::UnsupportedMode`] unless the scale mode is
     /// [`ScaleMode::Fixed`]; [`DetectError::ConflictingLensModels`] when
     /// [`DetectConfig::self_undistort`] is also set.
@@ -218,7 +238,7 @@ impl Detector {
     /// the returned [`DetectionResult`] is identical — and additionally yields
     /// a [`DetectionDiagnostics`] carrying per-marker fit/decode metrics, raw
     /// edge sample points, stage provenance, homography RANSAC statistics and
-    /// stage timings (summed over every tier and adaptive candidate).
+    /// stage timings (summed over every pass, tier and adaptive candidate).
     ///
     /// `diagnostics.markers` is positionally aligned 1:1 with
     /// `result.detected_markers`.
@@ -288,8 +308,16 @@ impl Detector {
     ///
     /// This exposes the detector-backed proposal seeds used by single-pass
     /// detection after spacing-aware post-NMS suppression.
-    pub fn propose(&self, image: &GrayImage) -> Vec<Proposal> {
-        pipeline::proposal_seeds_for_config(image, &self.config)
+    ///
+    /// # Errors
+    ///
+    /// [`DetectError::InvalidConfig`] when a config value is unusable;
+    /// [`DetectError::UnsupportedMode`] unless the scale mode is
+    /// [`ScaleMode::Fixed`]: the multi-pass modes have no single proposal
+    /// pass.
+    pub fn propose(&self, image: &GrayImage) -> Result<Vec<Proposal>, DetectError> {
+        self.check_proposal_mode()?;
+        Ok(pipeline::proposal_seeds_for_config(image, &self.config))
     }
 
     /// Generate pass-1 proposals with the vote heatmap in image coordinates.
@@ -298,25 +326,25 @@ impl Detector {
     /// for thresholding and non-maximum suppression in the proposal stage.
     /// When proposal downscaling is enabled, the heatmap is resampled back into
     /// the original image frame together with the returned proposals.
-    pub fn propose_with_heatmap(&self, image: &GrayImage) -> ProposalResult {
-        pipeline::proposal_result_for_config(image, &self.config)
+    ///
+    /// # Errors
+    ///
+    /// As [`propose`](Self::propose).
+    pub fn propose_with_heatmap(&self, image: &GrayImage) -> Result<ProposalResult, DetectError> {
+        self.check_proposal_mode()?;
+        Ok(pipeline::proposal_result_for_config(image, &self.config))
     }
 
-    /// Return the probe tiers adaptive detection would use for this image.
-    ///
-    /// This helper is useful for debugging and reproducibility:
-    /// - inspect auto-selected tiers before running detection
-    /// - persist exact tiers and replay them with [`ScaleMode::Tiers`]
-    ///
-    /// When `nominal_diameter_px` is `Some`, returns a hint-centered two-tier
-    /// bracket. When `None`, returns probe-selected tiers (or
-    /// [`ScaleTiers::four_tier_wide`] fallback if probing fails).
-    pub fn adaptive_tiers(
-        &self,
-        image: &GrayImage,
-        nominal_diameter_px: Option<f32>,
-    ) -> ScaleTiers {
-        pipeline::select_adaptive_tiers(image, nominal_diameter_px)
+    /// The config is valid and has the one scale prior a proposal pass needs.
+    fn check_proposal_mode(&self) -> Result<(), DetectError> {
+        self.config.validate()?;
+        match self.config.scale() {
+            ScaleMode::Fixed(_) => Ok(()),
+            scale => Err(DetectError::UnsupportedMode {
+                scale: scale.name(),
+                request: "proposal generation",
+            }),
+        }
     }
 
     /// Run the flow the config and `mapper` select.
@@ -329,17 +357,18 @@ impl Detector {
         Ok(self.finish(pipeline::detect(image, &self.config, flow)))
     }
 
-    /// Resolve the config's scale mode and self-undistort setting, with the
+    /// Validate the config, then resolve its scale mode and self-undistort setting, with the
     /// caller's mapper, into the one pipeline flow they select — or the
     /// error saying why the combination is not implemented.
     fn flow<'a>(&'a self, mapper: Option<&'a dyn PixelMapper>) -> Result<Flow<'a>, DetectError> {
+        self.config.validate()?;
         let self_undistort = self.config.self_undistort.as_ref();
         if mapper.is_some() && self_undistort.is_some() {
             return Err(DetectError::ConflictingLensModels);
         }
-        let unsupported = |scale: &ScaleMode, lens| DetectError::UnsupportedMode {
+        let unsupported = |scale: &ScaleMode, request| DetectError::UnsupportedMode {
             scale: scale.name(),
-            lens,
+            request,
         };
         match (self.config.scale(), mapper, self_undistort) {
             (ScaleMode::Fixed(_), None, None) => Ok(Flow::SinglePass),
@@ -367,22 +396,32 @@ impl Detector {
 
 /// Generate pass-1 center proposals using target geometry and an explicit
 /// marker-scale prior.
+///
+/// # Errors
+///
+/// [`ConfigError`] when `marker_scale` is not a usable range.
 pub fn propose_with_marker_scale(
     image: &GrayImage,
     target: &TargetLayout,
     marker_scale: MarkerScalePrior,
-) -> Vec<Proposal> {
+) -> Result<Vec<Proposal>, ConfigError> {
+    marker_scale.validate("marker_scale.")?;
     let config = derive_proposal_config(target, marker_scale, &ProposalConfig::default());
     find_ellipse_centers(image, &config)
 }
 
 /// Generate pass-1 proposals with heatmap using target geometry and an
 /// explicit marker-scale prior.
+///
+/// # Errors
+///
+/// As [`propose_with_marker_scale`].
 pub fn propose_with_heatmap_and_marker_scale(
     image: &GrayImage,
     target: &TargetLayout,
     marker_scale: MarkerScalePrior,
-) -> ProposalResult {
+) -> Result<ProposalResult, ConfigError> {
+    marker_scale.validate("marker_scale.")?;
     let config = derive_proposal_config(target, marker_scale, &ProposalConfig::default());
     find_ellipse_centers_with_heatmap(image, &config)
 }
@@ -390,6 +429,7 @@ pub fn propose_with_heatmap_and_marker_scale(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::detector::config::ScaleTiers;
     use crate::pixelmap::PixelMapper;
 
     struct IdentityMapper;
@@ -472,7 +512,7 @@ mod tests {
             );
             let with_mapper = DetectError::UnsupportedMode {
                 scale: name,
-                lens: "a pixel mapper",
+                request: "a pixel mapper",
             };
             assert_eq!(
                 det.detect_with_mapper(&img, &mapper).unwrap_err(),
@@ -487,7 +527,7 @@ mod tests {
             det.update_config(|cfg| cfg.self_undistort = self_undistort_any());
             let with_su = DetectError::UnsupportedMode {
                 scale: name,
-                lens: "self-undistort",
+                request: "self-undistort",
             };
             assert_eq!(det.detect(&img).unwrap_err(), with_su);
             assert_eq!(
@@ -555,37 +595,6 @@ mod tests {
         assert_eq!(derived(det.config()), derived(&reference));
     }
 
-    #[test]
-    fn detector_adaptive_tiers_fallback_matches_four_tier_wide_on_blank_image() {
-        let det = Detector::with_config(DetectConfig::from_target(TargetLayout::default_hex()));
-        let img = GrayImage::new(200, 200);
-        let tiers = det.adaptive_tiers(&img, None);
-        let expected = ScaleTiers::four_tier_wide();
-        assert_eq!(tiers.tiers().len(), expected.tiers().len());
-        for (got, want) in tiers.tiers().iter().zip(expected.tiers().iter()) {
-            assert_eq!(
-                got.prior.diameter_min_px.to_bits(),
-                want.prior.diameter_min_px.to_bits()
-            );
-            assert_eq!(
-                got.prior.diameter_max_px.to_bits(),
-                want.prior.diameter_max_px.to_bits()
-            );
-        }
-    }
-
-    #[test]
-    fn detector_adaptive_tiers_with_hint_builds_two_tier_bracket() {
-        let det = Detector::with_config(DetectConfig::from_target(TargetLayout::default_hex()));
-        let img = GrayImage::new(200, 200);
-        let tiers = det.adaptive_tiers(&img, Some(32.0));
-        assert_eq!(tiers.tiers().len(), 2);
-        assert!((tiers.tiers()[0].prior.diameter_min_px - 16.0).abs() < 1e-4);
-        assert!((tiers.tiers()[0].prior.diameter_max_px - 33.6).abs() < 1e-4);
-        assert!((tiers.tiers()[1].prior.diameter_min_px - 31.92).abs() < 1e-4);
-        assert!((tiers.tiers()[1].prior.diameter_max_px - 48.0).abs() < 1e-4);
-    }
-
     fn draw_ring_image(
         w: u32,
         h: u32,
@@ -596,14 +605,179 @@ mod tests {
         crate::test_utils::draw_ring_image(w, h, center, outer_radius, inner_radius, 30, 220)
     }
 
+    /// A value detection cannot use is an error from every entry point,
+    /// never an empty result or a silently replaced value.
+    #[test]
+    fn invalid_config_is_reported_by_every_entry_point() {
+        type Edit = fn(&mut DetectConfig);
+        let cases: [(&str, Edit); 12] = [
+            ("min_confidence", |c| c.min_confidence = f32::NAN),
+            ("min_confidence", |c| c.min_confidence = 1.5),
+            ("advanced.proposal.grad_threshold", |c| {
+                c.advanced.proposal.grad_threshold = -0.1;
+            }),
+            ("scale.tiers", |c| {
+                c.set_scale(ScaleMode::Tiers {
+                    tiers: ScaleTiers::new(vec![]),
+                });
+            }),
+            ("scale.tiers[1].prior.diameter_max_px", |c| {
+                c.set_scale(ScaleMode::Tiers {
+                    tiers: ScaleTiers::new(vec![
+                        crate::ScaleTier::new(14.0, 42.0),
+                        crate::ScaleTier::new(36.0, f32::NAN),
+                    ]),
+                });
+            }),
+            ("scale.diameter_min_px", |c| {
+                c.set_scale(ScaleMode::Fixed(MarkerScalePrior::new(f32::NAN, 66.0)));
+            }),
+            ("scale.diameter_min_px", |c| {
+                c.set_scale(ScaleMode::Fixed(MarkerScalePrior::new(66.0, 14.0)));
+            }),
+            ("scale.diameter_min_px", |c| {
+                c.set_scale(ScaleMode::fixed_diameter_px(1.0e9));
+            }),
+            ("scale.hint_diameter_px", |c| {
+                c.set_scale(ScaleMode::Adaptive {
+                    hint_diameter_px: Some(0.0),
+                });
+            }),
+            ("advanced.edge_sample.n_rays", |c| {
+                c.advanced.edge_sample.n_rays = usize::MAX;
+            }),
+            ("advanced.outer_fit.ransac.max_iters", |c| {
+                c.advanced.outer_fit.ransac.max_iters = usize::MAX;
+            }),
+            ("self_undistort.lambda_range[0]", |c| {
+                c.self_undistort = self_undistort_any();
+                if let Some(su) = &mut c.self_undistort {
+                    su.lambda_range = [1.0e-7, -1.0e-7];
+                }
+            }),
+        ];
+        let img = GrayImage::new(64, 64);
+        for (field, edit) in cases {
+            let mut detector = Detector::new(TargetLayout::default_hex());
+            detector.update_config(edit);
+            let expected = detector.config().validate().expect_err(field);
+            assert!(
+                expected.to_string().starts_with(&format!("`{field}`")),
+                "{expected}"
+            );
+            let errors = [
+                detector.detect(&img).unwrap_err(),
+                detector
+                    .detect_with_mapper(&img, &IdentityMapper)
+                    .unwrap_err(),
+                detector.detect_with_diagnostics(&img, None).unwrap_err(),
+                detector.propose(&img).unwrap_err(),
+                detector.propose_with_heatmap(&img).unwrap_err(),
+            ];
+            for error in errors {
+                // `Debug` text: a NaN payload never equals itself.
+                assert_eq!(
+                    format!("{error:?}"),
+                    format!("{:?}", DetectError::InvalidConfig(expected.clone()))
+                );
+            }
+        }
+    }
+
+    /// An infinite threshold switches a gate off and is legal.
+    #[test]
+    fn infinite_thresholds_are_legal() {
+        let mut config = DetectConfig::from_target(TargetLayout::default_hex());
+        config.advanced.inner_fit.max_rms_residual = f64::INFINITY;
+        config.advanced.completion.reproj_gate_px = f32::INFINITY;
+        config.advanced.max_aspect_ratio = f64::INFINITY;
+        config.advanced.inner_fit.min_points = usize::MAX;
+        assert_eq!(config.validate(), Ok(()));
+        config.advanced.completion.reproj_gate_px = f32::NEG_INFINITY;
+        assert!(config.validate().is_err());
+    }
+
+    /// Every usable scale prior derives usable proposal radii, on dense and
+    /// widely spaced targets alike, and a ring of the expected size is found.
+    #[test]
+    fn valid_priors_derive_valid_proposal_radii() {
+        let img = draw_ring_image(128, 128, [64.0, 64.0], 16.0, 8.0);
+        for spacing_mm in [2.05, 3.0, 5.0, 6.0, 10.0, 40.0] {
+            let origin_dots = crate::OriginDots::None;
+            let target = TargetLayout::plain_hex(spacing_mm, 5, 5, 1.0, 0.6, origin_dots).unwrap();
+            for (d_min, d_max) in [(4.0, 4.0), (32.0, 32.0), (14.0, 66.0), (4096.0, 4096.0)] {
+                let prior = MarkerScalePrior::new(d_min, d_max);
+                let config =
+                    DetectConfig::from_target(target.clone()).with_scale(ScaleMode::Fixed(prior));
+                assert_eq!(config.validate(), Ok(()), "{spacing_mm} mm, {prior:?}");
+            }
+            let prior = MarkerScalePrior::from_nominal_diameter_px(32.0);
+            let proposals = propose_with_marker_scale(&img, &target, prior).unwrap();
+            assert!(
+                proposals
+                    .iter()
+                    .any(|p| (p.x - 64.0).hypot(p.y - 64.0) < 2.0),
+                "{spacing_mm} mm: {proposals:?}"
+            );
+        }
+    }
+
+    /// The proposal stage runs one pass at one scale prior.
+    #[test]
+    fn proposals_need_the_fixed_scale_mode() {
+        let img = GrayImage::new(64, 64);
+        for scale in [
+            ScaleMode::Adaptive {
+                hint_diameter_px: None,
+            },
+            ScaleMode::Tiers {
+                tiers: ScaleTiers::two_tier_standard(),
+            },
+        ] {
+            let expected = DetectError::UnsupportedMode {
+                scale: scale.name(),
+                request: "proposal generation",
+            };
+            let detector = Detector::with_config(
+                DetectConfig::from_target(TargetLayout::default_hex()).with_scale(scale),
+            );
+            assert_eq!(detector.propose(&img), Err(expected.clone()));
+            assert_eq!(detector.propose_with_heatmap(&img), Err(expected));
+        }
+    }
+
+    /// The standalone proposal functions apply the detector's rules.
+    #[test]
+    fn standalone_proposals_reject_invalid_configs() {
+        let img = GrayImage::new(64, 64);
+        for config in [
+            ProposalConfig::new(f32::NAN, 10.0, 5.0),
+            ProposalConfig::new(10.0, 5.0, 5.0),
+            ProposalConfig::new(3.0, 1.0e9, 5.0),
+            ProposalConfig::new(3.0, 10.0, -1.0),
+        ] {
+            assert!(find_ellipse_centers(&img, &config).is_err(), "{config:?}");
+            assert!(find_ellipse_centers_with_heatmap(&img, &config).is_err());
+        }
+        let target = TargetLayout::default_hex();
+        let reversed = MarkerScalePrior::new(60.0, 20.0);
+        let error = propose_with_marker_scale(&img, &target, reversed).unwrap_err();
+        assert_eq!(
+            error.to_string(),
+            "`marker_scale.diameter_min_px` (60) must not exceed \
+             `marker_scale.diameter_max_px` (20)"
+        );
+        assert!(propose_with_heatmap_and_marker_scale(&img, &target, reversed).is_err());
+    }
+
     #[test]
     fn detector_propose_is_deterministic() {
         let cfg = DetectConfig::from_target(TargetLayout::default_hex());
         let det = Detector::with_config(cfg);
         let img = draw_ring_image(128, 128, [64.0, 64.0], 24.0, 12.0);
 
-        let p1 = det.propose(&img);
-        let p2 = det.propose(&img);
+        let p1 = det.propose(&img).expect("fixed scale");
+        let p2 = det.propose(&img).expect("fixed scale");
 
         assert!(!p1.is_empty(), "expected at least one proposal");
         assert_eq!(p1.len(), p2.len(), "proposal counts should match");
@@ -664,6 +838,35 @@ mod tests {
         assert!(timings.total_ms >= timings.proposal_ms);
         assert!(timings.total_ms >= timings.fit_decode_ms);
         assert!(timings.total_ms >= timings.finalize_ms);
+    }
+
+    /// A two-pass call reports both passes: the proposal stage runs in the
+    /// first one only, so its time shows the first pass is counted, and the
+    /// passes run one after another, so the stages fit in the total.
+    #[test]
+    fn two_pass_detection_reports_the_time_of_both_passes() {
+        let img = draw_ring_image(256, 256, [128.0, 128.0], 24.0, 12.0);
+        let detector = Detector::new(TargetLayout::default_hex());
+        let mut su_config = DetectConfig::from_target(TargetLayout::default_hex());
+        su_config.self_undistort = self_undistort_any();
+        let self_undistort = Detector::with_config(su_config);
+        let mapper = IdentityMapper;
+        let runs = [
+            (
+                "mapper",
+                detector.detect_with_diagnostics(&img, Some(&mapper)),
+            ),
+            (
+                "self-undistort",
+                self_undistort.detect_with_diagnostics(&img, None),
+            ),
+        ];
+        for (name, run) in runs {
+            let t = run.expect("supported").1.timings.expect("timings");
+            assert!(t.proposal_ms > 0.0, "{name}: {t:?}");
+            let stages = t.proposal_ms + t.fit_decode_ms + t.finalize_ms + t.photometric_ms;
+            assert!(t.total_ms >= stages, "{name}: {t:?}");
+        }
     }
 
     /// Multi-scale and adaptive detection surface timings too: stages summed
@@ -731,8 +934,8 @@ mod tests {
         let detector = Detector::with_config(cfg);
         let img = draw_ring_image(128, 128, [64.0, 64.0], 24.0, 12.0);
 
-        let proposals = detector.propose(&img);
-        let result = detector.propose_with_heatmap(&img);
+        let proposals = detector.propose(&img).expect("fixed scale");
+        let result = detector.propose_with_heatmap(&img).expect("fixed scale");
 
         assert_eq!(proposals, result.proposals);
         assert_eq!(
@@ -753,16 +956,18 @@ mod tests {
             &img,
             &board,
             MarkerScalePrior::from_nominal_diameter_px(32.0),
-        );
-        let detector_out = detector.propose(&img);
+        )
+        .expect("valid prior");
+        let detector_out = detector.propose(&img).expect("fixed scale");
         assert_eq!(free, detector_out);
 
         let free_diag = propose_with_heatmap_and_marker_scale(
             &img,
             &board,
             MarkerScalePrior::from_nominal_diameter_px(32.0),
-        );
-        let detector_diag = detector.propose_with_heatmap(&img);
+        )
+        .expect("valid prior");
+        let detector_diag = detector.propose_with_heatmap(&img).expect("fixed scale");
         assert_eq!(free_diag.proposals, detector_diag.proposals);
         assert_eq!(free_diag.heatmap, detector_diag.heatmap);
     }
@@ -790,8 +995,8 @@ mod tests {
         let detector = Detector::with_config(cfg.clone());
         let img = draw_ring_image(101, 98, [50.0, 49.0], 20.0, 10.0);
 
-        let proposals = detector.propose(&img);
-        let result = detector.propose_with_heatmap(&img);
+        let proposals = detector.propose(&img).expect("fixed scale");
+        let result = detector.propose_with_heatmap(&img).expect("fixed scale");
         let expected = pipeline::proposal_result_for_config(&img, &cfg);
 
         assert_eq!(proposals, expected.proposals);

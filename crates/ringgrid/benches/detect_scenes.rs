@@ -36,7 +36,14 @@ fn bench_large(c: &mut Criterion) {
     group.sample_size(10);
     let detector = Detector::with_config(fixed);
     group.bench_function("propose", |b| {
-        b.iter(|| black_box(detector.propose(black_box(&image)).len()))
+        b.iter(|| {
+            black_box(
+                detector
+                    .propose(black_box(&image))
+                    .expect("fixed scale")
+                    .len(),
+            )
+        })
     });
     for (name, detector) in [
         ("detect", detector),

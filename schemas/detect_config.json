@@ -33,6 +33,7 @@
         "dedup_radius": {
           "default": 6.0,
           "description": "Non-maximum-suppression radius (pixels) used to merge duplicate final markers.",
+          "minimum": 0.0,
           "type": "number",
           "x-unit": "px"
         },
@@ -133,6 +134,7 @@
         "max_aspect_ratio": {
           "default": 3.0,
           "description": "Maximum major/minor axis ratio (`a/b`, dimensionless) of a valid outer ellipse; fits above it are rejected.",
+          "minimum": 1.0,
           "type": "number"
         },
         "outer_estimation": {
@@ -248,7 +250,7 @@
               "additionalProperties": false,
               "properties": {
                 "trim_fraction": {
-                  "description": "Fraction removed from each tail before averaging; values are clamped to `[0, 0.45]`.",
+                  "description": "Fraction removed from each tail before averaging, 0 to 0.45.",
                   "maximum": 0.45,
                   "minimum": 0.0,
                   "type": "number"
@@ -271,17 +273,17 @@
       "description": "Center-correction strategy used after local fits are accepted.",
       "oneOf": [
         {
-          "const": "None",
+          "const": "none",
           "description": "Disable center correction.",
           "type": "string"
         },
         {
-          "const": "ProjectiveCenter",
+          "const": "projective_center",
           "description": "Recover the projective center from the inner and outer conics.\nWith a board homography, jointly refine their common physical center\non the retained markers. Unsupported fits keep the conic estimate.",
           "type": "string"
         },
         {
-          "const": "Photometric",
+          "const": "photometric",
           "description": "Conic recovery, then a per-marker photometric fit of the\nblurred marker pattern for every marker with a board position — a\ndecoded id on a coded target, a lattice label on a plain one — on any\nlattice, whenever the result has a board homography.\n\nThe fit explains the marker's pixels with what the target prints\naround it (the ring annulus, the code sectors of a coded marker, the\nouter edges of the neighbouring markers and any origin dots), seen\nthrough the board homography refined locally, blurred by a fitted\nGaussian PSF, over an affine background. It removes the blur- and\ncode-dependent bias of edge-based centres and reports a 2×2 centre\ncovariance per marker (`PhotometricCenter::cov`) that accounts\nfor spatially correlated fit residuals. Markers it does not refine keep\ntheir projective (or outer-ellipse) centre, see\n`DetectedMarker::center_source`; the diagnostics give every marker a\nphotometric status saying why. The result's homography and its\nRANSAC statistics are then refit from the refined centres. Tuning\nlives in\n`AdvancedDetectConfig::photometric`.\n\n`PhotometricCenter::cov`: crate::PhotometricCenter::cov\n`DetectedMarker::center_source`: crate::DetectedMarker::center_source",
           "type": "string"
         }
@@ -299,6 +301,7 @@
         "image_margin_px": {
           "default": 10.0,
           "description": "Skip attempts whose projected center lies closer than this distance (pixels) to the image boundary.",
+          "minimum": 0.0,
           "type": "number",
           "x-unit": "px"
         },
@@ -314,27 +317,33 @@
         "max_radii_std_ratio": {
           "default": 0.35,
           "description": "Maximum allowed coefficient of variation (std_dev / mean) of per-ray outer\nradii. High scatter indicates inner/outer edge contamination — rays landing on\nthe inner ring inflate the apparent outer radius for some angles. Values above\nthis threshold cause the completion candidate to be rejected.\n\nThe gate is skipped when fewer than 2 rays have valid outer radii or when the\nmean outer radius is below 1 px (degenerate fit).\n\nDefault: `0.35` (35% coefficient of variation).",
+          "minimum": 0.0,
           "type": "number"
         },
         "min_arc_coverage": {
           "default": 0.35,
-          "description": "Minimum arc coverage (fraction of rays, 0 to 1, with both edges found) for a completion candidate to be accepted.",
+          "description": "Minimum arc coverage (fraction of rays, 0 to 1, with an outer edge found) for a completion candidate to be accepted.",
+          "maximum": 1.0,
+          "minimum": 0.0,
           "type": "number"
         },
         "min_fit_confidence": {
           "default": 0.45,
           "description": "Minimum fit confidence (0 to 1) for a completion candidate to be accepted.",
+          "maximum": 1.0,
+          "minimum": 0.0,
           "type": "number"
         },
         "reproj_gate_px": {
           "default": 3.0,
           "description": "Maximum allowed distance (pixels) between the fitted center and the homography-projected board center.",
+          "minimum": 0.0,
           "type": "number",
           "x-unit": "px"
         },
         "require_perfect_decode": {
           "default": false,
-          "description": "Require a decode (an exact match against one of the target's codewords)\nfor a completion marker to be accepted.\n\nWhen homography prediction accuracy is low (e.g. significant lens distortion\nwithout a calibrated mapper), the H-projected seed can be several pixels off.\nUnder those conditions, the geometry gates alone are insufficient; requiring a\nperfect decode provides an independent quality signal that does not depend on H.\n\nDefault: `false` (backward-compatible). Set to `true` for Scheimpflug / high-\ndistortion setups where no calibrated camera model is available.",
+          "description": "Require a decode (an exact match against one of the target's codewords)\nfor a completion marker to be accepted.\n\nWhen homography prediction accuracy is low (e.g. significant lens distortion\nwithout a calibrated mapper), the H-projected seed can be several pixels off.\nUnder those conditions, the geometry gates alone are insufficient; requiring a\nperfect decode provides an independent quality signal that does not depend on H.\n\nDefault: `false`. Set to `true` for Scheimpflug / high-\ndistortion setups where no calibrated camera model is available.",
           "type": "boolean"
         }
       },
@@ -352,30 +361,35 @@
         },
         "min_decode_contrast": {
           "default": 0.03,
-          "description": "Minimum accepted sector-intensity contrast (`max - min`, in normalized 0 to 1 intensity units) before decode; negative values are treated as 0.\nDefault: `0.03` (see the `Default` impl).",
+          "description": "Minimum accepted sector-intensity contrast (`max - min`, in normalized 0 to 1 intensity units) before decode.\nDefault: `0.03` (see the `Default` impl).",
+          "maximum": 1.0,
           "minimum": 0.0,
           "type": "number"
         },
         "n_radial_rings": {
           "default": 3,
           "description": "Number of radial rings to sample within the code band.\nDefault: `3` (see the `Default` impl).",
-          "minimum": 0,
+          "maximum": 64,
+          "minimum": 1,
           "type": "integer"
         },
         "samples_per_sector": {
           "default": 8,
-          "description": "Angular samples per sector. Also the number of sub-sector phases tried\nwhen aligning the sampling grid with the printed sector boundaries\n(phase step `1 / samples_per_sector` sector). Clamped to `[2, 32]`.\nDefault: `8` (see the `Default` impl).",
-          "minimum": 0,
+          "description": "Angular samples per sector. Also the number of sub-sector phases tried\nwhen aligning the sampling grid with the printed sector boundaries\n(phase step `1 / samples_per_sector` sector). 2 to 32: a dense ring\nhas at most 512 samples.\nDefault: `8` (see the `Default` impl).",
+          "maximum": 32,
+          "minimum": 2,
           "type": "integer"
         },
         "threshold_convergence_eps": {
           "default": 0.0001,
           "description": "Convergence epsilon for iterative 2-means threshold refinement.\nStop when `|new_threshold - old_threshold| <= eps`.\nDefault: `1e-4` (see the `Default` impl).",
+          "minimum": 0.0,
           "type": "number"
         },
         "threshold_max_iters": {
           "default": 10,
           "description": "Maximum iterations for iterative 2-means threshold refinement.\nDefault: `10` (see the `Default` impl).",
+          "maximum": 10000,
           "minimum": 0,
           "type": "integer"
         }
@@ -395,12 +409,15 @@
         "min_ring_depth": {
           "default": 0.03,
           "description": "Absolute noise floor (0 to 1, normalized intensity) of the intensity\nrise an outer edge point must sit on (the edge's full ink-to-paper\ntransition along the ray, however wide blur makes it).\n\nThe gate is contrast-relative above this floor: the rise must also be\nat least 0.4 of the ray's own swing (from the marker centre to half a\nradius past the edge), so a dark, low-contrast or defocused image\npasses the same edges as a sharp bright one. The floor only rejects\nedges indistinguishable from sensor noise.",
+          "maximum": 1.0,
+          "minimum": 0.0,
           "type": "number"
         },
         "n_rays": {
           "default": 48,
           "description": "Number of radial rays to cast per candidate.",
-          "minimum": 0,
+          "maximum": 4096,
+          "minimum": 8,
           "type": "integer"
         },
         "r_max": {
@@ -420,6 +437,8 @@
         "r_step": {
           "default": 0.5,
           "description": "Step size along each ray (pixels).",
+          "maximum": 1.0,
+          "minimum": 0.25,
           "type": "number",
           "x-unit": "px"
         }
@@ -458,15 +477,20 @@
             4.2,
             5.0
           ],
-          "description": "Local-scale staged search multipliers (one per recovery pass, sorted ascending).\n\nThe neighbor gate for pair `(i, j)` in each pass is:\n`dist_px(i,j) <= mul * 0.5 * (outer_radius_px_i + outer_radius_px_j)`.\n\nMultiple multipliers produce a staged sweep from tight to loose. A single-element\nVec produces one pass (equivalent to the old `search_radius_outer_mul`).",
+          "description": "Local-scale staged search multipliers (one per recovery pass, sorted ascending).\n\nThe neighbor gate for pair `(i, j)` in each pass is:\n`dist_px(i,j) <= mul * 0.5 * (outer_radius_px_i + outer_radius_px_j)`.\n\nMultiple multipliers produce a staged sweep from tight to loose. A single-element\nVec produces one pass. At least one entry.",
           "items": {
+            "minimum": 0.0,
             "type": "number"
           },
+          "maxItems": 64,
+          "minItems": 1,
           "type": "array"
         },
         "consistency_max_contradiction_frac": {
           "default": 0.5,
           "description": "Maximum allowed fraction (0 to 1) of contradicting neighbor edges in local consistency checks.",
+          "maximum": 1.0,
+          "minimum": 0.0,
           "type": "number"
         },
         "consistency_min_neighbors": {
@@ -484,6 +508,7 @@
         "consistency_outer_mul": {
           "default": 3.2,
           "description": "Neighbor gate for consistency checks: two markers are neighbors when their distance is at most this multiple (dimensionless) of their mean outer radius.",
+          "minimum": 0.0,
           "type": "number"
         },
         "enable": {
@@ -494,6 +519,7 @@
         "h_reproj_gate_px": {
           "default": 30.0,
           "description": "H-reprojection gate (pixels) used by rough-homography fallback\nassignments. Intentionally loose to tolerate significant distortion.",
+          "minimum": 0.0,
           "type": "number",
           "x-unit": "px"
         },
@@ -517,12 +543,15 @@
         "max_iters": {
           "default": 5,
           "description": "Maximum number of iterative correction passes. Default: 5.",
+          "maximum": 10000,
           "minimum": 0,
           "type": "integer"
         },
         "min_vote_weight_frac": {
           "default": 0.55,
           "description": "Minimum fraction (0 to 1) of the total weighted votes the winning candidate must receive. Default: 0.55 (slight majority).",
+          "maximum": 1.0,
+          "minimum": 0.0,
           "type": "number"
         },
         "min_votes": {
@@ -545,6 +574,8 @@
         "seed_min_confidence": {
           "default": 0.7,
           "description": "Minimum marker confidence (0 to 1) for a weak seed: a marker carrying an\nID without its own decode (e.g. kept by inner-as-outer recovery).\nMarkers with their own decode are always strong seeds. Default: 0.7.",
+          "maximum": 1.0,
+          "minimum": 0.0,
           "type": "number"
         },
         "soft_lock_exact_decode": {
@@ -567,33 +598,42 @@
         "k_neighbors": {
           "default": 6,
           "description": "Number of nearest neighbors used to compute the median outer radius.\n\nDefault: `6` (matching the hex-lattice neighbor count). Self is always\nexcluded by passing k+1 to the neighbor function.",
-          "minimum": 0,
+          "minimum": 1,
           "type": "integer"
         },
         "min_theta_consistency": {
           "default": 0.18,
           "description": "Minimum fraction of angular samples (rays) whose radial peak must agree\nwith the selected hypothesis radius during the recovery re-estimation.\n\nLower than the production default (0.35) because blurry outer edges\nscatter per-θ peaks more widely. Default: `0.18`.",
+          "maximum": 1.0,
+          "minimum": 0.0,
           "type": "number"
         },
         "min_theta_coverage": {
           "default": 0.4,
           "description": "Minimum fraction of angular rays with valid (in-bounds) samples during\nthe recovery re-estimation. Default: `0.40`.",
+          "maximum": 1.0,
+          "minimum": 0.0,
           "type": "number"
         },
         "ratio_threshold": {
           "default": 0.75,
           "description": "Neighbor-radius ratio below which a marker is considered anomalous and\na re-fit is attempted.\n\nDefault: `0.75`. Markers with `own_radius / neighbor_median < 0.75` are\nflagged. A value of ~0.64 is expected for an inner-as-outer confusion\n(inner radius ≈ 0.49 × outer radius → ratio = 0.49 / 0.77 ≈ 0.64 when\ninner accounts for the inner/outer ratio of the ring marker geometry).",
+          "maximum": 1.0,
+          "minimum": 0.0,
           "type": "number"
         },
         "refine_halfwidth_px": {
           "default": 2.5,
           "description": "Per-ray radius refinement half-width (pixels) during recovery. Wider\nthan production (1.0 px) to catch the flat-topped derivative peaks that\noccur under blur. Default: `2.5`.",
+          "maximum": 4.0,
+          "minimum": 0.0,
           "type": "number",
           "x-unit": "px"
         },
         "size_gate_tolerance": {
           "default": 0.25,
           "description": "Maximum allowed fractional deviation of the recovered outer radius from\nthe neighbor-median corrected radius: `|r_recovered - r_corrected| /\nr_corrected ≤ size_gate_tolerance`. Prevents the relaxed estimator from\naccepting a re-locked inner-ring fit. Default: `0.25`.",
+          "minimum": 0.0,
           "type": "number"
         }
       },
@@ -606,35 +646,42 @@
         "local_peak_halfwidth_idx": {
           "default": 3,
           "description": "Local half-width, in radius-sample indices, of the search window around the radial hint.",
+          "maximum": 4096,
           "minimum": 0,
           "type": "integer"
         },
         "max_angular_gap_rad": {
           "default": 1.5707963267948966,
           "description": "Maximum allowed angular gap (radians) between consecutive inner edge\npoints. Fits where the largest gap exceeds this are rejected.\n\nDefault: π/2 (90 degrees).",
+          "minimum": 0.0,
           "type": "number",
           "x-unit": "rad"
         },
         "max_center_shift_px": {
           "default": 12.0,
           "description": "Maximum allowed distance (pixels) between the outer-fit and inner-fit centers.",
+          "minimum": 0.0,
           "type": "number",
           "x-unit": "px"
         },
         "max_ratio_abs_error": {
           "default": 0.15,
           "description": "Maximum allowed absolute difference (dimensionless, inner/outer radius ratio) between the recovered scale ratio and the radial hint.",
+          "minimum": 0.0,
           "type": "number"
         },
         "max_rms_residual": {
           "default": 1.0,
           "description": "Maximum accepted RMS Sampson residual (pixels) of the fitted inner ellipse.",
+          "minimum": 0.0,
           "type": "number",
           "x-unit": "px"
         },
         "min_inlier_ratio": {
           "default": 0.5,
           "description": "Minimum accepted inlier fraction (0 to 1) when RANSAC is used; fits below it are rejected.",
+          "maximum": 1.0,
+          "minimum": 0.0,
           "type": "number"
         },
         "min_points": {
@@ -646,6 +693,8 @@
         "miss_confidence_factor": {
           "default": 0.7,
           "description": "Confidence multiplier applied when inner ellipse fit fails or is absent.\n\nInner fit failure is a reliable signal of poor image quality (heavy blur,\ndistortion, or edge contamination). Setting this below 1.0 discounts the\ndecode confidence when the inner ring cannot be fitted, making true markers\nin clear regions easier to separate from false detections.\n\nDefault: 0.7 (30 % confidence reduction on inner-fit miss).",
+          "maximum": 1.0,
+          "minimum": 0.0,
           "type": "number"
         },
         "ransac": {
@@ -660,7 +709,7 @@
         },
         "require_inner_fit": {
           "default": false,
-          "description": "When true, markers are hard-rejected (not just penalized) if the inner\nellipse cannot be fitted. Requires two good ellipses per marker.\n\nDefault: false (backward-compatible).",
+          "description": "When true, markers are hard-rejected (not just penalized) if the inner\nellipse cannot be fitted. Requires two good ellipses per marker.\n\nDefault: false.",
           "type": "boolean"
         }
       },
@@ -672,14 +721,16 @@
       "properties": {
         "diameter_max_px": {
           "default": 66.0,
-          "description": "Maximum expected marker outer diameter in pixels. Raised to `diameter_min_px` when smaller.",
+          "description": "Maximum expected marker outer diameter in pixels, 4 to 4096.",
+          "maximum": 4096.0,
           "minimum": 4.0,
           "type": "number",
           "x-unit": "px"
         },
         "diameter_min_px": {
           "default": 14.0,
-          "description": "Minimum expected marker outer diameter in pixels. Values below 4 px are raised to 4.",
+          "description": "Minimum expected marker outer diameter in pixels, 4 to 4096 and at most `diameter_max_px`.",
+          "maximum": 4096.0,
           "minimum": 4.0,
           "type": "number",
           "x-unit": "px"
@@ -704,16 +755,22 @@
         "inner_search_halfwidth": {
           "default": 0.08,
           "description": "Half-width of the inner-edge search window, in outer-normalized radius units (dimensionless), around `r_inner_expected`.",
+          "maximum": 1.0,
+          "minimum": 0.0,
           "type": "number"
         },
         "min_theta_consistency": {
           "default": 0.25,
           "description": "Minimum fraction of theta samples that must agree on the inner edge\nlocation (used as a quality gate).\n\nSame convention as `OuterEstimationConfig::min_theta_consistency`; the\ninner estimator uses a more permissive default (0.25) than the outer (0.35)\nbecause the inner edge is less anchored to a scale prior.\n\nKept separate from `min_theta_coverage`: \"coverage\" is about in-bounds\nsampling, while \"consistency\" is about peak agreement.",
+          "maximum": 1.0,
+          "minimum": 0.0,
           "type": "number"
         },
         "min_theta_coverage": {
           "default": 0.6,
           "description": "Minimum fraction of theta samples required for a valid estimate.\n\nSame convention as `OuterEstimationConfig::min_theta_coverage`, calibrated\nindependently for the inner estimation stage.",
+          "maximum": 1.0,
+          "minimum": 0.0,
           "type": "number"
         },
         "r_inner_expected": {
@@ -725,12 +782,14 @@
         "radial_samples": {
           "default": 64,
           "description": "Number of radii samples per theta.\n\nSame convention as `OuterEstimationConfig::radial_samples`, calibrated\nindependently for the inner estimation stage.",
+          "maximum": 4096,
           "minimum": 5,
           "type": "integer"
         },
         "theta_samples": {
           "default": 96,
           "description": "Number of theta samples (rays) for inner-scale estimation.\n\nUnlike the outer estimator (where ray count is set to `edge_sample.n_rays`\nat the call site), this value is used directly — the inner scan is not\ncoupled to the edge-sampling resolution.",
+          "maximum": 4096,
           "minimum": 8,
           "type": "integer"
         }
@@ -759,22 +818,29 @@
         "min_theta_consistency": {
           "default": 0.35,
           "description": "Minimum fraction (0 to 1) of theta samples that must agree with the selected peak.\n\nSame convention as `MarkerSpecConfig::min_theta_consistency`; the outer\nestimator uses a stricter default (0.35) than the inner estimator (0.25)\nbecause the outer edge is anchored to a scale prior.",
+          "maximum": 1.0,
+          "minimum": 0.0,
           "type": "number"
         },
         "min_theta_coverage": {
           "default": 0.6,
           "description": "Minimum fraction (0 to 1) of theta samples required for an estimate.\n\nSame convention as `MarkerSpecConfig::min_theta_coverage`, calibrated\nindependently for the outer estimation stage.",
+          "maximum": 1.0,
+          "minimum": 0.0,
           "type": "number"
         },
         "radial_samples": {
           "default": 64,
           "description": "Number of radial samples used to build the aggregated response.\n\nSame convention as `MarkerSpecConfig::radial_samples`, calibrated\nindependently for the outer estimation stage.",
+          "maximum": 4096,
           "minimum": 7,
           "type": "integer"
         },
         "refine_halfwidth_px": {
           "default": 1.0,
           "description": "Per-theta local refinement half-width (pixels) around the chosen radius.",
+          "maximum": 4.0,
+          "minimum": 0.0,
           "type": "number",
           "x-unit": "px"
         },
@@ -788,7 +854,7 @@
         },
         "second_peak_min_rel": {
           "default": 0.85,
-          "description": "Runner-up must be at least this fraction (0 to 1) of the best peak strength; values are clamped to `[0, 1]`.",
+          "description": "Runner-up must be at least this fraction (0 to 1) of the best peak strength.",
           "maximum": 1.0,
           "minimum": 0.0,
           "type": "number"
@@ -803,18 +869,19 @@
         "max_angular_gap_rad": {
           "default": 1.5707963267948966,
           "description": "Maximum allowed angular gap (radians) between consecutive outer edge\npoints. Fits where the largest gap exceeds this are rejected.\n\nDefault: π/2 (90 degrees).",
+          "minimum": 0.0,
           "type": "number",
           "x-unit": "rad"
         },
         "min_direct_fit_points": {
           "default": 6,
-          "description": "Minimum number of sampled edge points required to attempt a direct least-squares ellipse fit.",
-          "minimum": 0,
+          "description": "Minimum number of sampled edge points required to attempt a direct least-squares ellipse fit (at least 6, which an ellipse fit needs).",
+          "minimum": 6,
           "type": "integer"
         },
         "min_ransac_points": {
           "default": 8,
-          "description": "Minimum number of sampled edge points required before RANSAC is attempted.",
+          "description": "Minimum number of sampled edge points for a RANSAC fit; with fewer, the direct fit is used. A value below `min_direct_fit_points` means `min_direct_fit_points`.",
           "minimum": 0,
           "type": "integer"
         },
@@ -830,7 +897,7 @@
         },
         "size_score_weight": {
           "default": 0.15,
-          "description": "Relative weight of size agreement in outer-hypothesis scoring.\n\nThe score combines decode quality, fit support, size agreement, and\nresidual quality. This weight controls the size-agreement term and is\nnormalized with the other terms at runtime.\n\nDefault: `0.15` (preserves legacy behavior).",
+          "description": "Relative weight of size agreement in outer-hypothesis scoring.\n\nThe score combines decode quality, fit support, size agreement, and\nresidual quality. This weight controls the size-agreement term and is\nnormalized with the other terms at runtime.\n\nDefault: `0.15`.",
           "maximum": 1.0,
           "minimum": 0.0,
           "type": "number"
@@ -844,7 +911,8 @@
       "properties": {
         "center_floor_rel": {
           "default": 0.0015,
-          "description": "Per-axis standard deviation of the centre error the fit cannot see,\nas a fraction of the marker's outer radius in pixels; added\nisotropically (in quadrature) to every photometric\n`PhotometricCenter::cov`.\n\nOn real captures sharp photometric centres scatter 1.6–2.6× more\nthan the fit's covariance states, while on synthetic scenes the\ncovariance is honest at every blur. The excess is proportional to\nthe marker's size: ≈ 0.0017 of the outer radius on displayed-target\ncaptures, for coded and plain markers of 8–25 px radius in the same\nimages. It is not pixel noise and not a placement error of the\ntarget's markers (it does not repeat between cameras); its cause is\nnot identified, so the value is empirical. It matters only for sharp\nmarkers; on blurred ones the fit's own covariance dominates. Range\n`0` (the fit's covariance alone: synthetic images, or a target\nmeasured to be better) to about `0.005`; a negative value is treated\nas `0`. Default: `0.0015`.",
+          "description": "Per-axis standard deviation of the centre error the fit cannot see,\nas a fraction of the marker's outer radius in pixels; added\nisotropically (in quadrature) to every photometric\n`PhotometricCenter::cov`.\n\nOn real captures sharp photometric centres scatter 1.6–2.6× more\nthan the fit's covariance states, while on synthetic scenes the\ncovariance is honest at every blur. The excess is proportional to\nthe marker's size: ≈ 0.0017 of the outer radius on displayed-target\ncaptures, for coded and plain markers of 8–25 px radius in the same\nimages. It is not pixel noise and not a placement error of the\ntarget's markers (it does not repeat between cameras); its cause is\nnot identified, so the value is empirical. It matters only for sharp\nmarkers; on blurred ones the fit's own covariance dominates. Range\n`0` (the fit's covariance alone: synthetic images, or a target\nmeasured to be better) to about `0.005`. Default: `0.0015`.",
+          "maximum": 1.0,
           "minimum": 0.0,
           "type": "number"
         },
@@ -856,6 +924,7 @@
         "max_correction_shift_px": {
           "default": null,
           "description": "Maximum distance (pixels) between the photometric centre and the\ncentre it starts from; larger moves are rejected and the marker keeps\nits previous centre. The fit is anchored by the board homography and\nthe printed pattern, so it can also repair a grossly wrong ellipse\ncentre. `None` (JSON `null`) means \"auto\": half the marker's outer\nradius.",
+          "minimum": 0.0,
           "type": [
             "number",
             "null"
@@ -865,6 +934,7 @@
         "max_iterations": {
           "default": 30,
           "description": "Maximum Levenberg–Marquardt iterations per marker (at least 1).\nDefault: `30`; fits typically converge in 5 to 10.",
+          "maximum": 10000,
           "minimum": 1,
           "type": "integer"
         },
@@ -885,6 +955,7 @@
         "max_correction_shift_px": {
           "default": null,
           "description": "Maximum allowed shift (pixels) from the pre-correction center.\n\nCorrections jumping further than this are rejected and the original\ncenter is kept. `None` (JSON `null`) means \"auto\": the gate uses the nominal marker\ndiameter derived from the active `MarkerScalePrior`.\nExplicit values are honored as-is and survive target re-derivation.",
+          "minimum": 0.0,
           "type": [
             "number",
             "null"
@@ -894,6 +965,7 @@
         "max_selected_residual": {
           "default": 0.25,
           "description": "Optional maximum accepted projective-selection residual (dimensionless); higher values are less strict, `null` disables the gate.",
+          "minimum": 0.0,
           "type": [
             "number",
             "null"
@@ -902,6 +974,7 @@
         "min_eig_separation": {
           "default": 1e-6,
           "description": "Optional minimum eigenvalue separation (dimensionless) required by the selector; low separation indicates unstable conic-pencil eigenpairs. `null` disables the gate.",
+          "minimum": 0.0,
           "type": [
             "number",
             "null"
@@ -909,7 +982,7 @@
         },
         "ratio_penalty_weight": {
           "default": 1.0,
-          "description": "Weight (dimensionless, negative values are treated as 0) of the eigenvalue-versus-expected-ratio penalty term.",
+          "description": "Weight (dimensionless) of the eigenvalue-versus-expected-ratio penalty term.",
           "minimum": 0.0,
           "type": "number"
         },
@@ -928,11 +1001,13 @@
         "grad_threshold": {
           "default": 0.05,
           "description": "Gradient magnitude threshold as a fraction (0 to 1) of the maximum gradient magnitude.",
+          "maximum": 1.0,
+          "minimum": 0.0,
           "type": "number"
         },
         "max_candidates": {
           "default": null,
-          "description": "Optional cap on the number of proposals returned (after score sorting); `null` means no cap.",
+          "description": "Optional cap on the number of proposals returned, best score first; `null` means no cap.",
           "minimum": 0,
           "type": [
             "integer",
@@ -949,6 +1024,8 @@
         "min_vote_frac": {
           "default": 0.1,
           "description": "Minimum accumulator value for a proposal, as a fraction (0 to 1) of the accumulator maximum.",
+          "maximum": 1.0,
+          "minimum": 0.0,
           "type": "number"
         },
         "r_max": {
@@ -967,7 +1044,7 @@
         },
         "radius_step": {
           "default": 1,
-          "description": "Step (in pixels) between consecutive voting radii.\n\n`1` (the default) tests every integer radius in `[r_min, r_max]`. Values\n`> 1` subsample the radius set — `2` tests every other radius\n(≈ halves proposal voting cost), and so on — trading accumulator\nsensitivity for proposal-stage speed. The maximum radius is always\nincluded so the largest features still vote; values are clamped to a\nminimum of `1`.\n\nSubsampling is **opt-in**: on the regression suite, `radius_step = 2`\ncuts proposal time ~29 % but lowers recall on blurry / low-contrast and\nreal-world scenes (rtv3d −2.9 %), so the default keeps full coverage.",
+          "description": "Step (in pixels) between consecutive voting radii.\n\n`1` (the default) tests every integer radius in `[r_min, r_max]`. Values\n`> 1` subsample the radius set — `2` tests every other radius\n(≈ halves proposal voting cost), and so on — trading accumulator\nsensitivity for proposal-stage speed. The maximum radius is always\nincluded so the largest features still vote.\n\nSubsampling is **opt-in**: on the regression suite, `radius_step = 2`\ncuts proposal time ~29 % but lowers recall on blurry / low-contrast and\nreal-world scenes (rtv3d −2.9 %), so the default keeps full coverage.",
           "minimum": 1,
           "type": "integer",
           "x-unit": "px"
@@ -990,7 +1067,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "Explicit integer downscale factor (clamped to `[1, 4]`).",
+          "description": "Explicit integer downscale factor, 1 to 4.",
           "properties": {
             "factor": {
               "maximum": 4,
@@ -1007,28 +1084,26 @@
     },
     "RansacConfig": {
       "additionalProperties": false,
-      "description": "Configuration for RANSAC fitting (ellipse and homography).",
+      "description": "Configuration for RANSAC fitting (ellipse and homography).\n\nEach stage that runs RANSAC has its own defaults, so this type has none:\nin a configuration document an omitted key keeps the default of the\nsection it is in.",
       "properties": {
         "inlier_threshold": {
-          "default": 1.0,
           "description": "Inlier distance threshold in pixels (Sampson distance for ellipse fits, reprojection error for homography fits).",
+          "minimum": 0.0,
           "type": "number",
           "x-unit": "px"
         },
         "max_iters": {
-          "default": 500,
           "description": "Maximum number of RANSAC iterations.",
-          "minimum": 0,
+          "maximum": 100000,
+          "minimum": 1,
           "type": "integer"
         },
         "min_inliers": {
-          "default": 10,
           "description": "Minimum number of inliers for a model to be accepted.",
           "minimum": 0,
           "type": "integer"
         },
         "seed": {
-          "default": 42,
           "description": "RNG seed; the same seed reproduces the same fit.",
           "minimum": 0,
           "type": "integer"
@@ -1045,14 +1120,16 @@
           "properties": {
             "diameter_max_px": {
               "default": 66.0,
-              "description": "Maximum expected marker outer diameter in pixels. Raised to `diameter_min_px` when smaller.",
+              "description": "Maximum expected marker outer diameter in pixels, 4 to 4096.",
+              "maximum": 4096.0,
               "minimum": 4.0,
               "type": "number",
               "x-unit": "px"
             },
             "diameter_min_px": {
               "default": 14.0,
-              "description": "Minimum expected marker outer diameter in pixels. Values below 4 px are raised to 4.",
+              "description": "Minimum expected marker outer diameter in pixels, 4 to 4096 and at most `diameter_max_px`.",
+              "maximum": 4096.0,
               "minimum": 4.0,
               "type": "number",
               "x-unit": "px"
@@ -1072,8 +1149,9 @@
           "description": "Robust scale search for an unknown marker size: several tier sets\n(probe-selected, fixed presets, curated single-pass priors) are run,\nthe best-scoring result is kept, and the markers other candidates\nlabeled at cells it lacks in the same board placement are joined in.\n\nRanking is deterministic: mapped markers, then homography support,\nthen decoded markers, then geometric quality.",
           "properties": {
             "hint_diameter_px": {
-              "description": "Approximate marker outer diameter in pixels. When set, a two-tier\nbracket around `[0.5×, 1.5×]` the hint replaces the image scale\nprobe as the primary candidate; the fallback candidates still run.",
-              "minimum": 0.0,
+              "description": "Approximate marker outer diameter in pixels, 4 to 4096. When set, a two-tier\nbracket around `[0.5×, 1.5×]` the hint replaces the image scale\nprobe as the primary candidate; the fallback candidates still run.",
+              "maximum": 4096.0,
+              "minimum": 4.0,
               "type": [
                 "number",
                 "null"
@@ -1126,10 +1204,12 @@
       "type": "object"
     },
     "ScaleTiers": {
-      "description": "An ordered set of scale tiers for multi-scale adaptive detection.\n\nEach tier runs one full detection pass (fit + decode + projective centers).\nResults from all tiers are merged with size-consistency-aware dedup, then\nglobal filter, completion, and final H refit run once on the merged pool.\n\nUse the preset constructors for common scenarios:\n\n- `ScaleTiers::four_tier_wide` — 8–220 px, full range (27:1 ratio)\n- `ScaleTiers::two_tier_standard` — rings of about 20–66 px, moderate variation\n- `ScaleTiers::single` — single-pass equivalent, no merge overhead\n- `ScaleTiers::from_detected_radii` — built from a scale-probe result\n\nRun a tier set with `ScaleMode::Tiers`;\n`Detector::adaptive_tiers` returns the\ntiers adaptive detection would pick for an image.",
+      "description": "An ordered set of scale tiers for multi-scale adaptive detection.\n\nEach tier runs one full detection pass (fit + decode + projective centers).\nResults from all tiers are merged with size-consistency-aware dedup, then\nglobal filter, completion, and final H refit run once on the merged pool.\n\nUse the preset constructors for common scenarios:\n\n- `ScaleTiers::four_tier_wide` — 8–220 px, full range (27:1 ratio)\n- `ScaleTiers::two_tier_standard` — rings of about 20–66 px, moderate variation\n- `ScaleTiers::single` — single-pass equivalent, no merge overhead\n\nRun a tier set with `ScaleMode::Tiers`. Where the marker size is not\nknown, `ScaleMode::Adaptive` tries several tier sets and keeps the best\nresult.",
       "items": {
         "$ref": "#/$defs/ScaleTier"
       },
+      "maxItems": 64,
+      "minItems": 1,
       "type": "array"
     },
     "SeedProposalConfig": {
@@ -1155,6 +1235,7 @@
         "improvement_threshold": {
           "default": 0.01,
           "description": "Relative improvement threshold: accept only if\n`(baseline - optimum) / baseline > improvement_threshold`.",
+          "minimum": 0.0,
           "type": "number"
         },
         "lambda_range": {
@@ -1162,7 +1243,7 @@
             -8e-7,
             8e-7
           ],
-          "description": "Search range `[lambda_min, lambda_max]` for the division-model parameter lambda (units 1/px^2, with radius measured in pixels from the distortion center).",
+          "description": "Search range `[lambda_min, lambda_max]` for the division-model parameter lambda (units 1/px^2, with radius measured in pixels from the distortion center).\n\nOnly values whose model maps every observed ring point are searched:\n`|lambda| < 1 / r^2` for the point farthest from the image center.",
           "items": {
             "type": "number"
           },
@@ -1174,17 +1255,20 @@
         "max_evals": {
           "default": 40,
           "description": "Maximum objective evaluations of the 1D lambda optimizer.",
-          "minimum": 0,
+          "maximum": 10000,
+          "minimum": 1,
           "type": "integer"
         },
         "min_abs_improvement": {
           "default": 0.0001,
           "description": "Minimum absolute objective improvement required to apply the model.\n\nThis prevents applying when the objective is near numerical noise floor.",
+          "minimum": 0.0,
           "type": "number"
         },
         "min_lambda_abs": {
           "default": 5e-9,
           "description": "Minimum |lambda| (1/px^2) required for applying the model.\n\nVery small lambda values are effectively identity and are treated as\n\"no correction\" even if relative improvement is non-zero.",
+          "minimum": 0.0,
           "type": "number",
           "x-unit": "1/px^2"
         },
@@ -1196,7 +1280,7 @@
         },
         "range_edge_margin_frac": {
           "default": 0.02,
-          "description": "Relative margin (fraction of the lambda range width) treated as unstable boundary area; values are clamped to `[0, 0.49]`.",
+          "description": "Relative margin (fraction of the lambda range width) treated as unstable boundary area.",
           "maximum": 0.49,
           "minimum": 0.0,
           "type": "number"
@@ -1208,7 +1292,7 @@
         },
         "trim_fraction": {
           "default": 0.1,
-          "description": "Trim fraction for robust aggregation of per-marker objective values.\n\n`0.1` means drop 10% low and 10% high scores before averaging. Values are clamped to `[0, 0.49]`.",
+          "description": "Trim fraction for robust aggregation of per-marker objective values.\n\n`0.1` means drop 10% low and 10% high scores before averaging.",
           "maximum": 0.49,
           "minimum": 0.0,
           "type": "number"
@@ -1216,6 +1300,7 @@
         "validation_abs_improvement_px": {
           "default": 0.05,
           "description": "Minimum absolute homography self-error improvement (pixels) required.",
+          "minimum": 0.0,
           "type": "number",
           "x-unit": "px"
         },
@@ -1228,6 +1313,7 @@
         "validation_rel_improvement": {
           "default": 0.03,
           "description": "Minimum relative homography self-error improvement required.",
+          "minimum": 0.0,
           "type": "number"
         }
       },
@@ -1393,12 +1479,14 @@
     },
     "circle_refinement": {
       "$ref": "#/$defs/CircleRefinementMethod",
-      "default": "ProjectiveCenter",
-      "description": "Center-correction strategy applied after local fits are accepted: `None` keeps the outer-ellipse centers; `ProjectiveCenter` (the default) recovers unbiased centers from the inner/outer conics; `Photometric` runs on top of projective-center correction and fits each marker's pixels with a model of the blurred printed pattern, which is opt-in because it costs milliseconds per marker. With `Photometric` the returned homography and its RANSAC statistics are refit from the refined centers."
+      "default": "projective_center",
+      "description": "Center-correction strategy applied after local fits are accepted: `none` keeps the outer-ellipse centers; `projective_center` (the default) recovers unbiased centers from the inner/outer conics; `photometric` runs on top of projective-center correction and fits each marker's pixels with a model of the blurred printed pattern, which is opt-in because it costs milliseconds per marker. With `photometric` the returned homography and its RANSAC statistics are refit from the refined centers."
     },
     "min_confidence": {
       "default": 0.03,
       "description": "Minimum `DetectedMarker::confidence` (0 to 1) of a reported marker: the one knob trading recall for centre accuracy. Applied once, to the finished result (after any refinement); markers below it are not reported and the homography is refit from those kept. `0` reports every marker that passed the detector's gates. Rings below it still serve as lattice evidence (labeling, anchoring, homography support).",
+      "maximum": 1.0,
+      "minimum": 0.0,
       "type": "number"
     },
     "scale": {

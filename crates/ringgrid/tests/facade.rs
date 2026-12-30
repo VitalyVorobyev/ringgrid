@@ -16,7 +16,7 @@
 //! to match.
 
 // ── Detector facade ─────────────────────────────────────────────────────────
-use ringgrid::{DetectError, Detector};
+use ringgrid::{ConfigError, DetectError, Detector};
 
 // ── Proposal stage (standalone ellipse center detection) ────────────────────
 use ringgrid::proposal::{
@@ -161,12 +161,19 @@ fn facade_names_resolve() {
     // Free functions referenced as values — proves the fn paths still resolve.
     // Each is bound to an explicitly typed `fn` item so the path is checked
     // without relying on type inference.
-    let _: fn(&image::GrayImage, &TargetLayout, MarkerScalePrior) -> ProposalResult =
-        propose_with_heatmap_and_marker_scale;
-    let _: fn(&image::GrayImage, &TargetLayout, MarkerScalePrior) -> Vec<Proposal> =
-        propose_with_marker_scale;
-    let _: fn(&image::GrayImage, &ProposalConfig) -> Vec<Proposal> = find_ellipse_centers;
-    let _: fn(&image::GrayImage, &ProposalConfig) -> ProposalResult =
+    let _: fn(
+        &image::GrayImage,
+        &TargetLayout,
+        MarkerScalePrior,
+    ) -> Result<ProposalResult, ConfigError> = propose_with_heatmap_and_marker_scale;
+    let _: fn(
+        &image::GrayImage,
+        &TargetLayout,
+        MarkerScalePrior,
+    ) -> Result<Vec<Proposal>, ConfigError> = propose_with_marker_scale;
+    let _: fn(&image::GrayImage, &ProposalConfig) -> Result<Vec<Proposal>, ConfigError> =
+        find_ellipse_centers;
+    let _: fn(&image::GrayImage, &ProposalConfig) -> Result<ProposalResult, ConfigError> =
         find_ellipse_centers_with_heatmap;
 
     // Trait used as a bound — proves the trait path still resolves.

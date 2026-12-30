@@ -2,8 +2,10 @@
 
 use std::ffi::c_char;
 
-use crate::status::RinggridStatus;
-use crate::util::{guard, parse_target, read_cstr, to_json, write_out};
+use ringgrid::{DetectConfig, DetectError};
+
+use crate::status::{Failure, RinggridStatus};
+use crate::util::{guard, guard_string, read_json, read_target, to_json};
 
 /// Opaque, heap-owned detector handle.
 ///
@@ -18,13 +20,20 @@ pub struct RinggridDetector {
 }
 
 impl RinggridDetector {
-    pub(crate) fn wrap(detector: ringgrid::Detector) -> Box<Self> {
-        Box::new(Self {
-            detector,
+    fn from_config(config: DetectConfig) -> Result<Self, Failure> {
+        Ok(Self {
+            detector: ringgrid::Detector::with_config(validated(config)?),
             last_heatmap: None,
             last_heatmap_size: [0, 0],
         })
     }
+}
+
+/// Every config that enters a handle passes here, so a handle never holds one
+/// that detection would reject for its values.
+fn validated(config: DetectConfig) -> Result<DetectConfig, Failure> {
+    config.validate().map_err(DetectError::from)?;
+    Ok(config)
 }
 
 /// Borrow a handle immutably, or `ErrNullArg`.
@@ -33,8 +42,8 @@ impl RinggridDetector {
 /// `handle` must be NULL or a live handle from a `ringgrid_detector_*` constructor.
 pub(crate) unsafe fn as_ref_handle<'a>(
     handle: *const RinggridDetector,
-) -> Result<&'a RinggridDetector, RinggridStatus> {
-    unsafe { handle.as_ref() }.ok_or(RinggridStatus::ErrNullArg)
+) -> Result<&'a RinggridDetector, Failure> {
+    unsafe { handle.as_ref() }.ok_or_else(|| Failure::null("handle"))
 }
 
 /// Borrow a handle mutably, or `ErrNullArg`.
@@ -43,19 +52,23 @@ pub(crate) unsafe fn as_ref_handle<'a>(
 /// `handle` must be NULL or a live handle from a `ringgrid_detector_*` constructor.
 pub(crate) unsafe fn as_mut_handle<'a>(
     handle: *mut RinggridDetector,
-) -> Result<&'a mut RinggridDetector, RinggridStatus> {
-    unsafe { handle.as_mut() }.ok_or(RinggridStatus::ErrNullArg)
+) -> Result<&'a mut RinggridDetector, Failure> {
+    unsafe { handle.as_mut() }.ok_or_else(|| Failure::null("handle"))
 }
 
+/// [`guard`] for the constructors: the handle `f` builds goes to `out`.
+///
 /// # Safety
 /// `out` must be NULL or point to a writable `*mut RinggridDetector`.
-unsafe fn write_handle(
+unsafe fn guard_handle(
     out: *mut *mut RinggridDetector,
-    handle: Box<RinggridDetector>,
-) -> Result<(), RinggridStatus> {
-    let slot = unsafe { out.as_mut() }.ok_or(RinggridStatus::ErrNullArg)?;
-    *slot = Box::into_raw(handle);
-    Ok(())
+    f: impl FnOnce() -> Result<RinggridDetector, Failure>,
+) -> RinggridStatus {
+    guard(|| {
+        let slot = unsafe { out.as_mut() }.ok_or_else(|| Failure::null("out"))?;
+        *slot = Box::into_raw(Box::new(f()?));
+        Ok(())
+    })
 }
 
 /// Create a detector from a target layout JSON string (`ringgrid.target.v6`).
@@ -68,11 +81,11 @@ pub unsafe extern "C" fn ringgrid_detector_new(
     target_json: *const c_char,
     out: *mut *mut RinggridDetector,
 ) -> RinggridStatus {
-    guard(|| {
-        let target = parse_target(unsafe { read_cstr(target_json) }?)?;
-        let handle = RinggridDetector::wrap(ringgrid::Detector::new(target));
-        unsafe { write_handle(out, handle) }
-    })
+    unsafe {
+        guard_handle(out, || {
+            RinggridDetector::from_config(DetectConfig::from_target(read_target(target_json)?))
+        })
+    }
 }
 
 /// Create a detector from a target plus a `DetectConfig` JSON object. The
@@ -80,7 +93,8 @@ pub unsafe extern "C" fn ringgrid_detector_new(
 /// — so `{"scale": {"mode": "adaptive"}}` selects adaptive detection and
 /// `{"scale": {"mode": "fixed", "diameter_min_px": 20, "diameter_max_px": 40}}`
 /// a fixed marker-diameter range. A snapshot from
-/// `ringgrid_detector_config_json` works too.
+/// `ringgrid_detector_config_json` works too. A value outside its allowed range
+/// is `RINGGRID_STATUS_ERR_BAD_CONFIG`.
 ///
 /// # Safety
 /// `target_json` and `config_json` must be valid NUL-terminated C strings;
@@ -91,17 +105,13 @@ pub unsafe extern "C" fn ringgrid_detector_with_config(
     config_json: *const c_char,
     out: *mut *mut RinggridDetector,
 ) -> RinggridStatus {
-    guard(|| {
-        let target = parse_target(unsafe { read_cstr(target_json) }?)?;
-        let config_value: serde_json::Value =
-            serde_json::from_str(unsafe { read_cstr(config_json) }?)
-                .map_err(|_| RinggridStatus::ErrBadJson)?;
-        let config: ringgrid::DetectConfig =
-            serde_json::from_value(config_value).map_err(|_| RinggridStatus::ErrBadJson)?;
-        let config = config.with_target(target);
-        let handle = RinggridDetector::wrap(ringgrid::Detector::with_config(config));
-        unsafe { write_handle(out, handle) }
-    })
+    unsafe {
+        guard_handle(out, || {
+            let target = read_target(target_json)?;
+            let config: DetectConfig = read_json(config_json, "config_json")?;
+            RinggridDetector::from_config(config.with_target(target))
+        })
+    }
 }
 
 /// Write the current detection config as a JSON string to `out` (owned; free
@@ -114,15 +124,12 @@ pub unsafe extern "C" fn ringgrid_detector_config_json(
     handle: *const RinggridDetector,
     out: *mut *mut c_char,
 ) -> RinggridStatus {
-    guard(|| {
-        let det = unsafe { as_ref_handle(handle) }?;
-        let json = to_json(det.detector.config())?;
-        unsafe { write_out(out, json) }
-    })
+    unsafe { guard_string(out, || to_json(as_ref_handle(handle)?.detector.config())) }
 }
 
 /// Apply a partial config overlay (a JSON object with any subset of config
 /// fields; stage tuning nests under `"advanced"`). Only the named leaves change.
+/// When the call fails, the handle keeps its previous config.
 ///
 /// # Safety
 /// `handle` must be a live handle; `overlay_json` must be a valid
@@ -134,16 +141,17 @@ pub unsafe extern "C" fn ringgrid_detector_update_config(
 ) -> RinggridStatus {
     guard(|| {
         let det = unsafe { as_mut_handle(handle) }?;
-        let overlay: serde_json::Value = serde_json::from_str(unsafe { read_cstr(overlay_json) }?)
-            .map_err(|_| RinggridStatus::ErrBadJson)?;
+        let name = "overlay_json";
+        let overlay: serde_json::Value = unsafe { read_json(overlay_json, name) }?;
         if !overlay.is_object() {
-            return Err(RinggridStatus::ErrBadJson);
+            return Err(Failure::bad_json(name, "expected a JSON object"));
         }
         let merged = det
             .detector
             .config()
             .with_json_overlay(overlay)
-            .map_err(|_| RinggridStatus::ErrBadJson)?;
+            .map_err(|e| Failure::bad_json(name, e))?;
+        let merged = validated(merged)?;
         det.detector.update_config(|cfg| *cfg = merged);
         Ok(())
     })

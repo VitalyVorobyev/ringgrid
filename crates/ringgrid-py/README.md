@@ -29,7 +29,7 @@ for m in result.detected_markers:
 
 `detect` takes a file path or a `uint8` NumPy array of shape `(H, W)`
 (grayscale) or `(H, W, 3|4)` (RGB / RGBA, converted to grayscale); anything
-else raises `TypeError`.
+else raises `TypeError`. Colour is converted the same way for files and arrays.
 
 ## Targets
 
@@ -97,22 +97,26 @@ from the target. Its `scale` picks how marker sizes are searched:
 | `TiersScale(ScaleTiers.four_tier_wide())` | an explicit, reproducible tier set |
 
 ```python
+from dataclasses import replace
+
 cfg = ringgrid.DetectConfig(target)
 cfg.scale = ringgrid.AdaptiveScale()
 cfg.circle_refinement = ringgrid.CircleRefinementMethod.PHOTOMETRIC
 
-# Sections return copies: edit, then assign back.
-completion = cfg.completion
-completion.enable = False
-cfg.completion = completion
+# Sections are immutable: assign a changed one.
+cfg.completion = replace(cfg.completion, enable=False)
 
 detector = ringgrid.Detector(cfg)
 print(cfg.to_dict())   # the resolved config the Rust detector runs
 ```
 
-A pixel mapper (`detect_with_mapper(image, ringgrid.CameraModel(...))`) and
-lens self-undistort (`cfg.self_undistort = ringgrid.SelfUndistortConfig()`)
-need `FixedScale`; other combinations raise `ValueError`. Every field of the
+An assignment is checked at once: a value out of range, an unknown attribute
+and a parameter that is derived from the target or the scale (such as
+`cfg.proposal.r_min`) raise. `ValueError` names the field and its bounds.
+
+A lens model (`detect_with_mapper(image, ringgrid.CameraModel(...))`), lens
+self-undistort (`cfg.self_undistort = ringgrid.SelfUndistortConfig()`) and
+`propose` need `FixedScale`; other combinations raise `ValueError`. Every field of the
 config, its units and bounds are in the
 [user guide](https://vitalyvorobyev.github.io/ringgrid/book/) and the
 [JSON Schema](https://github.com/VitalyVorobyev/ringgrid/blob/main/schemas/detect_config.json)
@@ -140,15 +144,19 @@ JSON the Rust library and the CLI write.
 ## Diagnostics
 
 ```python
+detector = ringgrid.Detector.from_target(target)
 result, diagnostics = detector.detect_with_diagnostics("photo.png")
 # diagnostics.markers aligns 1:1 with result.detected_markers:
-# fit and decode metrics, edge points; diagnostics.ransac: homography RANSAC
+# fit and decode metrics, edge points; diagnostics.ransac: homography RANSAC;
+# diagnostics.timings: milliseconds per stage
 
 proposals = detector.propose_with_heatmap("photo.png")  # candidate centres + vote heatmap
 ```
 
 With the `viz` extra, `result.plot(image="photo.png", out="overlay.png")` and
-`proposals.plot(image="photo.png", out="proposals.png")` draw overlays.
+`proposals.plot(image="photo.png", out="proposals.png")` draw overlays. For a
+`detect_with_mapper` result pass `mapper=` to `plot` as well: its ellipses are
+fitted in the undistorted frame and are drawn only when the lens is known.
 
 ## Threads
 

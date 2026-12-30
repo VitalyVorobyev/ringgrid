@@ -1,240 +1,100 @@
 //! Detection entry points, mirroring the Rust `Detector`: `ringgrid_detect`,
 //! `ringgrid_detect_with_mapper` and `ringgrid_detect_with_diagnostics` (with
-//! an optional mapper). The detection strategy (`scale`: fixed, adaptive or
+//! an optional lens model). The detection strategy (`scale`: fixed, adaptive or
 //! tiers; `self_undistort`) is the handle's config, not a function choice.
-//! Each has a grayscale and an `_rgba` variant; the `_rgba` variants BT.601-
-//! convert to grayscale first. Bodies are literal (so cbindgen sees every
-//! signature) but delegate to shared runners and ops.
 
 use std::ffi::c_char;
 
-use image::GrayImage;
+use ringgrid::{LensModel, PixelMapper};
 
 use crate::detector::{RinggridDetector, as_ref_handle};
-use crate::mapper::{MapperSpec, parse_mapper};
+use crate::image::RinggridImage;
 use crate::status::RinggridStatus;
-use crate::util::{gray_from_raw, gray_from_rgba, guard, read_cstr, to_json, write_out};
+use crate::util::{guard_string, read_image, read_json, to_json};
 use crate::wire::DetectionWithDiagnostics;
 
-/// Run `op` against a grayscale buffer and write its JSON to `out`.
+const LENS_ARG: &str = "lens_json";
+
+/// Detect markers with the handle's config (its `scale` selects the fixed,
+/// adaptive or tiers strategy). Writes a `DetectionResult` JSON string to `out`
+/// (owned; free with `ringgrid_string_free`).
 ///
 /// # Safety
-/// `handle` must be a live handle; `pixels` must point to `width*height` bytes;
-/// `out` must be a writable `char*` slot.
-unsafe fn run_gray<F>(
-    handle: *const RinggridDetector,
-    pixels: *const u8,
-    width: u32,
-    height: u32,
-    out: *mut *mut c_char,
-    op: F,
-) -> Result<(), RinggridStatus>
-where
-    F: FnOnce(&ringgrid::Detector, &GrayImage) -> Result<String, RinggridStatus>,
-{
-    let det = unsafe { as_ref_handle(handle) }?;
-    let gray = unsafe { gray_from_raw(pixels, width, height) }?;
-    unsafe { write_out(out, op(&det.detector, &gray)?) }
-}
-
-/// Run `op` against an RGBA buffer (BT.601-converted) and write its JSON to `out`.
-///
-/// # Safety
-/// As [`run_gray`], but `pixels` must point to `width*height*4` bytes.
-unsafe fn run_rgba<F>(
-    handle: *const RinggridDetector,
-    pixels: *const u8,
-    width: u32,
-    height: u32,
-    out: *mut *mut c_char,
-    op: F,
-) -> Result<(), RinggridStatus>
-where
-    F: FnOnce(&ringgrid::Detector, &GrayImage) -> Result<String, RinggridStatus>,
-{
-    let det = unsafe { as_ref_handle(handle) }?;
-    let gray = unsafe { gray_from_rgba(pixels, width, height) }?;
-    unsafe { write_out(out, op(&det.detector, &gray)?) }
-}
-
-// ── Ops (shared logic) ──────────────────────────────────────────────
-
-fn op_detect(d: &ringgrid::Detector, g: &GrayImage) -> Result<String, RinggridStatus> {
-    to_json(&d.detect(g).map_err(|_| RinggridStatus::ErrDetect)?)
-}
-
-fn op_detect_mapper(
-    d: &ringgrid::Detector,
-    g: &GrayImage,
-    mapper: &MapperSpec,
-) -> Result<String, RinggridStatus> {
-    let result = d
-        .detect_with_mapper(g, mapper.to_mapper().as_ref())
-        .map_err(|_| RinggridStatus::ErrDetect)?;
-    to_json(&result)
-}
-
-fn op_detect_diagnostics(
-    d: &ringgrid::Detector,
-    g: &GrayImage,
-    mapper: Option<&MapperSpec>,
-) -> Result<String, RinggridStatus> {
-    let mapper = mapper.map(MapperSpec::to_mapper);
-    let (result, diagnostics) = d
-        .detect_with_diagnostics(g, mapper.as_deref())
-        .map_err(|_| RinggridStatus::ErrDetect)?;
-    to_json(&DetectionWithDiagnostics {
-        result,
-        diagnostics,
-    })
-}
-
-/// Parse a nullable `mapper_json` argument: NULL is no mapper.
-///
-/// # Safety
-/// `mapper_json` must be NULL or a valid NUL-terminated C string.
-unsafe fn optional_mapper(
-    mapper_json: *const c_char,
-) -> Result<Option<MapperSpec>, RinggridStatus> {
-    if mapper_json.is_null() {
-        return Ok(None);
-    }
-    parse_mapper(unsafe { read_cstr(mapper_json) }?).map(Some)
-}
-
-// ── Entry points: detection ─────────────────────────────────────────
-
-/// Detect markers in an 8-bit grayscale image with the handle's config (its
-/// `scale` selects the fixed, adaptive or tiers strategy). Writes a
-/// `DetectionResult` JSON string to `out` (owned; free with
-/// `ringgrid_string_free`).
-///
-/// # Safety
-/// `handle` must be a live handle; `pixels` must point to at least
-/// `width * height` readable bytes; `out` must point to a writable `char*` slot.
+/// `handle` must be a live handle; `image` must point to a `RinggridImage`
+/// whose `data` is readable as described there; `out` must point to a writable
+/// `char*` slot.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ringgrid_detect(
     handle: *const RinggridDetector,
-    pixels: *const u8,
-    width: u32,
-    height: u32,
+    image: *const RinggridImage,
     out: *mut *mut c_char,
 ) -> RinggridStatus {
-    guard(|| unsafe { run_gray(handle, pixels, width, height, out, op_detect) })
+    unsafe {
+        guard_string(out, || {
+            let detector = &as_ref_handle(handle)?.detector;
+            to_json(&detector.detect(&read_image(image)?)?)
+        })
+    }
 }
 
-/// Detect markers in an RGBA image (BT.601-converted to grayscale first).
+/// Two-pass detection through a known lens model, `lens_json`:
+///
+/// - `{"kind": "camera", "intrinsics": {"fx", "fy", "cx", "cy"},
+///   "distortion": {"k1", "k2", "p1", "p2", "k3"}}` (omitted distortion
+///   coefficients are 0)
+/// - `{"kind": "division", "lambda", "cx", "cy"}`
+///
+/// The config's scale must be `fixed` and `self_undistort` unset, else
+/// `RINGGRID_STATUS_ERR_DETECT`.
 ///
 /// # Safety
-/// As [`ringgrid_detect`], but `pixels` must point to `width * height * 4` bytes.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn ringgrid_detect_rgba(
-    handle: *const RinggridDetector,
-    pixels: *const u8,
-    width: u32,
-    height: u32,
-    out: *mut *mut c_char,
-) -> RinggridStatus {
-    guard(|| unsafe { run_rgba(handle, pixels, width, height, out, op_detect) })
-}
-
-/// Two-pass detection through an external pixel mapper (grayscale).
-/// `mapper_json` is a `MapperSpec` (`{"kind":"camera",...}` /
-/// `{"kind":"division",...}`). The config's scale must be `fixed` and
-/// `self_undistort` unset, else `RINGGRID_STATUS_ERR_DETECT`.
-///
-/// # Safety
-/// As [`ringgrid_detect`]; `mapper_json` must be a valid NUL-terminated C string.
+/// As `ringgrid_detect`; `lens_json` must be a valid NUL-terminated C string.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ringgrid_detect_with_mapper(
     handle: *const RinggridDetector,
-    pixels: *const u8,
-    width: u32,
-    height: u32,
-    mapper_json: *const c_char,
+    image: *const RinggridImage,
+    lens_json: *const c_char,
     out: *mut *mut c_char,
 ) -> RinggridStatus {
-    guard(|| {
-        let mapper = parse_mapper(unsafe { read_cstr(mapper_json) }?)?;
-        unsafe {
-            run_gray(handle, pixels, width, height, out, |d, g| {
-                op_detect_mapper(d, g, &mapper)
-            })
-        }
-    })
+    unsafe {
+        guard_string(out, || {
+            let detector = &as_ref_handle(handle)?.detector;
+            let lens: LensModel = read_json(lens_json, LENS_ARG)?;
+            to_json(&detector.detect_with_mapper(&read_image(image)?, &lens)?)
+        })
+    }
 }
 
-/// Two-pass detection through an external pixel mapper (RGBA).
+/// Detect markers, writing `{"result": ..., "diagnostics": ...}` to `out`.
+/// `diagnostics.markers` aligns 1:1 with `result.detected_markers`.
+/// `lens_json` is NULL to detect as `ringgrid_detect` does, or a lens model to
+/// detect as `ringgrid_detect_with_mapper` does.
 ///
 /// # Safety
-/// As [`ringgrid_detect_rgba`]; `mapper_json` must be a valid NUL-terminated C string.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn ringgrid_detect_with_mapper_rgba(
-    handle: *const RinggridDetector,
-    pixels: *const u8,
-    width: u32,
-    height: u32,
-    mapper_json: *const c_char,
-    out: *mut *mut c_char,
-) -> RinggridStatus {
-    guard(|| {
-        let mapper = parse_mapper(unsafe { read_cstr(mapper_json) }?)?;
-        unsafe {
-            run_rgba(handle, pixels, width, height, out, |d, g| {
-                op_detect_mapper(d, g, &mapper)
-            })
-        }
-    })
-}
-
-/// Detect markers (grayscale), writing `{"result": ..., "diagnostics": ...}` to
-/// `out`. `diagnostics.markers` aligns 1:1 with `result.detected_markers`.
-/// `mapper_json` is NULL for [`ringgrid_detect`] semantics, or a `MapperSpec`
-/// for [`ringgrid_detect_with_mapper`] semantics.
-///
-/// # Safety
-/// As [`ringgrid_detect`]; `mapper_json` must be NULL or a valid
-/// NUL-terminated C string.
+/// As `ringgrid_detect`; `lens_json` must be NULL or a valid NUL-terminated C
+/// string.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ringgrid_detect_with_diagnostics(
     handle: *const RinggridDetector,
-    pixels: *const u8,
-    width: u32,
-    height: u32,
-    mapper_json: *const c_char,
+    image: *const RinggridImage,
+    lens_json: *const c_char,
     out: *mut *mut c_char,
 ) -> RinggridStatus {
-    guard(|| {
-        let mapper = unsafe { optional_mapper(mapper_json) }?;
-        unsafe {
-            run_gray(handle, pixels, width, height, out, |d, g| {
-                op_detect_diagnostics(d, g, mapper.as_ref())
+    unsafe {
+        guard_string(out, || {
+            let detector = &as_ref_handle(handle)?.detector;
+            let lens: Option<LensModel> = if lens_json.is_null() {
+                None
+            } else {
+                Some(read_json(lens_json, LENS_ARG)?)
+            };
+            let mapper = lens.as_ref().map(|lens| lens as &dyn PixelMapper);
+            let (result, diagnostics) =
+                detector.detect_with_diagnostics(&read_image(image)?, mapper)?;
+            to_json(&DetectionWithDiagnostics {
+                result,
+                diagnostics,
             })
-        }
-    })
-}
-
-/// Detect markers (RGBA) with diagnostics. See
-/// [`ringgrid_detect_with_diagnostics`].
-///
-/// # Safety
-/// As [`ringgrid_detect_rgba`]; `mapper_json` must be NULL or a valid
-/// NUL-terminated C string.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn ringgrid_detect_with_diagnostics_rgba(
-    handle: *const RinggridDetector,
-    pixels: *const u8,
-    width: u32,
-    height: u32,
-    mapper_json: *const c_char,
-    out: *mut *mut c_char,
-) -> RinggridStatus {
-    guard(|| {
-        let mapper = unsafe { optional_mapper(mapper_json) }?;
-        unsafe {
-            run_rgba(handle, pixels, width, height, out, |d, g| {
-                op_detect_diagnostics(d, g, mapper.as_ref())
-            })
-        }
-    })
+        })
+    }
 }

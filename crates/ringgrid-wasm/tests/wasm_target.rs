@@ -1,19 +1,17 @@
-//! Browser-side checks for the target-rendering exports.
+//! JS-side checks for the target-rendering exports.
 //!
 //! The native tests in `src/lib.rs` cover the library call underneath; these
-//! exercise the part only a browser can: that the bundle actually crosses the
+//! exercise the part only a JS engine can: that the bundle actually crosses the
 //! wasm boundary as a JS object with a real `Uint8Array` of PNG bytes.
 
 #![cfg(target_arch = "wasm32")]
 
 use ringgrid_wasm::{
-    coded_hex_target_json, default_board_json, rect_24x24_target_json, render_target_bundle_json,
+    coded_hex_target_json, default_target_json, rect_24x24_target_json, render_target_bundle,
     target_page_size_mm,
 };
-use wasm_bindgen::JsValue;
+use wasm_bindgen::{JsCast, JsValue};
 use wasm_bindgen_test::*;
-
-wasm_bindgen_test_configure!(run_in_browser);
 
 fn field(bundle: &JsValue, key: &str) -> JsValue {
     js_sys::Reflect::get(bundle, &JsValue::from_str(key)).expect("bundle field")
@@ -21,7 +19,7 @@ fn field(bundle: &JsValue, key: &str) -> JsValue {
 
 #[wasm_bindgen_test]
 fn bundle_crosses_the_boundary_with_every_format() {
-    let bundle = render_target_bundle_json(&default_board_json(), "{}").expect("render bundle");
+    let bundle = render_target_bundle(&default_target_json(), "{}").expect("render bundle");
 
     let svg = field(&bundle, "svg_text").as_string().expect("svg string");
     assert!(
@@ -55,7 +53,7 @@ fn a4_page_options_are_honoured() {
     assert!((size[0] - 297.0).abs() < 1e-3, "width {}", size[0]);
     assert!((size[1] - 210.0).abs() < 1e-3, "height {}", size[1]);
 
-    let bundle = render_target_bundle_json(&target, options).expect("render");
+    let bundle = render_target_bundle(&target, options).expect("render");
     let svg = field(&bundle, "svg_text").as_string().expect("svg");
     assert!(svg.contains("width=\"297mm\""), "landscape A4 width");
     assert!(svg.contains("height=\"210mm\""), "landscape A4 height");
@@ -64,19 +62,20 @@ fn a4_page_options_are_honoured() {
 #[wasm_bindgen_test]
 fn a_target_too_large_for_the_page_throws() {
     // The 24x24 rect board is 333 mm across — wider than A4's 210 mm.
-    let err = render_target_bundle_json(
+    let err = render_target_bundle(
         &rect_24x24_target_json(),
         r#"{"page":{"size":{"kind":"a4"}}}"#,
     )
     .expect_err("a 333 mm board does not fit A4");
-    let message = err.as_string().expect("string error");
+    let err: js_sys::Error = JsValue::from(err).dyn_into().expect("an Error object");
+    let message = String::from(err.message());
     assert!(message.contains("printable area"), "{message}");
 }
 
 #[wasm_bindgen_test]
 fn fitted_screen_png_and_metadata_cross_the_boundary() {
-    let bundle = ringgrid_wasm::render_fitted_screen_target_json(
-        &default_board_json(),
+    let bundle = ringgrid_wasm::render_fitted_screen_target(
+        &default_target_json(),
         r#"{"width_px":460,"height_px":600,"pixel_pitch_mm":0.2,"marker_diameter_mm":10.752}"#,
     )
     .expect("screen bundle");

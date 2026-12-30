@@ -87,7 +87,7 @@ fn make_synthetic_marker(
 fn division_model_identity_is_noop() {
     let model = DivisionModel::identity(640, 480);
     let p = [123.45, 67.89];
-    let u = model.undistort_point(p);
+    let u = model.undistort_point(p).expect("in domain");
     assert!(
         (u[0] - p[0]).abs() < 1e-10,
         "x: got {}, expected {}",
@@ -107,7 +107,7 @@ fn division_model_roundtrip() {
     for &lambda in &[-1e-7, -5e-8, 1e-8, 1e-7] {
         let model = DivisionModel::centered(lambda, 1280, 960);
         let p = [400.0, 300.0];
-        let u = model.undistort_point(p);
+        let u = model.undistort_point(p).expect("in domain");
         let d = model.distort_point(u).expect("distort should succeed");
         assert!(
             (d[0] - p[0]).abs() < 1e-8,
@@ -263,4 +263,48 @@ fn estimate_recovers_lambda_synthetic() {
         result.objective_at_zero
     );
     assert!(result.applied, "should be marked as applied");
+}
+
+/// On a large frame most of the default range is infeasible: rings 2300 px
+/// from the centre limit `|λ|` to 1.9e-7. The search stays inside the feasible
+/// interval and finds the lens.
+#[test]
+fn estimate_searches_only_lambdas_that_map_every_point() {
+    let true_lambda = -1e-7;
+    let (image_w, image_h) = (4000u32, 3000u32);
+    let distort_model = DivisionModel::centered(true_lambda, image_w, image_h);
+    let markers: Vec<MarkerRecord> = [
+        [150.0, 150.0],
+        [3850.0, 160.0],
+        [170.0, 2850.0],
+        [3840.0, 2840.0],
+        [1000.0, 300.0],
+        [3000.0, 2600.0],
+        [300.0, 1500.0],
+        [3700.0, 1400.0],
+    ]
+    .iter()
+    .map(|&[tx, ty]| {
+        let h = Matrix3::new(6.0, 0.4, tx, -0.3, 5.5, ty, 3.0e-4, -2.0e-4, 1.0);
+        make_synthetic_marker(&h, 8.0, 14.0, 128, Some(&distort_model))
+    })
+    .collect();
+
+    let config = SelfUndistortConfig::default();
+    let limit = super::objective::max_feasible_lambda_abs(&markers, [2000.0, 1500.0]);
+    assert!(limit < 0.25 * config.lambda_range[1], "{limit:e}");
+    let result = estimate_self_undistort(&markers, [image_w, image_h], &config, None)
+        .expect("a feasible range");
+    assert!(
+        (result.model.lambda - true_lambda).abs() < 0.05 * true_lambda.abs(),
+        "{:e}",
+        result.model.lambda
+    );
+
+    // A range without a feasible value estimates nothing.
+    let config = SelfUndistortConfig {
+        lambda_range: [1e-6, 2e-6],
+        ..SelfUndistortConfig::default()
+    };
+    assert!(estimate_self_undistort(&markers, [image_w, image_h], &config, None).is_none());
 }

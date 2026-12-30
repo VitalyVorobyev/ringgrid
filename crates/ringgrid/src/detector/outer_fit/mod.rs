@@ -131,7 +131,7 @@ fn completion_edge_cfg(config: &DetectConfig, r_expected: f32) -> EdgeSampleConf
     let params = &config.advanced.completion;
     edge_cfg.r_max = max_outer_edge_radius_px(r_expected);
 
-    let n_rays = edge_cfg.n_rays.max(1);
+    let n_rays = edge_cfg.n_rays;
     let min_rays = ((n_rays as f32) * params.min_arc_coverage).ceil().max(6.0) as usize;
     edge_cfg.min_rays_with_ring = min_rays.min(n_rays);
 
@@ -163,7 +163,7 @@ fn edge_result(
         n_good_rays: outer_points.len(),
         outer_points,
         outer_radii,
-        n_total_rays: ctx.edge_cfg.n_rays.max(8),
+        n_total_rays: ctx.edge_cfg.n_rays,
     }
 }
 
@@ -365,7 +365,7 @@ pub(crate) fn fit_outer_candidate_with_sampling(
         center_prior,
         r_expected,
         estimation,
-        edge_cfg.n_rays.max(8),
+        edge_cfg.n_rays,
         mapper,
         false,
     );

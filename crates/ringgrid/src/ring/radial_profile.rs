@@ -24,8 +24,7 @@ pub fn aggregate(values: &mut [f32], agg: &AngularAggregator) -> f32 {
         }
         AngularAggregator::TrimmedMean { trim_fraction } => {
             values.sort_by(|a, b| a.total_cmp(b));
-            let tf = trim_fraction.clamp(0.0, 0.45);
-            let k = (values.len() as f32 * tf).floor() as usize;
+            let k = (values.len() as f32 * trim_fraction).floor() as usize;
             let start = k.min(values.len());
             let end = values.len().saturating_sub(k).max(start);
             let slice = &values[start..end];

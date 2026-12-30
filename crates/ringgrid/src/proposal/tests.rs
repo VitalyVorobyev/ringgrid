@@ -209,3 +209,27 @@ fn passes_voted_together_match_each_pass_alone() {
         assert!(together[5].is_empty());
     }
 }
+
+/// `max_candidates: None` returns every peak, `Some(n)` the best `n`.
+#[test]
+fn no_candidate_cap_returns_every_peak() {
+    // Discs of radius 4 at 14 px pitch. Peaks are not extracted at the image
+    // border, so the outermost ones do not count.
+    let (n, pitch) = (72u32, 14u32);
+    let side = n * pitch;
+    let mut img = GrayImage::from_pixel(side, side, Luma([220]));
+    for (x, y, pixel) in img.enumerate_pixels_mut() {
+        let offset = |v: u32| (v % pitch) as f32 - pitch as f32 / 2.0;
+        if offset(x).hypot(offset(y)) <= 4.0 {
+            *pixel = Luma([30]);
+        }
+    }
+    let mut config = ProposalConfig::new(3.0, 5.0, 8.0);
+    config.min_vote_frac = 0.5;
+    let count = |config: &ProposalConfig| ImageGradient::new(&img).proposals(config).len();
+    let n_discs = ((n - 2) * (n - 2)) as usize;
+    assert!(n_discs > 4096);
+    assert!(count(&config) >= n_discs, "{} of {n_discs}", count(&config));
+    config.max_candidates = Some(1000);
+    assert_eq!(count(&config), 1000);
+}

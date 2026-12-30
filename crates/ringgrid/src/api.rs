@@ -8,7 +8,7 @@
 use image::GrayImage;
 
 use crate::DetectionResult;
-use crate::detector::config::{ScaleMode, ScaleTiers, derive_proposal_config};
+use crate::detector::config::{ScaleMode, derive_proposal_config};
 #[cfg(feature = "study")]
 use crate::detector::photometric_refine::{
     PhotometricResidualMarker, PhotometricStudyOptions, StudySink,
@@ -218,7 +218,7 @@ impl Detector {
     /// the returned [`DetectionResult`] is identical — and additionally yields
     /// a [`DetectionDiagnostics`] carrying per-marker fit/decode metrics, raw
     /// edge sample points, stage provenance, homography RANSAC statistics and
-    /// stage timings (summed over every tier and adaptive candidate).
+    /// stage timings (summed over every pass, tier and adaptive candidate).
     ///
     /// `diagnostics.markers` is positionally aligned 1:1 with
     /// `result.detected_markers`.
@@ -302,23 +302,6 @@ impl Detector {
         pipeline::proposal_result_for_config(image, &self.config)
     }
 
-    /// Return the probe tiers adaptive detection would use for this image.
-    ///
-    /// This helper is useful for debugging and reproducibility:
-    /// - inspect auto-selected tiers before running detection
-    /// - persist exact tiers and replay them with [`ScaleMode::Tiers`]
-    ///
-    /// When `nominal_diameter_px` is `Some`, returns a hint-centered two-tier
-    /// bracket. When `None`, returns probe-selected tiers (or
-    /// [`ScaleTiers::four_tier_wide`] fallback if probing fails).
-    pub fn adaptive_tiers(
-        &self,
-        image: &GrayImage,
-        nominal_diameter_px: Option<f32>,
-    ) -> ScaleTiers {
-        pipeline::select_adaptive_tiers(image, nominal_diameter_px)
-    }
-
     /// Run the flow the config and `mapper` select.
     fn run(
         &self,
@@ -390,6 +373,7 @@ pub fn propose_with_heatmap_and_marker_scale(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::detector::config::ScaleTiers;
     use crate::pixelmap::PixelMapper;
 
     struct IdentityMapper;
@@ -555,37 +539,6 @@ mod tests {
         assert_eq!(derived(det.config()), derived(&reference));
     }
 
-    #[test]
-    fn detector_adaptive_tiers_fallback_matches_four_tier_wide_on_blank_image() {
-        let det = Detector::with_config(DetectConfig::from_target(TargetLayout::default_hex()));
-        let img = GrayImage::new(200, 200);
-        let tiers = det.adaptive_tiers(&img, None);
-        let expected = ScaleTiers::four_tier_wide();
-        assert_eq!(tiers.tiers().len(), expected.tiers().len());
-        for (got, want) in tiers.tiers().iter().zip(expected.tiers().iter()) {
-            assert_eq!(
-                got.prior.diameter_min_px.to_bits(),
-                want.prior.diameter_min_px.to_bits()
-            );
-            assert_eq!(
-                got.prior.diameter_max_px.to_bits(),
-                want.prior.diameter_max_px.to_bits()
-            );
-        }
-    }
-
-    #[test]
-    fn detector_adaptive_tiers_with_hint_builds_two_tier_bracket() {
-        let det = Detector::with_config(DetectConfig::from_target(TargetLayout::default_hex()));
-        let img = GrayImage::new(200, 200);
-        let tiers = det.adaptive_tiers(&img, Some(32.0));
-        assert_eq!(tiers.tiers().len(), 2);
-        assert!((tiers.tiers()[0].prior.diameter_min_px - 16.0).abs() < 1e-4);
-        assert!((tiers.tiers()[0].prior.diameter_max_px - 33.6).abs() < 1e-4);
-        assert!((tiers.tiers()[1].prior.diameter_min_px - 31.92).abs() < 1e-4);
-        assert!((tiers.tiers()[1].prior.diameter_max_px - 48.0).abs() < 1e-4);
-    }
-
     fn draw_ring_image(
         w: u32,
         h: u32,
@@ -664,6 +617,35 @@ mod tests {
         assert!(timings.total_ms >= timings.proposal_ms);
         assert!(timings.total_ms >= timings.fit_decode_ms);
         assert!(timings.total_ms >= timings.finalize_ms);
+    }
+
+    /// A two-pass call reports both passes: the proposal stage runs in the
+    /// first one only, so its time shows the first pass is counted, and the
+    /// passes run one after another, so the stages fit in the total.
+    #[test]
+    fn two_pass_detection_reports_the_time_of_both_passes() {
+        let img = draw_ring_image(256, 256, [128.0, 128.0], 24.0, 12.0);
+        let detector = Detector::new(TargetLayout::default_hex());
+        let mut su_config = DetectConfig::from_target(TargetLayout::default_hex());
+        su_config.self_undistort = self_undistort_any();
+        let self_undistort = Detector::with_config(su_config);
+        let mapper = IdentityMapper;
+        let runs = [
+            (
+                "mapper",
+                detector.detect_with_diagnostics(&img, Some(&mapper)),
+            ),
+            (
+                "self-undistort",
+                self_undistort.detect_with_diagnostics(&img, None),
+            ),
+        ];
+        for (name, run) in runs {
+            let t = run.expect("supported").1.timings.expect("timings");
+            assert!(t.proposal_ms > 0.0, "{name}: {t:?}");
+            let stages = t.proposal_ms + t.fit_decode_ms + t.finalize_ms + t.photometric_ms;
+            assert!(t.total_ms >= stages, "{name}: {t:?}");
+        }
     }
 
     /// Multi-scale and adaptive detection surface timings too: stages summed

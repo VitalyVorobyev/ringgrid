@@ -51,4 +51,4 @@ pub(crate) use result::{PipelineResult, seed_proposals};
 pub(crate) use proposals::{proposal_result_for_config, proposal_seeds_for_config};
 #[cfg(feature = "study")]
 pub(crate) use run::detect_collecting_residuals;
-pub(crate) use run::{Flow, detect, select_adaptive_tiers};
+pub(crate) use run::{Flow, detect};

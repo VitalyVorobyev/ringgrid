@@ -289,12 +289,16 @@ pub struct DetectionDiagnostics {
 ///
 /// Returned inside [`DetectionDiagnostics`] from
 /// [`Detector::detect_with_diagnostics`](crate::Detector::detect_with_diagnostics)
-/// and from the multi-scale / adaptive entry points.
+/// in every detection mode.
 ///
 /// [`total_ms`](Self::total_ms) is always the wall-clock time of the whole
-/// call. For single-pass detection the stages run one after another, so the
-/// stage fields sum to approximately `total_ms` (which additionally captures
-/// minor inter-stage overhead).
+/// call. The stage fields are the time spent in each stage, **summed over
+/// every pass** of the call. Fixed-scale detection runs its passes and stages
+/// one after another, so they add up to `total_ms` less a small overhead: one
+/// pass without lens handling, two with a pixel mapper or an applied
+/// self-undistort model. The proposal stage runs in the first pass only (the
+/// second is seeded with the rings of the first), and the self-undistort
+/// estimate between the passes is part of `total_ms` alone.
 ///
 /// Multi-scale and adaptive detection run the proposal, fit/decode and
 /// finalize stages once per scale tier (and adaptive candidate). Each of those
@@ -327,8 +331,8 @@ pub struct StageTimings {
 }
 
 impl StageTimings {
-    /// Add `other`'s proposal, fit/decode and finalize time to `self`
-    /// (multi-scale and adaptive runs sum these over tiers and candidates).
+    /// Add `other`'s proposal, fit/decode and finalize time to `self` (these
+    /// are summed over passes, tiers and adaptive candidates).
     pub(crate) fn add_stages(&mut self, other: &StageTimings) {
         self.proposal_ms += other.proposal_ms;
         self.fit_decode_ms += other.fit_decode_ms;
@@ -372,7 +376,7 @@ pub(crate) struct PipelineResult {
     pub ransac: Option<crate::homography::RansacStats>,
     /// Estimated self-undistort division model, if self-undistort was run.
     pub self_undistort: Option<crate::pixelmap::SelfUndistortResult>,
-    /// Per-stage wall-clock timing, populated by single-pass detection.
+    /// Per-stage timing. `total_ms` is set last, on the finished result.
     pub timings: Option<StageTimings>,
     /// Printed radii estimated by the photometric stage (board mm).
     pub photometric_print_radii_mm: Option<[f64; 4]>,

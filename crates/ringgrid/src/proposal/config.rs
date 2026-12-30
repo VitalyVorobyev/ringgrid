@@ -60,7 +60,7 @@ pub struct ProposalConfig {
     pub grad_threshold: f32,
     /// Minimum accumulator value for a proposal, as a fraction (0 to 1) of the accumulator maximum.
     pub min_vote_frac: f32,
-    /// Optional cap on the number of proposals returned (after score sorting); `null` means no cap.
+    /// Optional cap on the number of proposals returned, best score first; `null` means no cap.
     #[serde(default)]
     pub max_candidates: Option<usize>,
     /// Step (in pixels) between consecutive voting radii.

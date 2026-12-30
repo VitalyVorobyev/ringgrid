@@ -12,7 +12,7 @@
 
 use image::GrayImage;
 
-use super::proposals::{ProposalImage, ProposalPass};
+use super::proposals::ProposalPass;
 use crate::proposal::{Proposal, ProposalConfig};
 
 // Geometric series of candidate probe radii covering diameters ~8–220 px.
@@ -130,15 +130,6 @@ pub(crate) fn probe_pass() -> ProposalPass {
     })
 }
 
-/// Estimate dominant marker code-band radii from the image.
-///
-/// Runs the probe's proposal pass ([`probe_pass`]) and sweeps it with
-/// [`dominant_radii`].
-pub(crate) fn scale_probe(image: &ProposalImage<'_>) -> Vec<f32> {
-    let proposals = image.seeds_together(&[probe_pass()]).remove(0);
-    dominant_radii(image.gray(), &proposals)
-}
-
 /// Dominant code-band radii at the probe pass's proposals.
 ///
 /// Sweeps ring angular variance at each of the top [`PROBE_PROPOSALS`]
@@ -175,12 +166,14 @@ mod tests {
     }
 
     #[test]
-    fn scale_probe_empty_image_returns_empty() {
+    fn blank_image_has_no_dominant_radius() {
         let gray = GrayImage::new(64, 64);
-        let result = scale_probe(&ProposalImage::new(&gray));
-        // Blank image has no gradient structure; probe should return nothing
-        // or at most a few spurious values — just must not panic.
-        let _ = result;
+        let center = Proposal {
+            x: 32.0,
+            y: 32.0,
+            score: 1.0,
+        };
+        assert!(dominant_radii(&gray, &[center]).is_empty());
     }
 
     #[test]

@@ -184,11 +184,10 @@ impl ScaleTier {
 /// - [`ScaleTiers::four_tier_wide`] — 8–220 px, full range (27:1 ratio)
 /// - [`ScaleTiers::two_tier_standard`] — rings of about 20–66 px, moderate variation
 /// - [`ScaleTiers::single`] — single-pass equivalent, no merge overhead
-/// - [`ScaleTiers::from_detected_radii`] — built from a scale-probe result
 ///
-/// Run a tier set with [`ScaleMode::Tiers`];
-/// [`Detector::adaptive_tiers`](crate::Detector::adaptive_tiers) returns the
-/// tiers adaptive detection would pick for an image.
+/// Run a tier set with [`ScaleMode::Tiers`]. Where the marker size is not
+/// known, [`ScaleMode::Adaptive`] tries several tier sets and keeps the best
+/// result.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
 pub struct ScaleTiers(Vec<ScaleTier>);
@@ -198,8 +197,8 @@ impl ScaleTiers {
     ///
     /// This is the general-purpose constructor for callers building custom
     /// tier sets; the preset constructors ([`four_tier_wide`](Self::four_tier_wide),
-    /// [`two_tier_standard`](Self::two_tier_standard), [`single`](Self::single),
-    /// [`from_detected_radii`](Self::from_detected_radii)) cover the common cases.
+    /// [`two_tier_standard`](Self::two_tier_standard), [`single`](Self::single))
+    /// cover the common cases.
     ///
     /// The vec is accepted as-is; an empty vec yields tiers with no scales to
     /// probe. Callers that require a non-empty set should validate before
@@ -251,7 +250,7 @@ impl ScaleTiers {
     ///
     /// Falls back to `single(MarkerScalePrior::default())` when `probe_radii`
     /// is empty or contains no finite positive values.
-    pub fn from_detected_radii(probe_radii: &[f32]) -> Self {
+    pub(crate) fn from_detected_radii(probe_radii: &[f32]) -> Self {
         let mut sorted: Vec<f32> = probe_radii
             .iter()
             .copied()

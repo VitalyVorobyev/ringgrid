@@ -95,6 +95,7 @@ mod api;
 pub mod cli;
 mod conic;
 mod detector;
+pub mod gray;
 mod homography;
 mod marker;
 mod parallel;
@@ -238,6 +239,6 @@ pub use target_generation::{
 
 // Camera / distortion
 pub use pixelmap::{
-    CameraIntrinsics, CameraModel, DivisionModel, PixelMapper, RadialTangentialDistortion,
-    SelfUndistortResult, UndistortConfig,
+    CameraIntrinsics, CameraModel, DivisionModel, LensModel, PixelMapper,
+    RadialTangentialDistortion, SelfUndistortResult, UndistortConfig,
 };

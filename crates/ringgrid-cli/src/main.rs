@@ -622,41 +622,10 @@ struct CliCameraArgs {
 }
 
 #[derive(Debug, Clone, serde::Deserialize)]
-#[serde(default)]
-#[serde(deny_unknown_fields)]
-struct CameraModelJson {
-    intrinsics: ringgrid::CameraIntrinsics,
-    distortion: ringgrid::RadialTangentialDistortion,
-}
-
-impl Default for CameraModelJson {
-    fn default() -> Self {
-        Self {
-            intrinsics: ringgrid::CameraIntrinsics {
-                fx: 0.0,
-                fy: 0.0,
-                cx: 0.0,
-                cy: 0.0,
-            },
-            distortion: ringgrid::RadialTangentialDistortion::default(),
-        }
-    }
-}
-
-impl From<CameraModelJson> for ringgrid::CameraModel {
-    fn from(value: CameraModelJson) -> Self {
-        Self {
-            intrinsics: value.intrinsics,
-            distortion: value.distortion,
-        }
-    }
-}
-
-#[derive(Debug, Clone, serde::Deserialize)]
 #[serde(untagged)]
 enum CameraCalibrationFile {
-    Direct(CameraModelJson),
-    Wrapped { camera: CameraModelJson },
+    Direct(ringgrid::CameraModel),
+    Wrapped { camera: ringgrid::CameraModel },
 }
 
 fn load_camera_model_from_file(path: &std::path::Path) -> CliResult<ringgrid::CameraModel> {
@@ -671,18 +640,9 @@ fn load_camera_model_from_file(path: &std::path::Path) -> CliResult<ringgrid::Ca
         )
         .into()
     })?;
-    let model: ringgrid::CameraModel = match parsed {
-        CameraCalibrationFile::Direct(model) => model.into(),
-        CameraCalibrationFile::Wrapped { camera } => camera.into(),
-    };
-    if !model.intrinsics.is_valid() {
-        return Err(format!(
-            "invalid calibration file {}: fx/fy must be finite and non-zero",
-            path.display()
-        )
-        .into());
-    }
-    Ok(model)
+    Ok(match parsed {
+        CameraCalibrationFile::Direct(camera) | CameraCalibrationFile::Wrapped { camera } => camera,
+    })
 }
 
 impl CliCameraArgs {
@@ -1348,7 +1308,7 @@ fn run_detect(args: &CliDetectArgs) -> CliResult<()> {
     let img = image::open(&args.image).map_err(|e| -> CliError {
         format!("Failed to open image {}: {}", args.image.display(), e).into()
     })?;
-    let gray = img.to_luma8();
+    let gray = ringgrid::gray::from_image(img);
     let (w, h) = gray.dimensions();
 
     tracing::info!("Image size: {}x{}", w, h);
@@ -1575,7 +1535,7 @@ fn run_bench(args: &CliBenchArgs) -> CliResult<()> {
         let img = image::open(image_path).map_err(|e| -> CliError {
             format!("Failed to open image {}: {}", image_path.display(), e).into()
         })?;
-        let gray = img.to_luma8();
+        let gray = ringgrid::gray::from_image(img);
         let (width, height) = gray.dimensions();
 
         // Proposal count is deterministic; one call matches what detection uses.

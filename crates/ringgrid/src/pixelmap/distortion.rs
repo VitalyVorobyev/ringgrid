@@ -24,6 +24,7 @@ use serde::{Deserialize, Serialize};
 /// [`Detector::detect_with_mapper`](crate::Detector::detect_with_mapper).
 /// Also used internally by the self-undistort estimator.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
 pub struct DivisionModel {
     /// Distortion parameter.
     pub lambda: f64,
@@ -113,8 +114,11 @@ impl PixelMapper for DivisionModel {
 /// y_d = y · (1 + k1·r² + k2·r⁴ + k3·r⁶) + p1·(r² + 2·y²) + 2·p2·x·y
 /// ```
 ///
-/// Used as a component of [`CameraModel`](super::CameraModel).
+/// Used as a component of [`CameraModel`](super::CameraModel). In JSON a
+/// coefficient that is left out is zero, and one this model does not have
+/// (`k4`, for example) is an error.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
+#[serde(default, deny_unknown_fields)]
 pub struct RadialTangentialDistortion {
     /// Radial coefficient k1.
     pub k1: f64,

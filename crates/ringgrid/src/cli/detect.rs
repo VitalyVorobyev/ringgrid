@@ -136,13 +136,13 @@ pub fn detect_file(
     detector: &Detector,
     image_path: &Path,
 ) -> Result<DetectionResult, DetectRunError> {
-    let image = image::open(image_path)
-        .map_err(|e| DetectRunError::Image {
-            path: image_path.to_path_buf(),
-            message: e.to_string(),
-        })?
-        .to_luma8();
-    detector.detect(&image).map_err(DetectRunError::Detect)
+    let image = image::open(image_path).map_err(|e| DetectRunError::Image {
+        path: image_path.to_path_buf(),
+        message: e.to_string(),
+    })?;
+    detector
+        .detect(&crate::gray::from_image(image))
+        .map_err(DetectRunError::Detect)
 }
 
 /// Outcome for one image in a batch run.

@@ -2,10 +2,12 @@
 
 mod cameramodel;
 mod distortion;
+mod lens;
 mod self_undistort;
 
 pub use cameramodel::{CameraIntrinsics, CameraModel};
 pub use distortion::{DivisionModel, RadialTangentialDistortion, UndistortConfig};
+pub use lens::LensModel;
 pub(crate) use self_undistort::estimate_self_undistort;
 pub use self_undistort::{SelfUndistortConfig, SelfUndistortResult};
 
@@ -22,7 +24,8 @@ pub use self_undistort::{SelfUndistortConfig, SelfUndistortResult};
 /// once (the `parallel` feature runs per-marker work on a thread pool).
 ///
 /// Built-in implementations: [`CameraModel`] (Brown-Conrady radial-tangential)
-/// and [`DivisionModel`] (single-parameter division model).
+/// and [`DivisionModel`] (single-parameter division model). [`LensModel`] is
+/// either of them, for lens parameters that come from a file.
 ///
 /// # Example
 ///

@@ -2,11 +2,16 @@ use super::{PixelMapper, RadialTangentialDistortion, UndistortConfig};
 use serde::{Deserialize, Serialize};
 
 /// Pinhole camera intrinsics.
+///
+/// Reading them from JSON rejects unknown keys and a focal length of zero.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
 pub struct CameraIntrinsics {
     /// Focal length in x (pixels).
+    #[serde(deserialize_with = "focal_length")]
     pub fx: f64,
     /// Focal length in y (pixels).
+    #[serde(deserialize_with = "focal_length")]
     pub fy: f64,
     /// Principal point x (pixels).
     pub cx: f64,
@@ -14,15 +19,29 @@ pub struct CameraIntrinsics {
     pub cy: f64,
 }
 
+fn is_focal_length(value: f64) -> bool {
+    value.is_finite() && value.abs() > 1e-12
+}
+
+fn focal_length<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<f64, D::Error> {
+    let value = f64::deserialize(deserializer)?;
+    if is_focal_length(value) {
+        Ok(value)
+    } else {
+        Err(serde::de::Error::custom(format!(
+            "a focal length must be finite and not zero, got {value}"
+        )))
+    }
+}
+
 impl CameraIntrinsics {
-    /// Returns `true` when focal lengths are finite and non-zero.
+    /// Whether the focal lengths are finite and non-zero and the principal
+    /// point is finite. A camera that is not valid maps no point.
     pub fn is_valid(self) -> bool {
-        self.fx.is_finite()
-            && self.fy.is_finite()
+        is_focal_length(self.fx)
+            && is_focal_length(self.fy)
             && self.cx.is_finite()
             && self.cy.is_finite()
-            && self.fx.abs() > 1e-12
-            && self.fy.abs() > 1e-12
     }
 
     /// Convert pixel coordinates to normalized pinhole coordinates.
@@ -79,10 +98,12 @@ impl CameraIntrinsics {
 /// # }
 /// ```
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
 pub struct CameraModel {
     /// Camera intrinsics.
     pub intrinsics: CameraIntrinsics,
-    /// Distortion coefficients.
+    /// Distortion coefficients; none in JSON means no distortion.
+    #[serde(default)]
     pub distortion: RadialTangentialDistortion,
 }
 

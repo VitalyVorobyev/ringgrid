@@ -51,15 +51,35 @@ if(RINGGRID_BUILD_SHARED AND MSVC)
     set(_rg_implib_name "ringgrid_c.dll.lib")
 endif()
 
+# Cargo runs on every build and decides itself what is out of date, across this
+# crate, the `ringgrid` crate and the lock file: the command depends on an
+# output that never exists.
+add_custom_command(
+    OUTPUT ringgrid_ask_cargo
+    COMMAND "${CMAKE_COMMAND}" -E true
+    COMMENT "")
+set_source_files_properties(
+    "${CMAKE_CURRENT_BINARY_DIR}/ringgrid_ask_cargo" PROPERTIES SYMBOLIC TRUE)
 add_custom_command(
     OUTPUT "${_rg_libpath}"
+    BYPRODUCTS ${_rg_implib}
     COMMAND "${CARGO_EXECUTABLE}" build --release
             --manifest-path "${_rg_manifest}"
             --target-dir "${_rg_cargo_target}"
+    DEPENDS "${CMAKE_CURRENT_BINARY_DIR}/ringgrid_ask_cargo"
     WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
     COMMENT "Building ringgrid_c (${_rg_kind}) with cargo"
     VERBATIM)
 add_custom_target(ringgrid_cargo ALL DEPENDS "${_rg_libpath}")
+
+# The run-time name build.rs gives the shared library. CMake needs it to add the
+# library's directory to the run path of the programs that link it.
+set(_rg_soname "")
+if(RINGGRID_BUILD_SHARED AND APPLE)
+    set(_rg_soname "@rpath/${_rg_libfile}")
+elseif(RINGGRID_BUILD_SHARED AND UNIX)
+    set(_rg_soname "${_rg_libfile}")
+endif()
 
 # Transitive system libraries that the Rust std staticlib needs. Sourced from
 # `cargo rustc -- --print native-static-libs`. Only needed for static linkage.
@@ -81,6 +101,9 @@ set_target_properties(ringgrid_imported PROPERTIES
     INTERFACE_INCLUDE_DIRECTORIES "${CMAKE_CURRENT_SOURCE_DIR}/include")
 if(DEFINED _rg_implib)
     set_target_properties(ringgrid_imported PROPERTIES IMPORTED_IMPLIB "${_rg_implib}")
+endif()
+if(_rg_soname)
+    set_target_properties(ringgrid_imported PROPERTIES IMPORTED_SONAME "${_rg_soname}")
 endif()
 if(RINGGRID_SYSTEM_LIBS)
     set_target_properties(ringgrid_imported PROPERTIES
@@ -135,6 +158,9 @@ foreach(_lib IN LISTS RINGGRID_SYSTEM_LIBS)
         string(APPEND RINGGRID_PC_LIBS_PRIVATE " -l${_lib}")
     endif()
 endforeach()
+file(RELATIVE_PATH _rg_pc_to_prefix
+    "${CMAKE_INSTALL_PREFIX}/${CMAKE_INSTALL_LIBDIR}/pkgconfig" "${CMAKE_INSTALL_PREFIX}")
+string(REGEX REPLACE "/$" "" _rg_pc_to_prefix "${_rg_pc_to_prefix}")
 configure_file(
     "${CMAKE_CURRENT_SOURCE_DIR}/cmake/ringgrid.pc.in"
     "${CMAKE_CURRENT_BINARY_DIR}/ringgrid.pc"

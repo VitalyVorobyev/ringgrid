@@ -13,7 +13,7 @@ screen-native PNG). No OpenCV, no C dependencies.
 
 ```toml
 [dependencies]
-ringgrid = "0.20"
+ringgrid = "0.21"
 image = "0.25" # detection takes an `image::GrayImage`
 ```
 

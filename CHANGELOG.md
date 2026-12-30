@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.21.0] - 2026-12-30
+
 Breaking release: see the
 [0.20 → 0.21 migration notes](docs/migrations/0.20-to-0.21.md).
 
@@ -46,7 +48,6 @@ Breaking release: see the
   created.
 - WebAssembly: failures throw an `Error` instead of a string, and
   `default_board_json` is `default_target_json`.
-
 - Detection is faster, above all on large images and with a lens model. On an
   Apple M4 Pro with 12 threads, 0.20.4 against this version:
 

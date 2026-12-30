@@ -35,7 +35,7 @@ pub enum DetectRunError {
         /// Explanation.
         message: String,
     },
-    /// Failed to parse a detection-config overlay.
+    /// The detection config does not parse or holds an unusable value.
     Config(String),
     /// Detection itself failed (an unsupported mode combination).
     Detect(DetectError),
@@ -87,13 +87,13 @@ pub fn load_target(path: &Path) -> Result<TargetLayout, DetectRunError> {
     // JSON: canonical spec first, then recipe.
     match TargetLayout::from_json_str(&text) {
         Ok(target) => Ok(target),
-        Err(spec_err) => match TargetRecipe::parse_json(&text).ok().map(|r| r.to_target()) {
-            Some(Ok(target)) => Ok(target),
-            _ => Err(DetectRunError::TargetLoad {
+        Err(spec_err) => TargetRecipe::parse_json(&text)
+            .map_err(|e| e.to_string())
+            .and_then(|recipe| recipe.to_target().map_err(|e| e.to_string()))
+            .map_err(|recipe_err| DetectRunError::TargetLoad {
                 path: path.to_path_buf(),
-                message: spec_err.to_string(),
+                message: format!("as a target spec: {spec_err}; as a recipe: {recipe_err}"),
             }),
-        },
     }
 }
 
@@ -125,6 +125,9 @@ pub fn build_detector(
     if let Some(refine) = refine {
         config.circle_refinement = refine;
     }
+    config
+        .validate()
+        .map_err(|e| DetectRunError::Config(e.to_string()))?;
     Ok(Detector::with_config(config))
 }
 
@@ -210,6 +213,19 @@ pub fn decoded_count(result: &DetectionResult) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A JSON target that is neither a spec nor a recipe reports why it is
+    /// not either.
+    #[test]
+    fn json_target_errors_name_the_recipe_problem() {
+        let path = std::env::temp_dir().join(format!("ringgrid-bad-{}.json", std::process::id()));
+        std::fs::write(&path, r#"{ "name": "x", "lattyce": {} }"#).expect("write");
+        let error = load_target(&path).expect_err("neither spec nor recipe");
+        std::fs::remove_file(&path).expect("remove");
+        let text = error.to_string();
+        assert!(text.contains("as a target spec: "), "{text}");
+        assert!(text.contains("unknown field `lattyce`"), "{text}");
+    }
 
     /// `--refine` wins over the config overlay; without it the overlay, and
     /// without both the default, applies.

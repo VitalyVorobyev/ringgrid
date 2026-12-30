@@ -88,6 +88,10 @@ name = "golden_entry_points"
 required-features = ["fs"]
 
 [[test]]
+name = "cli_batch"
+required-features = ["cli"]
+
+[[test]]
 name = "coded_target_views"
 required-features = ["fs"]
 

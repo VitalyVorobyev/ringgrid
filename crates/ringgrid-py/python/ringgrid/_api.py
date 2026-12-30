@@ -15,13 +15,13 @@ Typical flow:
 
 from __future__ import annotations
 
-import copy
-from dataclasses import dataclass, field
+from collections.abc import Callable
+from dataclasses import Field, dataclass, field, fields
 from enum import Enum
 import json
 import math
 from pathlib import Path
-from typing import Any, ClassVar, Mapping, NamedTuple
+from typing import Any, ClassVar, Generic, Literal, Mapping, NamedTuple, TypeVar, overload
 
 import numpy as np
 
@@ -32,29 +32,30 @@ from ._ringgrid import (
     coded_hex_target_json as _coded_hex_target_json,
     coded_rect_target_json as _coded_rect_target_json,
     default_marker_scale_prior_json as _default_marker_scale_prior_json,
+    lens_working_to_image as _lens_working_to_image,
+    package_version as _package_version,
     plain_hex_target_json as _plain_hex_target_json,
     plain_rect_target_json as _plain_rect_target_json,
-    target_fiducial_dots_mm as _target_fiducial_dots_mm,
-    target_with_code_period_json as _target_with_code_period_json,
-    target_preset_json as _target_preset_json,
-    package_version as _package_version,
-    proposal_result_payload_array as _proposal_result_payload_array,
-    proposal_result_payload_path as _proposal_result_payload_path,
-    proposal_result_with_scale_payload_array as _proposal_result_with_scale_payload_array,
-    proposal_result_with_scale_payload_path as _proposal_result_with_scale_payload_path,
-    proposal_json_array as _proposal_json_array,
-    proposal_json_path as _proposal_json_path,
-    proposal_with_scale_json_array as _proposal_with_scale_json_array,
-    proposal_with_scale_json_path as _proposal_with_scale_json_path,
+    propose as _propose,
+    propose_with_heatmap as _propose_with_heatmap,
     render_fitted_screen_target as _render_fitted_screen_target,
     render_target_bundle as _render_target_bundle,
     scale_tiers_four_tier_wide_json as _scale_tiers_four_tier_wide_json,
     scale_tiers_two_tier_standard_json as _scale_tiers_two_tier_standard_json,
+    target_fiducial_dots_mm as _target_fiducial_dots_mm,
     target_page_size_mm as _target_page_size_mm,
+    target_preset_json as _target_preset_json,
+    target_with_code_period_json as _target_with_code_period_json,
     write_target_dxf as _write_target_dxf,
     write_target_png as _write_target_png,
     write_target_svg as _write_target_svg,
 )
+
+_T = TypeVar("_T")
+_S = TypeVar("_S", bound="_JsonObject")
+
+#: Metadata of a section field the native config derives.
+_DERIVED = {"derived": True}
 
 
 def _require_mapping(value: Any, *, name: str) -> Mapping[str, Any]:
@@ -63,15 +64,72 @@ def _require_mapping(value: Any, *, name: str) -> Mapping[str, Any]:
     return value
 
 
-def _coerce_path(path: str | Path) -> str:
-    return str(Path(path))
+def _require_type(value: Any, expected: type[_T], *, name: str) -> _T:
+    if not isinstance(value, expected):
+        raise TypeError(f"{name} must be {expected.__name__}, not {type(value).__name__}")
+    return value
 
 
-def _require_finite_positive_float(value: Any, *, name: str) -> float:
-    parsed = float(value)
-    if not math.isfinite(parsed) or parsed <= 0.0:
-        raise ValueError(f"{name} must be finite and > 0")
-    return parsed
+def _dumps(value: Any) -> str:
+    """JSON text for the native module; NumPy scalars and arrays are accepted."""
+
+    def to_json(leaf: Any) -> Any:
+        if isinstance(leaf, (np.generic, np.ndarray)):
+            return leaf.tolist()
+        raise TypeError(f"{leaf!r} is not a number, a string, a list or a mapping")
+
+    try:
+        return json.dumps(value, allow_nan=False, default=to_json)
+    except ValueError as err:
+        raise ValueError(f"numbers must be finite: {value}") from err
+
+
+def _fields(value: Any) -> tuple[Field[Any], ...]:
+    return fields(value)
+
+
+class _JsonObject:
+    """JSON form of the input values: an object with one key per field. An
+    omitted key takes the field's default, an unknown one is an error."""
+
+    __slots__ = ()
+
+    def __post_init__(self) -> None:
+        # A list would let a frozen section change behind the config's back.
+        for f in _fields(self):
+            value = getattr(self, f.name)
+            if isinstance(value, list):
+                object.__setattr__(self, f.name, tuple(value))
+
+    @classmethod
+    def from_dict(cls: type[_S], data: Mapping[str, Any]) -> _S:
+        """Construct from the mapping :meth:`to_dict` gives."""
+        values = dict(_require_mapping(data, name="data"))
+        for f in _fields(cls):
+            value = values.get(f.name)
+            if isinstance(f.default, _JsonObject) and isinstance(value, Mapping):
+                # A partial `ransac` keeps the section's other defaults.
+                values[f.name] = type(f.default).from_dict({**f.default.to_dict(), **value})
+        _reject_unknown(cls, values, {f.name for f in _fields(cls)})
+        return cls(**values)
+
+    def to_dict(self) -> dict[str, Any]:
+        """The JSON form, as in the native config."""
+        out: dict[str, Any] = {}
+        for f in _fields(self):
+            value = getattr(self, f.name)
+            if value is None and "derived" in f.metadata:
+                continue
+            if isinstance(value, _JsonObject):
+                value = value.to_dict()
+            out[f.name] = list(value) if isinstance(value, tuple) else value
+        return out
+
+
+def _reject_unknown(cls: type, data: Mapping[str, Any], known: set[str]) -> None:
+    unknown = sorted(str(key) for key in data if key not in known)
+    if unknown:
+        raise ValueError(f"{cls.__name__}: unknown field {unknown[0]!r}")
 
 
 def _json_loads_path_or_text(path_or_json: str | Path) -> dict[str, Any]:
@@ -87,24 +145,6 @@ def _json_loads_path_or_text(path_or_json: str | Path) -> dict[str, Any]:
         return json.loads(path.read_text(encoding="utf-8"))
 
     return json.loads(text)
-
-
-def _coerce_target_layout(value: "TargetLayout | str | Path") -> "TargetLayout":
-    if isinstance(value, TargetLayout):
-        return value
-    if isinstance(value, (str, Path)):
-        return TargetLayout.from_json(value)
-    raise TypeError("target must be TargetLayout, str, or Path")
-
-
-def _proposal_result_from_payload(
-    result_json: str,
-    accumulator: np.ndarray,
-) -> "ProposalResult":
-    payload = _require_mapping(json.loads(result_json), name="result")
-    payload = dict(payload)
-    payload["heatmap"] = np.ascontiguousarray(np.asarray(accumulator, dtype=np.float32))
-    return ProposalResult.from_dict(payload)
 
 
 class DetectionFrame(str, Enum):
@@ -144,7 +184,7 @@ class HexGeometry:
     kind: ClassVar[str] = "hex"
 
     @classmethod
-    def from_dict(cls, data: Mapping[str, Any]) -> "HexGeometry":
+    def from_dict(cls, data: Mapping[str, Any]) -> HexGeometry:
         data = _require_mapping(data, name="lattice")
         return cls(
             rows=int(data["rows"]),
@@ -174,7 +214,7 @@ class RectGeometry:
     kind: ClassVar[str] = "rect"
 
     @classmethod
-    def from_dict(cls, data: Mapping[str, Any]) -> "RectGeometry":
+    def from_dict(cls, data: Mapping[str, Any]) -> RectGeometry:
         data = _require_mapping(data, name="lattice")
         return cls(
             rows=int(data["rows"]),
@@ -213,7 +253,7 @@ class RingGeometry:
     inner_radius_mm: float
 
     @classmethod
-    def from_dict(cls, data: Mapping[str, Any]) -> "RingGeometry":
+    def from_dict(cls, data: Mapping[str, Any]) -> RingGeometry:
         data = _require_mapping(data, name="marker")
         return cls(
             outer_radius_mm=float(data["outer_radius_mm"]),
@@ -254,7 +294,7 @@ class Coded16:
     kind: ClassVar[str] = "coded16"
 
     @classmethod
-    def from_dict(cls, data: Mapping[str, Any]) -> "Coded16":
+    def from_dict(cls, data: Mapping[str, Any]) -> Coded16:
         data = _require_mapping(data, name="coding")
         assignment = data.get("id_assignment")
         return cls(
@@ -290,7 +330,7 @@ class Plain:
     kind: ClassVar[str] = "plain"
 
     @classmethod
-    def from_dict(cls, data: Mapping[str, Any]) -> "Plain":
+    def from_dict(cls, data: Mapping[str, Any]) -> Plain:
         _require_mapping(data, name="coding")
         return cls()
 
@@ -326,7 +366,7 @@ class OriginFiducials:
     dot_radius_mm: float
 
     @classmethod
-    def from_dict(cls, data: Mapping[str, Any]) -> "OriginFiducials":
+    def from_dict(cls, data: Mapping[str, Any]) -> OriginFiducials:
         data = _require_mapping(data, name="fiducials")
         return cls(dot_radius_mm=float(data["dot_radius_mm"]))
 
@@ -366,14 +406,14 @@ class TargetLayout:
     schema: ClassVar[str] = "ringgrid.target.v6"
 
     @classmethod
-    def default_hex(cls) -> "TargetLayout":
+    def default_hex(cls) -> TargetLayout:
         """The classic 15-row hex lattice of coded rings (203 markers, 200 mm)."""
-        return cls.from_dict(json.loads(_target_preset_json("default_hex")))
+        return cls._from_spec(_target_preset_json("default_hex"))
 
     @classmethod
-    def rect_24x24(cls) -> "TargetLayout":
+    def rect_24x24(cls) -> TargetLayout:
         """The 24×24 plain rect target: plain rings with origin dots."""
-        return cls.from_dict(json.loads(_target_preset_json("rect_24x24")))
+        return cls._from_spec(_target_preset_json("rect_24x24"))
 
     @classmethod
     def coded_hex(
@@ -386,7 +426,7 @@ class TargetLayout:
         ring_width_mm: float,
         *,
         code_period: int = 1,
-    ) -> "TargetLayout":
+    ) -> TargetLayout:
         """Build a 16-sector coded hex target from direct geometry arguments.
 
         Uses the deterministic geometry-derived name the Rust preset assigns.
@@ -403,7 +443,7 @@ class TargetLayout:
             float(ring_width_mm),
             int(code_period),
         )
-        return cls.from_dict(json.loads(spec_json))
+        return cls._from_spec(spec_json)
 
     @classmethod
     def coded_rect(
@@ -416,7 +456,7 @@ class TargetLayout:
         ring_width_mm: float,
         *,
         code_period: int = 1,
-    ) -> "TargetLayout":
+    ) -> TargetLayout:
         """Build a 16-sector coded rect target from direct geometry arguments.
 
         The rect counterpart of :meth:`coded_hex`, ``code_period`` included.
@@ -436,9 +476,9 @@ class TargetLayout:
             float(ring_width_mm),
             int(code_period),
         )
-        return cls.from_dict(json.loads(spec_json))
+        return cls._from_spec(spec_json)
 
-    def with_code_period(self, code_period: int) -> "TargetLayout":
+    def with_code_period(self, code_period: int) -> TargetLayout:
         """This target re-coded to code every ``code_period``-th cell.
 
         Returns a new, re-validated layout; ``self`` is unchanged. Raises
@@ -447,7 +487,7 @@ class TargetLayout:
         sized for the old coded-cell count, for example).
         """
         spec_json = _target_with_code_period_json(self._spec_json_str(), int(code_period))
-        return type(self).from_dict(json.loads(spec_json))
+        return self._from_spec(spec_json)
 
     @classmethod
     def plain_hex(
@@ -459,7 +499,7 @@ class TargetLayout:
         inner_radius_mm: float,
         *,
         dots: bool = True,
-    ) -> "TargetLayout":
+    ) -> TargetLayout:
         """Build a plain (uncoded) hex target from direct geometry arguments.
 
         With ``dots=True`` the native library places a rotation-asymmetric
@@ -479,7 +519,7 @@ class TargetLayout:
             float(inner_radius_mm),
             bool(dots),
         )
-        return cls.from_dict(json.loads(spec_json))
+        return cls._from_spec(spec_json)
 
     @classmethod
     def plain_rect(
@@ -491,7 +531,7 @@ class TargetLayout:
         inner_radius_mm: float,
         *,
         dots: bool = True,
-    ) -> "TargetLayout":
+    ) -> TargetLayout:
         """Build a plain (uncoded) rect target from direct geometry arguments.
 
         The rect counterpart of :meth:`plain_hex`; see there for how ``dots``
@@ -509,23 +549,30 @@ class TargetLayout:
             float(inner_radius_mm),
             bool(dots),
         )
-        return cls.from_dict(json.loads(spec_json))
+        return cls._from_spec(spec_json)
 
     @classmethod
-    def from_json(cls, path_or_json: str | Path) -> "TargetLayout":
+    def from_json(cls, path_or_json: str | Path) -> TargetLayout:
         """Load from ``ringgrid.target.v6`` JSON text or a file path.
 
-        Validates through the native loader, so malformed geometry raises
-        :class:`ValueError` with the Rust error message.
+        As :meth:`from_dict`, invalid input raises :class:`ValueError`.
         """
-        raw = _json_loads_path_or_text(path_or_json)
-        canonical = _canonical_target_spec_json(json.dumps(raw))
-        return cls.from_dict(json.loads(canonical))
+        return cls.from_dict(_json_loads_path_or_text(path_or_json))
 
     @classmethod
-    def from_dict(cls, data: Mapping[str, Any]) -> "TargetLayout":
-        """Construct from a `ringgrid.target.v6` mapping (as :meth:`to_dict` emits)."""
+    def from_dict(cls, data: Mapping[str, Any]) -> TargetLayout:
+        """Construct from a `ringgrid.target.v6` mapping (as :meth:`to_dict` emits).
+
+        The native loader reads it, so an unknown key, a missing one or an
+        impossible geometry raises :class:`ValueError` saying what is wrong.
+        """
         data = _require_mapping(data, name="data")
+        return cls._from_spec(_canonical_target_spec_json(_dumps(dict(data))))
+
+    @classmethod
+    def _from_spec(cls, spec_json: str) -> TargetLayout:
+        """Construct from the JSON text of a valid spec."""
+        data = json.loads(spec_json)
         fiducials = data.get("fiducials")
         return cls(
             name=str(data["name"]),
@@ -558,7 +605,7 @@ class TargetLayout:
 
     def _spec_json_str(self) -> str:
         """v6 JSON handed to the native detector loaders at the boundary."""
-        return json.dumps(self.to_dict())
+        return _dumps(self.to_dict())
 
     def write_svg(
         self,
@@ -570,7 +617,7 @@ class TargetLayout:
         """Write a printable SVG target using the Rust target-generation path."""
         _write_target_svg(
             self.to_spec_json(),
-            _coerce_path(path),
+            str(path),
             float(margin_mm),
             bool(include_scale_bar),
         )
@@ -586,7 +633,7 @@ class TargetLayout:
         """Write a printable PNG target using the Rust target-generation path."""
         _write_target_png(
             self.to_spec_json(),
-            _coerce_path(path),
+            str(path),
             float(dpi),
             float(margin_mm),
             bool(include_scale_bar),
@@ -606,10 +653,10 @@ class TargetLayout:
 
     def write_dxf(self, path: str | Path) -> None:
         """Write a 2D DXF target (millimeters) for laser/CNC fabrication."""
-        _write_target_dxf(self.to_spec_json(), _coerce_path(path))
+        _write_target_dxf(self.to_spec_json(), str(path))
 
     def render_artifacts(self, options: Mapping[str, Any] | None = None) -> TargetArtifacts:
-        """Render the spec JSON, SVG, PNG and DXF in one pass, in memory.
+        r"""Render the spec JSON, SVG, PNG and DXF in one pass, in memory.
 
         ``options`` is a ``TargetRenderOptions`` mapping; omit it for the
         defaults (a square page fitted to the target, a scale bar, 300 dpi).
@@ -622,11 +669,11 @@ class TargetLayout:
 
         Raises :class:`ValueError` when the target does not fit the page.
 
-        >>> art = TargetLayout.coded_hex().render_artifacts()
+        >>> art = TargetLayout.default_hex().render_artifacts()
         >>> art.png_bytes[:4]
         b'\x89PNG'
         """
-        raw = _render_target_bundle(self.to_spec_json(), json.dumps(options or {}))
+        raw = _render_target_bundle(self.to_spec_json(), _dumps(dict(options or {})))
         return TargetArtifacts(
             json_text=raw["json_text"],
             svg_text=raw["svg_text"],
@@ -640,7 +687,7 @@ class TargetLayout:
         Options are `width_px`, `height_px`, `pixel_pitch_mm`, `marker_diameter_mm`,
         and optional `margin_px` (default 8).
         """
-        bundle = _render_fitted_screen_target(self.to_spec_json(), json.dumps(dict(options)))
+        bundle = _render_fitted_screen_target(self.to_spec_json(), _dumps(dict(options)))
         return ScreenTargetArtifacts(
             png_bytes=bundle["png_bytes"],
             json_text=bundle["json_text"],
@@ -656,7 +703,7 @@ class TargetLayout:
         >>> round(w, 1), round(h, 1)
         (351.2, 351.2)
         """
-        return _target_page_size_mm(self.to_spec_json(), json.dumps(options or {}))
+        return _target_page_size_mm(self.to_spec_json(), _dumps(dict(options or {})))
 
 
 @dataclass(frozen=True, slots=True)
@@ -685,35 +732,20 @@ class TargetArtifacts:
     """Fabrication DXF, in board-frame millimeters."""
 
 
-@dataclass(slots=True)
-class MarkerScalePrior:
-    """Marker diameter range prior in pixels."""
+@dataclass(frozen=True, slots=True)
+class MarkerScalePrior(_JsonObject):
+    """Range of the marker outer diameter in pixels."""
 
     diameter_min_px: float
     diameter_max_px: float
 
     @classmethod
-    def from_nominal_diameter_px(cls, diameter_px: float) -> "MarkerScalePrior":
-        """Build a fixed-size prior from one diameter hint."""
-        d = float(diameter_px)
-        return cls(diameter_min_px=d, diameter_max_px=d)
-
-    @classmethod
-    def from_dict(cls, data: Mapping[str, Any]) -> "MarkerScalePrior":
-        data = _require_mapping(data, name="data")
-        return cls(
-            diameter_min_px=float(data["diameter_min_px"]),
-            diameter_max_px=float(data["diameter_max_px"]),
-        )
-
-    def to_dict(self) -> dict[str, Any]:
-        return {
-            "diameter_min_px": float(self.diameter_min_px),
-            "diameter_max_px": float(self.diameter_max_px),
-        }
+    def from_nominal_diameter_px(cls, diameter_px: float) -> MarkerScalePrior:
+        """One known diameter."""
+        return cls(diameter_min_px=diameter_px, diameter_max_px=diameter_px)
 
 
-@dataclass(slots=True)
+@dataclass(frozen=True, slots=True)
 class ScaleTier:
     """One detection tier, parameterized by marker diameter range.
 
@@ -724,30 +756,20 @@ class ScaleTier:
     diameter_min_px: float
     diameter_max_px: float
 
-    def __post_init__(self) -> None:
-        self.diameter_min_px = _require_finite_positive_float(
-            self.diameter_min_px, name="diameter_min_px"
-        )
-        self.diameter_max_px = _require_finite_positive_float(
-            self.diameter_max_px, name="diameter_max_px"
-        )
-
     @classmethod
-    def from_dict(cls, data: Mapping[str, Any]) -> "ScaleTier":
+    def from_dict(cls, data: Mapping[str, Any]) -> ScaleTier:
         """Parse the native form ``{"prior": {...}}``."""
-        prior = MarkerScalePrior.from_dict(_require_mapping(data, name="data")["prior"])
-        return cls(diameter_min_px=prior.diameter_min_px, diameter_max_px=prior.diameter_max_px)
+        data = _require_mapping(data, name="data")
+        _reject_unknown(cls, data, {"prior"})
+        prior = MarkerScalePrior.from_dict(data["prior"])
+        return cls(prior.diameter_min_px, prior.diameter_max_px)
 
     def to_dict(self) -> dict[str, Any]:
         """The native form ``{"prior": {...}}``."""
-        prior = MarkerScalePrior(
-            diameter_min_px=float(self.diameter_min_px),
-            diameter_max_px=float(self.diameter_max_px),
-        )
-        return {"prior": prior.to_dict()}
+        return {"prior": MarkerScalePrior(self.diameter_min_px, self.diameter_max_px).to_dict()}
 
 
-@dataclass(slots=True)
+@dataclass(frozen=True, slots=True)
 class ScaleTiers:
     """Ordered scale tiers for explicit multi-scale detection.
 
@@ -757,58 +779,45 @@ class ScaleTiers:
     WebAssembly and C presets return.
     """
 
-    tiers: list[ScaleTier]
+    tiers: tuple[ScaleTier, ...]
 
     def __post_init__(self) -> None:
-        normalized: list[ScaleTier] = []
-        for idx, tier in enumerate(self.tiers):
-            if not isinstance(tier, ScaleTier):
-                raise TypeError(f"tiers[{idx}] must be ScaleTier")
-            normalized.append(tier)
-        if not normalized:
-            raise ValueError("tiers must contain at least one ScaleTier")
-        self.tiers = normalized
+        tiers = tuple(self.tiers)
+        for idx, tier in enumerate(tiers):
+            _require_type(tier, ScaleTier, name=f"tiers[{idx}]")
+        object.__setattr__(self, "tiers", tiers)
 
     @classmethod
-    def from_list(cls, data: list[Mapping[str, Any]]) -> "ScaleTiers":
+    def from_list(cls, data: list[Mapping[str, Any]]) -> ScaleTiers:
         """Parse the native form ``[{"prior": {...}}, ...]``."""
-        if not isinstance(data, list):
-            raise TypeError("data must be a list of tiers")
-        return cls(tiers=[ScaleTier.from_dict(tier) for tier in data])
+        _require_type(data, list, name="data")
+        return cls(tuple(ScaleTier.from_dict(tier) for tier in data))
 
     def to_list(self) -> list[dict[str, Any]]:
         """The native form ``[{"prior": {...}}, ...]``."""
         return [tier.to_dict() for tier in self.tiers]
 
     @classmethod
-    def four_tier_wide(cls) -> "ScaleTiers":
+    def four_tier_wide(cls) -> ScaleTiers:
         """Four overlapping tiers covering 8-220 px."""
         return cls._from_native(_scale_tiers_four_tier_wide_json())
 
     @classmethod
-    def two_tier_standard(cls) -> "ScaleTiers":
+    def two_tier_standard(cls) -> ScaleTiers:
         """Two overlapping tiers for rings of about 20-66 px diameter."""
         return cls._from_native(_scale_tiers_two_tier_standard_json())
 
     @classmethod
-    def single(cls, prior: MarkerScalePrior) -> "ScaleTiers":
-        if not isinstance(prior, MarkerScalePrior):
-            raise TypeError("prior must be MarkerScalePrior")
-        return cls(
-            tiers=[
-                ScaleTier(
-                    diameter_min_px=float(prior.diameter_min_px),
-                    diameter_max_px=float(prior.diameter_max_px),
-                )
-            ]
-        )
+    def single(cls, prior: MarkerScalePrior) -> ScaleTiers:
+        """One tier: a single detection pass."""
+        return cls((ScaleTier(prior.diameter_min_px, prior.diameter_max_px),))
 
     @classmethod
-    def _from_native(cls, tiers_json: str) -> "ScaleTiers":
+    def _from_native(cls, tiers_json: str) -> ScaleTiers:
         return cls.from_list(json.loads(tiers_json))
 
 
-@dataclass(slots=True)
+@dataclass(frozen=True, slots=True)
 class FixedScale:
     """``ScaleMode`` ``fixed``: one detection pass for a marker-diameter range.
 
@@ -821,14 +830,14 @@ class FixedScale:
     prior: MarkerScalePrior = field(default_factory=lambda: _default_marker_scale_prior())
 
     def __post_init__(self) -> None:
-        if not isinstance(self.prior, MarkerScalePrior):
-            raise TypeError("prior must be MarkerScalePrior")
+        _require_type(self.prior, MarkerScalePrior, name="prior")
 
     def to_dict(self) -> dict[str, Any]:
+        """The native form, tagged by ``mode``."""
         return {"mode": "fixed", **self.prior.to_dict()}
 
 
-@dataclass(slots=True)
+@dataclass(frozen=True, slots=True)
 class AdaptiveScale:
     """``ScaleMode`` ``adaptive``: robust scale search for an unknown marker size.
 
@@ -838,32 +847,23 @@ class AdaptiveScale:
 
     hint_diameter_px: float | None = None
 
-    def __post_init__(self) -> None:
-        if self.hint_diameter_px is not None:
-            self.hint_diameter_px = _require_finite_positive_float(
-                self.hint_diameter_px, name="hint_diameter_px"
-            )
-
     def to_dict(self) -> dict[str, Any]:
-        hint = None if self.hint_diameter_px is None else float(self.hint_diameter_px)
-        return {"mode": "adaptive", "hint_diameter_px": hint}
+        """The native form, tagged by ``mode``."""
+        return {"mode": "adaptive", "hint_diameter_px": self.hint_diameter_px}
 
 
-@dataclass(slots=True)
+@dataclass(frozen=True, slots=True)
 class TiersScale:
     """``ScaleMode`` ``tiers``: an explicit multi-scale tier set."""
 
     tiers: ScaleTiers
 
     def __post_init__(self) -> None:
-        if not isinstance(self.tiers, ScaleTiers):
-            raise TypeError("tiers must be ScaleTiers")
+        _require_type(self.tiers, ScaleTiers, name="tiers")
 
     def to_dict(self) -> dict[str, Any]:
-        return {
-            "mode": "tiers",
-            "tiers": self.tiers.to_list(),
-        }
+        """The native form, tagged by ``mode``."""
+        return {"mode": "tiers", "tiers": self.tiers.to_list()}
 
 
 def _default_marker_scale_prior() -> MarkerScalePrior:
@@ -878,17 +878,16 @@ def _scale_mode_from_dict(data: Mapping[str, Any]) -> ScaleMode:
     data = _require_mapping(data, name="scale")
     mode = data.get("mode")
     if mode == "fixed":
-        return FixedScale(prior=MarkerScalePrior.from_dict(data))
+        return FixedScale(MarkerScalePrior(data["diameter_min_px"], data["diameter_max_px"]))
     if mode == "adaptive":
-        hint = data.get("hint_diameter_px")
-        return AdaptiveScale(hint_diameter_px=None if hint is None else float(hint))
+        return AdaptiveScale(data["hint_diameter_px"])
     if mode == "tiers":
-        return TiersScale(tiers=ScaleTiers.from_list(data["tiers"]))
+        return TiersScale(ScaleTiers.from_list(data["tiers"]))
     raise ValueError(f"unknown scale mode: {mode!r}")
 
 
 @dataclass(slots=True)
-class CameraIntrinsics:
+class CameraIntrinsics(_JsonObject):
     """Pinhole camera intrinsics in pixels."""
 
     fx: float
@@ -896,27 +895,9 @@ class CameraIntrinsics:
     cx: float
     cy: float
 
-    @classmethod
-    def from_dict(cls, data: Mapping[str, Any]) -> "CameraIntrinsics":
-        data = _require_mapping(data, name="data")
-        return cls(
-            fx=float(data["fx"]),
-            fy=float(data["fy"]),
-            cx=float(data["cx"]),
-            cy=float(data["cy"]),
-        )
-
-    def to_dict(self) -> dict[str, Any]:
-        return {
-            "fx": float(self.fx),
-            "fy": float(self.fy),
-            "cx": float(self.cx),
-            "cy": float(self.cy),
-        }
-
 
 @dataclass(slots=True)
-class RadialTangentialDistortion:
+class RadialTangentialDistortion(_JsonObject):
     """Brown-Conrady radial-tangential distortion coefficients."""
 
     k1: float = 0.0
@@ -924,26 +905,6 @@ class RadialTangentialDistortion:
     p1: float = 0.0
     p2: float = 0.0
     k3: float = 0.0
-
-    @classmethod
-    def from_dict(cls, data: Mapping[str, Any]) -> "RadialTangentialDistortion":
-        data = _require_mapping(data, name="data")
-        return cls(
-            k1=float(data.get("k1", 0.0)),
-            k2=float(data.get("k2", 0.0)),
-            p1=float(data.get("p1", 0.0)),
-            p2=float(data.get("p2", 0.0)),
-            k3=float(data.get("k3", 0.0)),
-        )
-
-    def to_dict(self) -> dict[str, Any]:
-        return {
-            "k1": float(self.k1),
-            "k2": float(self.k2),
-            "p1": float(self.p1),
-            "p2": float(self.p2),
-            "k3": float(self.k3),
-        }
 
 
 @dataclass(slots=True)
@@ -954,22 +915,19 @@ class CameraModel:
     distortion: RadialTangentialDistortion = field(default_factory=RadialTangentialDistortion)
 
     @classmethod
-    def from_dict(cls, data: Mapping[str, Any]) -> "CameraModel":
+    def from_dict(cls, data: Mapping[str, Any]) -> CameraModel:
+        """Construct from the mapping :meth:`to_dict` gives; omitted
+        distortion coefficients are zero, unknown keys are errors."""
         data = _require_mapping(data, name="data")
+        _reject_unknown(cls, data, {"intrinsics", "distortion"})
         return cls(
             intrinsics=CameraIntrinsics.from_dict(data["intrinsics"]),
-            distortion=RadialTangentialDistortion.from_dict(data["distortion"]),
+            distortion=RadialTangentialDistortion.from_dict(data.get("distortion", {})),
         )
 
     def to_dict(self) -> dict[str, Any]:
+        """``{"intrinsics": {...}, "distortion": {...}}``."""
         return {
-            "intrinsics": self.intrinsics.to_dict(),
-            "distortion": self.distortion.to_dict(),
-        }
-
-    def _to_mapper_payload(self) -> dict[str, Any]:
-        return {
-            "kind": "camera",
             "intrinsics": self.intrinsics.to_dict(),
             "distortion": self.distortion.to_dict(),
         }
@@ -984,33 +942,15 @@ class DivisionModel:
     cy: float
 
     @classmethod
-    def from_dict(cls, data: Mapping[str, Any]) -> "DivisionModel":
+    def from_dict(cls, data: Mapping[str, Any]) -> DivisionModel:
+        """Construct from ``{"lambda": ..., "cx": ..., "cy": ...}``."""
         data = _require_mapping(data, name="data")
-        lambda_val = data.get("lambda")
-        if lambda_val is None:
-            lambda_val = data.get("lambda_")
-        if lambda_val is None:
-            raise ValueError("DivisionModel requires 'lambda'")
-        return cls(
-            lambda_=float(lambda_val),
-            cx=float(data["cx"]),
-            cy=float(data["cy"]),
-        )
+        _reject_unknown(cls, data, {"lambda", "cx", "cy"})
+        return cls(lambda_=data["lambda"], cx=data["cx"], cy=data["cy"])
 
     def to_dict(self) -> dict[str, Any]:
-        return {
-            "lambda": float(self.lambda_),
-            "cx": float(self.cx),
-            "cy": float(self.cy),
-        }
-
-    def _to_mapper_payload(self) -> dict[str, Any]:
-        return {
-            "kind": "division",
-            "lambda": float(self.lambda_),
-            "cx": float(self.cx),
-            "cy": float(self.cy),
-        }
+        """``{"lambda": ..., "cx": ..., "cy": ...}``."""
+        return {"lambda": self.lambda_, "cx": self.cx, "cy": self.cy}
 
 
 @dataclass(slots=True)
@@ -1024,7 +964,7 @@ class Ellipse:
     angle: float
 
     @classmethod
-    def from_dict(cls, data: Mapping[str, Any]) -> "Ellipse":
+    def from_dict(cls, data: Mapping[str, Any]) -> Ellipse:
         return cls(
             cx=float(data["cx"]),
             cy=float(data["cy"]),
@@ -1057,7 +997,7 @@ class DecodeMetrics:
     rotation: float
 
     @classmethod
-    def from_dict(cls, data: Mapping[str, Any]) -> "DecodeMetrics":
+    def from_dict(cls, data: Mapping[str, Any]) -> DecodeMetrics:
         return cls(
             observed_word=int(data["observed_word"]),
             best_id=int(data["best_id"]),
@@ -1077,7 +1017,7 @@ class FitMetrics:
     """Per-marker fit quality metrics."""
 
     n_angles_total: int
-    n_angles_with_both_edges: int
+    n_angles_with_outer_edge: int
     n_points_outer: int
     n_points_inner: int
     ransac_inlier_ratio_outer: float | None = None
@@ -1093,12 +1033,16 @@ class FitMetrics:
     #: Outer edge width (px): paper-to-ink step / peak radial gradient,
     #: about 2.5 sigma of the blur. A factor of the marker confidence.
     outer_edge_width_px: float | None = None
+    #: Standard deviation of the per-ray outer radii (px).
+    radii_std_outer_px: float | None = None
+    #: Distance (px) from the centre to the final homography's prediction.
+    h_reproj_err_px: float | None = None
 
     @classmethod
-    def from_dict(cls, data: Mapping[str, Any]) -> "FitMetrics":
+    def from_dict(cls, data: Mapping[str, Any]) -> FitMetrics:
         return cls(
             n_angles_total=int(data["n_angles_total"]),
-            n_angles_with_both_edges=int(data["n_angles_with_both_edges"]),
+            n_angles_with_outer_edge=int(data["n_angles_with_outer_edge"]),
             n_points_outer=int(data["n_points_outer"]),
             n_points_inner=int(data["n_points_inner"]),
             ransac_inlier_ratio_outer=_optional_float(data.get("ransac_inlier_ratio_outer")),
@@ -1112,12 +1056,14 @@ class FitMetrics:
             neighbor_radius_ratio=_optional_float(data.get("neighbor_radius_ratio")),
             inner_theta_consistency=_optional_float(data.get("inner_theta_consistency")),
             outer_edge_width_px=_optional_float(data.get("outer_edge_width_px")),
+            radii_std_outer_px=_optional_float(data.get("radii_std_outer_px")),
+            h_reproj_err_px=_optional_float(data.get("h_reproj_err_px")),
         )
 
     def to_dict(self) -> dict[str, Any]:
         out: dict[str, Any] = {
             "n_angles_total": int(self.n_angles_total),
-            "n_angles_with_both_edges": int(self.n_angles_with_both_edges),
+            "n_angles_with_outer_edge": int(self.n_angles_with_outer_edge),
             "n_points_outer": int(self.n_points_outer),
             "n_points_inner": int(self.n_points_inner),
         }
@@ -1132,6 +1078,8 @@ class FitMetrics:
         _set_optional(out, "neighbor_radius_ratio", self.neighbor_radius_ratio)
         _set_optional(out, "inner_theta_consistency", self.inner_theta_consistency)
         _set_optional(out, "outer_edge_width_px", self.outer_edge_width_px)
+        _set_optional(out, "radii_std_outer_px", self.radii_std_outer_px)
+        _set_optional(out, "h_reproj_err_px", self.h_reproj_err_px)
         return out
 
 
@@ -1170,7 +1118,7 @@ class BlurEstimate:
     cov: list[list[float]]
 
     @classmethod
-    def from_dict(cls, data: Mapping[str, Any]) -> "BlurEstimate":
+    def from_dict(cls, data: Mapping[str, Any]) -> BlurEstimate:
         data = _require_mapping(data, name="data")
         return cls(
             sigma_px=float(data["sigma_px"]),
@@ -1222,7 +1170,7 @@ class PhotometricCenter:
     systematic_px: list[float] | None = None
 
     @classmethod
-    def from_dict(cls, data: Mapping[str, Any]) -> "PhotometricCenter":
+    def from_dict(cls, data: Mapping[str, Any]) -> PhotometricCenter:
         data = _require_mapping(data, name="data")
         cov = _optional_cov2(data.get("cov"))
         if cov is None:
@@ -1270,7 +1218,7 @@ class CenterSource:
             )
 
     @classmethod
-    def from_dict(cls, data: Mapping[str, Any]) -> "CenterSource":
+    def from_dict(cls, data: Mapping[str, Any]) -> CenterSource:
         data = _require_mapping(data, name="data")
         kind = str(data["kind"])
         photometric = PhotometricCenter.from_dict(data) if kind == "photometric" else None
@@ -1309,7 +1257,7 @@ class DetectedMarker:
     center_source: CenterSource = field(default_factory=CenterSource)
 
     @classmethod
-    def from_dict(cls, data: Mapping[str, Any]) -> "DetectedMarker":
+    def from_dict(cls, data: Mapping[str, Any]) -> DetectedMarker:
         grid_coord = data.get("grid_coord")
         return cls(
             id=None if data.get("id") is None else int(data["id"]),
@@ -1382,7 +1330,7 @@ class PhotometricMetrics:
     center_shift_px: float | None = None
 
     @classmethod
-    def from_dict(cls, data: Mapping[str, Any]) -> "PhotometricMetrics":
+    def from_dict(cls, data: Mapping[str, Any]) -> PhotometricMetrics:
         data = _require_mapping(data, name="data")
         return cls(
             status=str(data["status"]),
@@ -1422,7 +1370,7 @@ class MarkerDiagnostics:
     photometric: PhotometricMetrics | None = None
 
     @classmethod
-    def from_dict(cls, data: Mapping[str, Any]) -> "MarkerDiagnostics":
+    def from_dict(cls, data: Mapping[str, Any]) -> MarkerDiagnostics:
         return cls(
             fit=FitMetrics.from_dict(data["fit"]),
             source=str(data.get("source", "fit_decoded")),
@@ -1461,7 +1409,7 @@ class Proposal:
     score: float
 
     @classmethod
-    def from_dict(cls, data: Mapping[str, Any]) -> "Proposal":
+    def from_dict(cls, data: Mapping[str, Any]) -> Proposal:
         data = _require_mapping(data, name="data")
         return cls(
             x=float(data["x"]),
@@ -1486,7 +1434,7 @@ class ProposalResult:
     heatmap: np.ndarray
 
     @classmethod
-    def from_dict(cls, data: Mapping[str, Any]) -> "ProposalResult":
+    def from_dict(cls, data: Mapping[str, Any]) -> ProposalResult:
         data = _require_mapping(data, name="data")
         image_size = [int(data["image_size"][0]), int(data["image_size"][1])]
         heatmap = np.asarray(data["heatmap"], dtype=np.float32)
@@ -1549,7 +1497,7 @@ class RansacStats:
     p95_err_px: float
 
     @classmethod
-    def from_dict(cls, data: Mapping[str, Any]) -> "RansacStats":
+    def from_dict(cls, data: Mapping[str, Any]) -> RansacStats:
         return cls(
             n_candidates=int(data["n_candidates"]),
             n_inliers=int(data["n_inliers"]),
@@ -1579,7 +1527,7 @@ class SelfUndistortResult:
     applied: bool
 
     @classmethod
-    def from_dict(cls, data: Mapping[str, Any]) -> "SelfUndistortResult":
+    def from_dict(cls, data: Mapping[str, Any]) -> SelfUndistortResult:
         return cls(
             model=DivisionModel.from_dict(data["model"]),
             objective_at_lambda=float(data["objective_at_lambda"]),
@@ -1620,7 +1568,7 @@ class BoardFrame:
         return self.kind == "absolute"
 
     @classmethod
-    def from_dict(cls, data: Mapping[str, Any]) -> "BoardFrame":
+    def from_dict(cls, data: Mapping[str, Any]) -> BoardFrame:
         data = _require_mapping(data, name="data")
         return cls(kind=str(data["kind"]), complete=bool(data["complete"]))
 
@@ -1651,7 +1599,7 @@ class DetectionResult:
     self_undistort: SelfUndistortResult | None = None
 
     @classmethod
-    def from_dict(cls, data: Mapping[str, Any]) -> "DetectionResult":
+    def from_dict(cls, data: Mapping[str, Any]) -> DetectionResult:
         markers = [DetectedMarker.from_dict(m) for m in data.get("detected_markers", [])]
         return cls(
             detected_markers=markers,
@@ -1667,7 +1615,7 @@ class DetectionResult:
         )
 
     @classmethod
-    def from_json(cls, path_or_json: str | Path) -> "DetectionResult":
+    def from_json(cls, path_or_json: str | Path) -> DetectionResult:
         """Load from JSON text or a JSON file path."""
         return cls.from_dict(_json_loads_path_or_text(path_or_json))
 
@@ -1704,8 +1652,13 @@ class DetectionResult:
         show_ellipses: bool = True,
         show_confidence: bool = True,
         alpha: float = 0.8,
+        mapper: CameraModel | DivisionModel | None = None,
     ) -> None:
-        """Plot this result over `image` using :mod:`ringgrid.viz`."""
+        """Plot this result over `image`: see :func:`ringgrid.viz.plot_detection`.
+
+        Pass the ``mapper`` a :meth:`Detector.detect_with_mapper` result was
+        detected with; its ellipses cannot be drawn on the image without it.
+        """
         from .viz import plot_detection
 
         plot_detection(
@@ -1717,7 +1670,45 @@ class DetectionResult:
             show_ellipses=show_ellipses,
             show_confidence=show_confidence,
             alpha=alpha,
+            mapper=mapper,
         )
+
+
+@dataclass(slots=True)
+class StageTimings:
+    """Time spent in the detection stages, in milliseconds.
+
+    The stage fields are summed over every pass of the call (the two passes
+    with a lens model, scale tiers, adaptive candidates), some of which run in
+    parallel, so their sum can exceed ``total_ms``, the wall-clock time of the
+    whole call.
+    """
+
+    proposal_ms: float
+    fit_decode_ms: float
+    finalize_ms: float
+    #: ``0.0`` when the photometric stage did not run.
+    photometric_ms: float
+    total_ms: float
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, Any]) -> StageTimings:
+        return cls(
+            proposal_ms=float(data["proposal_ms"]),
+            fit_decode_ms=float(data["fit_decode_ms"]),
+            finalize_ms=float(data["finalize_ms"]),
+            photometric_ms=float(data["photometric_ms"]),
+            total_ms=float(data["total_ms"]),
+        )
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "proposal_ms": float(self.proposal_ms),
+            "fit_decode_ms": float(self.fit_decode_ms),
+            "finalize_ms": float(self.finalize_ms),
+            "photometric_ms": float(self.photometric_ms),
+            "total_ms": float(self.total_ms),
+        }
 
 
 @dataclass(slots=True)
@@ -1726,7 +1717,7 @@ class DetectionDiagnostics:
 
     Returned alongside a :class:`DetectionResult` by
     :meth:`Detector.detect_with_diagnostics`. Carries per-marker algorithm
-    internals and homography RANSAC statistics.
+    internals, homography RANSAC statistics and stage timings.
 
     :attr:`markers` is positionally aligned 1:1 with
     :attr:`DetectionResult.detected_markers`: ``markers[i]`` describes the
@@ -1737,9 +1728,10 @@ class DetectionDiagnostics:
     ransac: RansacStats | None = None
     #: Print radii (mm) the photometric fit estimated: outer, inner, ... (4 values).
     photometric_print_radii_mm: list[float] | None = None
+    timings: StageTimings | None = None
 
     @classmethod
-    def from_dict(cls, data: Mapping[str, Any]) -> "DetectionDiagnostics":
+    def from_dict(cls, data: Mapping[str, Any]) -> DetectionDiagnostics:
         markers = [MarkerDiagnostics.from_dict(m) for m in data.get("markers", [])]
         return cls(
             markers=markers,
@@ -1747,10 +1739,13 @@ class DetectionDiagnostics:
             photometric_print_radii_mm=None
             if data.get("photometric_print_radii_mm") is None
             else [float(v) for v in data["photometric_print_radii_mm"]],
+            timings=None
+            if data.get("timings") is None
+            else StageTimings.from_dict(data["timings"]),
         )
 
     @classmethod
-    def from_json(cls, path_or_json: str | Path) -> "DetectionDiagnostics":
+    def from_json(cls, path_or_json: str | Path) -> DetectionDiagnostics:
         """Load from JSON text or a JSON file path."""
         return cls.from_dict(_json_loads_path_or_text(path_or_json))
 
@@ -1760,347 +1755,158 @@ class DetectionDiagnostics:
         }
         _set_optional(out, "ransac", None if self.ransac is None else self.ransac.to_dict())
         _set_optional(out, "photometric_print_radii_mm", self.photometric_print_radii_mm)
+        _set_optional(out, "timings", None if self.timings is None else self.timings.to_dict())
         return out
 
 
-@dataclass(slots=True)
-class RansacFitConfig:
-    """Shared RANSAC fit parameters used by inner/outer ellipse fitting."""
+@dataclass(frozen=True, slots=True)
+class RansacConfig(_JsonObject):
+    """RANSAC parameters. Every section that runs RANSAC has its own values, so
+    there are no defaults here: start from the section's with
+    ``dataclasses.replace(cfg.outer_fit.ransac, max_iters=500)``."""
 
-    max_iters: int = 200
-    inlier_threshold: float = 1.5
-    min_inliers: int = 6
-    seed: int = 42
-
-    @classmethod
-    def from_dict(cls, data: Mapping[str, Any]) -> "RansacFitConfig":
-        data = _require_mapping(data, name="data")
-        return cls(
-            max_iters=int(data["max_iters"]),
-            inlier_threshold=float(data["inlier_threshold"]),
-            min_inliers=int(data["min_inliers"]),
-            seed=int(data["seed"]),
-        )
-
-    def to_dict(self) -> dict[str, Any]:
-        return {
-            "max_iters": int(self.max_iters),
-            "inlier_threshold": float(self.inlier_threshold),
-            "min_inliers": int(self.min_inliers),
-            "seed": int(self.seed),
-        }
+    max_iters: int
+    inlier_threshold: float
+    min_inliers: int
+    seed: int
 
 
-@dataclass(slots=True)
-class InnerFitConfig:
+@dataclass(frozen=True, slots=True)
+class InnerFitConfig(_JsonObject):
+    """Inner-ring ellipse fit."""
+
     min_points: int = 20
     min_inlier_ratio: float = 0.5
     max_rms_residual: float = 1.0
     max_center_shift_px: float = 12.0
     max_ratio_abs_error: float = 0.15
     local_peak_halfwidth_idx: int = 3
-    ransac: RansacFitConfig = field(
-        default_factory=lambda: RansacFitConfig(min_inliers=8, seed=43)
+    ransac: RansacConfig = RansacConfig(
+        max_iters=200, inlier_threshold=1.5, min_inliers=8, seed=43
     )
     miss_confidence_factor: float = 0.7
-    max_angular_gap_rad: float = float(np.pi / 2.0)
+    max_angular_gap_rad: float = math.pi / 2
     require_inner_fit: bool = False
 
-    @classmethod
-    def from_dict(cls, data: Mapping[str, Any]) -> "InnerFitConfig":
-        data = _require_mapping(data, name="data")
-        return cls(
-            min_points=int(data["min_points"]),
-            min_inlier_ratio=float(data["min_inlier_ratio"]),
-            max_rms_residual=float(data["max_rms_residual"]),
-            max_center_shift_px=float(data["max_center_shift_px"]),
-            max_ratio_abs_error=float(data["max_ratio_abs_error"]),
-            local_peak_halfwidth_idx=int(data["local_peak_halfwidth_idx"]),
-            ransac=RansacFitConfig.from_dict(_require_mapping(data["ransac"], name="ransac")),
-            miss_confidence_factor=float(data["miss_confidence_factor"]),
-            max_angular_gap_rad=float(data["max_angular_gap_rad"]),
-            require_inner_fit=bool(data["require_inner_fit"]),
-        )
 
-    def to_dict(self) -> dict[str, Any]:
-        return {
-            "min_points": int(self.min_points),
-            "min_inlier_ratio": float(self.min_inlier_ratio),
-            "max_rms_residual": float(self.max_rms_residual),
-            "max_center_shift_px": float(self.max_center_shift_px),
-            "max_ratio_abs_error": float(self.max_ratio_abs_error),
-            "local_peak_halfwidth_idx": int(self.local_peak_halfwidth_idx),
-            "ransac": self.ransac.to_dict(),
-            "miss_confidence_factor": float(self.miss_confidence_factor),
-            "max_angular_gap_rad": float(self.max_angular_gap_rad),
-            "require_inner_fit": bool(self.require_inner_fit),
-        }
+@dataclass(frozen=True, slots=True)
+class OuterFitConfig(_JsonObject):
+    """Outer-ring ellipse fit."""
 
-
-@dataclass(slots=True)
-class OuterFitConfig:
     min_direct_fit_points: int = 6
     min_ransac_points: int = 8
-    ransac: RansacFitConfig = field(default_factory=RansacFitConfig)
+    ransac: RansacConfig = RansacConfig(
+        max_iters=200, inlier_threshold=1.5, min_inliers=6, seed=42
+    )
     size_score_weight: float = 0.15
-    max_angular_gap_rad: float = float(np.pi / 2.0)
-
-    @classmethod
-    def from_dict(cls, data: Mapping[str, Any]) -> "OuterFitConfig":
-        data = _require_mapping(data, name="data")
-        return cls(
-            min_direct_fit_points=int(data["min_direct_fit_points"]),
-            min_ransac_points=int(data["min_ransac_points"]),
-            ransac=RansacFitConfig.from_dict(_require_mapping(data["ransac"], name="ransac")),
-            size_score_weight=float(data["size_score_weight"]),
-            max_angular_gap_rad=float(data["max_angular_gap_rad"]),
-        )
-
-    def to_dict(self) -> dict[str, Any]:
-        return {
-            "min_direct_fit_points": int(self.min_direct_fit_points),
-            "min_ransac_points": int(self.min_ransac_points),
-            "ransac": self.ransac.to_dict(),
-            "size_score_weight": float(self.size_score_weight),
-            "max_angular_gap_rad": float(self.max_angular_gap_rad),
-        }
+    max_angular_gap_rad: float = math.pi / 2
 
 
-@dataclass(slots=True)
-class CompletionConfig:
+@dataclass(frozen=True, slots=True)
+class CompletionConfig(_JsonObject):
+    """Fits at board cells the detector missed."""
+
     enable: bool = True
     reproj_gate_px: float = 3.0
     min_fit_confidence: float = 0.45
     min_arc_coverage: float = 0.35
+    #: Most cells to try; ``None``: no limit.
     max_attempts: int | None = None
     image_margin_px: float = 10.0
     require_perfect_decode: bool = False
     max_radii_std_ratio: float = 0.35
 
-    @classmethod
-    def from_dict(cls, data: Mapping[str, Any]) -> "CompletionConfig":
-        data = _require_mapping(data, name="data")
-        return cls(
-            enable=bool(data["enable"]),
-            reproj_gate_px=float(data["reproj_gate_px"]),
-            min_fit_confidence=float(data["min_fit_confidence"]),
-            min_arc_coverage=float(data["min_arc_coverage"]),
-            max_attempts=_optional_int(data.get("max_attempts")),
-            image_margin_px=float(data["image_margin_px"]),
-            require_perfect_decode=bool(data["require_perfect_decode"]),
-            max_radii_std_ratio=float(data["max_radii_std_ratio"]),
-        )
 
-    def to_dict(self) -> dict[str, Any]:
-        out: dict[str, Any] = {
-            "enable": bool(self.enable),
-            "reproj_gate_px": float(self.reproj_gate_px),
-            "min_fit_confidence": float(self.min_fit_confidence),
-            "min_arc_coverage": float(self.min_arc_coverage),
-            "image_margin_px": float(self.image_margin_px),
-            "require_perfect_decode": bool(self.require_perfect_decode),
-            "max_radii_std_ratio": float(self.max_radii_std_ratio),
-        }
-        # Explicit null: overlays merge, so omitting the key would keep a
-        # previously-set value and "reset to unlimited" could never apply.
-        out["max_attempts"] = None if self.max_attempts is None else int(self.max_attempts)
-        return out
+@dataclass(frozen=True, slots=True)
+class ProjectiveCenterConfig(_JsonObject):
+    """Projective centre recovery (``CircleRefinementMethod.PROJECTIVE_CENTER``)."""
 
-
-@dataclass(slots=True)
-class ProjectiveCenterConfig:
     use_expected_ratio: bool = True
     ratio_penalty_weight: float = 1.0
-    # None means "auto": the gate falls back to the nominal marker diameter.
+    #: Largest correction accepted; ``None``: the nominal marker diameter.
     max_correction_shift_px: float | None = None
     max_selected_residual: float = 0.25
     min_eig_separation: float = 1e-6
 
-    @classmethod
-    def from_dict(cls, data: Mapping[str, Any]) -> "ProjectiveCenterConfig":
-        data = _require_mapping(data, name="data")
-        return cls(
-            use_expected_ratio=bool(data["use_expected_ratio"]),
-            ratio_penalty_weight=float(data["ratio_penalty_weight"]),
-            max_correction_shift_px=_optional_float(data.get("max_correction_shift_px")),
-            max_selected_residual=float(data["max_selected_residual"]),
-            min_eig_separation=float(data["min_eig_separation"]),
-        )
 
-    def to_dict(self) -> dict[str, Any]:
-        out: dict[str, Any] = {
-            "use_expected_ratio": bool(self.use_expected_ratio),
-            "ratio_penalty_weight": float(self.ratio_penalty_weight),
-            "max_selected_residual": float(self.max_selected_residual),
-            "min_eig_separation": float(self.min_eig_separation),
-        }
-        # Explicit null: None means "auto" (nominal marker diameter); overlays
-        # merge, so omitting the key would keep a previously-set explicit value
-        # and a reset to auto could never apply.
-        out["max_correction_shift_px"] = (
-            None if self.max_correction_shift_px is None else float(self.max_correction_shift_px)
-        )
-        return out
-
-
-@dataclass(slots=True)
-class PhotometricConfig:
+@dataclass(frozen=True, slots=True)
+class PhotometricConfig(_JsonObject):
     """Blur-robust photometric centre refinement (``CircleRefinementMethod.PHOTOMETRIC``)."""
 
     saturation_level: int = 250
     max_iterations: int = 30
     estimate_print_radii: bool = True
-    # None means "auto" (derived from the marker size).
+    #: Largest correction accepted; ``None``: derived from the marker size.
     max_correction_shift_px: float | None = None
     #: Per-axis centre error the fit cannot see, as a fraction of the outer
-    #: radius, added to every photometric ``center_cov``.
+    #: radius, added to every photometric centre's ``cov``.
     center_floor_rel: float = 0.0015
 
-    @classmethod
-    def from_dict(cls, data: Mapping[str, Any]) -> "PhotometricConfig":
-        data = _require_mapping(data, name="data")
-        return cls(
-            saturation_level=int(data["saturation_level"]),
-            max_iterations=int(data["max_iterations"]),
-            estimate_print_radii=bool(data["estimate_print_radii"]),
-            max_correction_shift_px=_optional_float(data.get("max_correction_shift_px")),
-            center_floor_rel=float(data["center_floor_rel"]),
-        )
 
-    def to_dict(self) -> dict[str, Any]:
-        # Explicit null for None: overlays merge, so omitting the key would
-        # keep a previously-set explicit value.
-        return {
-            "saturation_level": int(self.saturation_level),
-            "max_iterations": int(self.max_iterations),
-            "estimate_print_radii": bool(self.estimate_print_radii),
-            "max_correction_shift_px": None
-            if self.max_correction_shift_px is None
-            else float(self.max_correction_shift_px),
-            "center_floor_rel": float(self.center_floor_rel),
-        }
+@dataclass(frozen=True, slots=True)
+class SeedProposalConfig(_JsonObject):
+    """Seeds of the second pass of two-pass (lens model) detection."""
 
-
-@dataclass(slots=True)
-class SeedProposalConfig:
+    #: Most seeds used; ``None``: no limit.
     max_seeds: int | None = None
 
-    @classmethod
-    def from_dict(cls, data: Mapping[str, Any]) -> "SeedProposalConfig":
-        data = _require_mapping(data, name="data")
-        return cls(max_seeds=_optional_int(data.get("max_seeds")))
 
-    def to_dict(self) -> dict[str, Any]:
-        # Explicit null: overlays merge, so omitting the key would keep a
-        # previously-set cap and "reset to unlimited" could never apply.
-        return {"max_seeds": None if self.max_seeds is None else int(self.max_seeds)}
+@dataclass(frozen=True, slots=True)
+class ProposalConfig(_JsonObject):
+    """Proposal stage: gradient voting for candidate marker centres.
 
+    ``r_min``, ``r_max`` and ``min_distance`` are for the free functions
+    :func:`propose` and :func:`propose_with_heatmap`, where ``None`` takes the
+    library default. In a :class:`DetectConfig` they are derived from the
+    target and the scale and cannot be set.
+    """
 
-@dataclass(slots=True)
-class ProposalConfig:
-    r_min: float = 3.0310888
-    r_max: float = 42.86825
+    #: Smallest voting radius (px).
+    r_min: float | None = field(default=None, metadata=_DERIVED)
+    #: Largest voting radius (px).
+    r_max: float | None = field(default=None, metadata=_DERIVED)
+    #: Smallest distance between two proposals (px).
+    min_distance: float | None = field(default=None, metadata=_DERIVED)
     grad_threshold: float = 0.05
-    min_distance: float = 10.0
     min_vote_frac: float = 0.1
+    #: Most proposals returned, best score first; ``None``: no limit.
     max_candidates: int | None = None
     radius_step: int = 1
 
-    @classmethod
-    def from_dict(cls, data: Mapping[str, Any]) -> "ProposalConfig":
-        data = _require_mapping(data, name="data")
-        return cls(
-            r_min=float(data["r_min"]),
-            r_max=float(data["r_max"]),
-            grad_threshold=float(data["grad_threshold"]),
-            min_distance=float(data["min_distance"]),
-            min_vote_frac=float(data["min_vote_frac"]),
-            max_candidates=_optional_int(data.get("max_candidates")),
-            radius_step=int(data.get("radius_step", 1)),
-        )
 
-    def to_dict(self) -> dict[str, Any]:
-        out: dict[str, Any] = {
-            "r_min": float(self.r_min),
-            "r_max": float(self.r_max),
-            "grad_threshold": float(self.grad_threshold),
-            "min_distance": float(self.min_distance),
-            "min_vote_frac": float(self.min_vote_frac),
-            "radius_step": int(self.radius_step),
-        }
-        _set_optional(
-            out, "max_candidates", None if self.max_candidates is None else int(self.max_candidates)
-        )
-        return out
+@dataclass(frozen=True, slots=True)
+class EdgeSampleConfig(_JsonObject):
+    """Radial edge sampling around a proposal."""
 
-
-@dataclass(slots=True)
-class EdgeSampleConfig:
     n_rays: int = 48
-    r_max: float = 66.0
-    r_min: float = 1.5
+    #: Derived from the scale; read-only.
+    r_max: float | None = field(default=None, metadata=_DERIVED)
+    #: Derived from the scale; read-only.
+    r_min: float | None = field(default=None, metadata=_DERIVED)
     r_step: float = 0.5
     min_ring_depth: float = 0.03
     min_rays_with_ring: int = 16
 
-    @classmethod
-    def from_dict(cls, data: Mapping[str, Any]) -> "EdgeSampleConfig":
-        data = _require_mapping(data, name="data")
-        return cls(
-            n_rays=int(data["n_rays"]),
-            r_max=float(data["r_max"]),
-            r_min=float(data["r_min"]),
-            r_step=float(data["r_step"]),
-            min_ring_depth=float(data["min_ring_depth"]),
-            min_rays_with_ring=int(data["min_rays_with_ring"]),
-        )
 
-    def to_dict(self) -> dict[str, Any]:
-        return {
-            "n_rays": int(self.n_rays),
-            "r_max": float(self.r_max),
-            "r_min": float(self.r_min),
-            "r_step": float(self.r_step),
-            "min_ring_depth": float(self.min_ring_depth),
-            "min_rays_with_ring": int(self.min_rays_with_ring),
-        }
+@dataclass(frozen=True, slots=True)
+class DecodeConfig(_JsonObject):
+    """Sampling of the 16-sector code band."""
 
-
-@dataclass(slots=True)
-class DecodeConfig:
-    code_band_ratio: float = 0.74404764
+    #: Derived from the target; read-only.
+    code_band_ratio: float | None = field(default=None, metadata=_DERIVED)
     samples_per_sector: int = 8
     n_radial_rings: int = 3
     min_decode_contrast: float = 0.03
     threshold_max_iters: int = 10
     threshold_convergence_eps: float = 0.0001
 
-    @classmethod
-    def from_dict(cls, data: Mapping[str, Any]) -> "DecodeConfig":
-        data = _require_mapping(data, name="data")
-        return cls(
-            code_band_ratio=float(data["code_band_ratio"]),
-            samples_per_sector=int(data["samples_per_sector"]),
-            n_radial_rings=int(data["n_radial_rings"]),
-            min_decode_contrast=float(data["min_decode_contrast"]),
-            threshold_max_iters=int(data["threshold_max_iters"]),
-            threshold_convergence_eps=float(data["threshold_convergence_eps"]),
-        )
 
-    def to_dict(self) -> dict[str, Any]:
-        return {
-            "code_band_ratio": float(self.code_band_ratio),
-            "samples_per_sector": int(self.samples_per_sector),
-            "n_radial_rings": int(self.n_radial_rings),
-            "min_decode_contrast": float(self.min_decode_contrast),
-            "threshold_max_iters": int(self.threshold_max_iters),
-            "threshold_convergence_eps": float(self.threshold_convergence_eps),
-        }
+@dataclass(frozen=True, slots=True)
+class MarkerSpecConfig(_JsonObject):
+    """Estimate of the inner ring's scale."""
 
-
-@dataclass(slots=True)
-class MarkerSpecConfig:
-    r_inner_expected: float = 0.48809522
+    #: Derived from the target; read-only.
+    r_inner_expected: float | None = field(default=None, metadata=_DERIVED)
     inner_search_halfwidth: float = 0.08
     inner_grad_polarity: str = "light_to_dark"
     radial_samples: int = 64
@@ -2109,36 +1915,13 @@ class MarkerSpecConfig:
     min_theta_coverage: float = 0.6
     min_theta_consistency: float = 0.25
 
-    @classmethod
-    def from_dict(cls, data: Mapping[str, Any]) -> "MarkerSpecConfig":
-        data = _require_mapping(data, name="data")
-        return cls(
-            r_inner_expected=float(data["r_inner_expected"]),
-            inner_search_halfwidth=float(data["inner_search_halfwidth"]),
-            inner_grad_polarity=str(data["inner_grad_polarity"]),
-            radial_samples=int(data["radial_samples"]),
-            theta_samples=int(data["theta_samples"]),
-            aggregator=str(data["aggregator"]),
-            min_theta_coverage=float(data["min_theta_coverage"]),
-            min_theta_consistency=float(data["min_theta_consistency"]),
-        )
 
-    def to_dict(self) -> dict[str, Any]:
-        return {
-            "r_inner_expected": float(self.r_inner_expected),
-            "inner_search_halfwidth": float(self.inner_search_halfwidth),
-            "inner_grad_polarity": str(self.inner_grad_polarity),
-            "radial_samples": int(self.radial_samples),
-            "theta_samples": int(self.theta_samples),
-            "aggregator": str(self.aggregator),
-            "min_theta_coverage": float(self.min_theta_coverage),
-            "min_theta_consistency": float(self.min_theta_consistency),
-        }
+@dataclass(frozen=True, slots=True)
+class OuterEstimationConfig(_JsonObject):
+    """Outer-radius hypotheses from the radial profile."""
 
-
-@dataclass(slots=True)
-class OuterEstimationConfig:
-    search_halfwidth_px: float = 13.0
+    #: Derived from the scale; read-only.
+    search_halfwidth_px: float | None = field(default=None, metadata=_DERIVED)
     radial_samples: int = 64
     aggregator: str = "median"
     grad_polarity: str = "dark_to_light"
@@ -2148,70 +1931,16 @@ class OuterEstimationConfig:
     second_peak_min_rel: float = 0.85
     refine_halfwidth_px: float = 1.0
 
-    @classmethod
-    def from_dict(cls, data: Mapping[str, Any]) -> "OuterEstimationConfig":
-        data = _require_mapping(data, name="data")
-        return cls(
-            search_halfwidth_px=float(data["search_halfwidth_px"]),
-            radial_samples=int(data["radial_samples"]),
-            aggregator=str(data["aggregator"]),
-            grad_polarity=str(data["grad_polarity"]),
-            min_theta_coverage=float(data["min_theta_coverage"]),
-            min_theta_consistency=float(data["min_theta_consistency"]),
-            allow_two_hypotheses=bool(data["allow_two_hypotheses"]),
-            second_peak_min_rel=float(data["second_peak_min_rel"]),
-            refine_halfwidth_px=float(data["refine_halfwidth_px"]),
-        )
 
-    def to_dict(self) -> dict[str, Any]:
-        return {
-            "search_halfwidth_px": float(self.search_halfwidth_px),
-            "radial_samples": int(self.radial_samples),
-            "aggregator": str(self.aggregator),
-            "grad_polarity": str(self.grad_polarity),
-            "min_theta_coverage": float(self.min_theta_coverage),
-            "min_theta_consistency": float(self.min_theta_consistency),
-            "allow_two_hypotheses": bool(self.allow_two_hypotheses),
-            "second_peak_min_rel": float(self.second_peak_min_rel),
-            "refine_halfwidth_px": float(self.refine_halfwidth_px),
-        }
-
-
-@dataclass(slots=True)
-class RansacConfig:
-    max_iters: int = 2000
-    inlier_threshold: float = 5.0
-    min_inliers: int = 6
-    seed: int = 0
-
-    @classmethod
-    def from_dict(cls, data: Mapping[str, Any]) -> "RansacConfig":
-        data = _require_mapping(data, name="data")
-        return cls(
-            max_iters=int(data["max_iters"]),
-            inlier_threshold=float(data["inlier_threshold"]),
-            min_inliers=int(data["min_inliers"]),
-            seed=int(data["seed"]),
-        )
-
-    def to_dict(self) -> dict[str, Any]:
-        return {
-            "max_iters": int(self.max_iters),
-            "inlier_threshold": float(self.inlier_threshold),
-            "min_inliers": int(self.min_inliers),
-            "seed": int(self.seed),
-        }
-
-
-@dataclass(slots=True)
-class SelfUndistortConfig:
+@dataclass(frozen=True, slots=True)
+class SelfUndistortConfig(_JsonObject):
     """Self-undistort estimation settings.
 
     Self-undistort is on when :attr:`DetectConfig.self_undistort` is set to an
     instance of this class and off when it is ``None``.
     """
 
-    lambda_range: list[float] = field(default_factory=lambda: [-8e-7, 8e-7])
+    lambda_range: tuple[float, float] = (-8e-7, 8e-7)
     max_evals: int = 40
     min_markers: int = 6
     improvement_threshold: float = 0.01
@@ -2224,47 +1953,13 @@ class SelfUndistortConfig:
     validation_abs_improvement_px: float = 0.05
     validation_rel_improvement: float = 0.03
 
-    @classmethod
-    def from_dict(cls, data: Mapping[str, Any]) -> "SelfUndistortConfig":
-        data = _require_mapping(data, name="data")
-        return cls(
-            lambda_range=[float(data["lambda_range"][0]), float(data["lambda_range"][1])],
-            max_evals=int(data["max_evals"]),
-            min_markers=int(data["min_markers"]),
-            improvement_threshold=float(data["improvement_threshold"]),
-            min_abs_improvement=float(data["min_abs_improvement"]),
-            trim_fraction=float(data["trim_fraction"]),
-            min_lambda_abs=float(data["min_lambda_abs"]),
-            reject_range_edge=bool(data["reject_range_edge"]),
-            range_edge_margin_frac=float(data["range_edge_margin_frac"]),
-            validation_min_markers=int(data["validation_min_markers"]),
-            validation_abs_improvement_px=float(data["validation_abs_improvement_px"]),
-            validation_rel_improvement=float(data["validation_rel_improvement"]),
-        )
 
-    def to_dict(self) -> dict[str, Any]:
-        return {
-            "lambda_range": [float(self.lambda_range[0]), float(self.lambda_range[1])],
-            "max_evals": int(self.max_evals),
-            "min_markers": int(self.min_markers),
-            "improvement_threshold": float(self.improvement_threshold),
-            "min_abs_improvement": float(self.min_abs_improvement),
-            "trim_fraction": float(self.trim_fraction),
-            "min_lambda_abs": float(self.min_lambda_abs),
-            "reject_range_edge": bool(self.reject_range_edge),
-            "range_edge_margin_frac": float(self.range_edge_margin_frac),
-            "validation_min_markers": int(self.validation_min_markers),
-            "validation_abs_improvement_px": float(self.validation_abs_improvement_px),
-            "validation_rel_improvement": float(self.validation_rel_improvement),
-        }
+@dataclass(frozen=True, slots=True)
+class IdCorrectionConfig(_JsonObject):
+    """ID consensus among neighbours, used when no grid could be labelled."""
 
-
-@dataclass(slots=True)
-class IdCorrectionConfig:
     enable: bool = True
-    auto_search_radius_outer_muls: list[float] = field(
-        default_factory=lambda: [2.4, 2.9, 3.5, 4.2, 5.0]
-    )
+    auto_search_radius_outer_muls: tuple[float, ...] = (2.4, 2.9, 3.5, 4.2, 5.0)
     consistency_outer_mul: float = 3.2
     consistency_min_neighbors: int = 1
     consistency_min_support_edges: int = 1
@@ -2281,53 +1976,11 @@ class IdCorrectionConfig:
     remove_unverified: bool = False
     seed_min_confidence: float = 0.7
 
-    @classmethod
-    def from_dict(cls, data: Mapping[str, Any]) -> "IdCorrectionConfig":
-        data = _require_mapping(data, name="data")
-        return cls(
-            enable=bool(data["enable"]),
-            auto_search_radius_outer_muls=[float(v) for v in data["auto_search_radius_outer_muls"]],
-            consistency_outer_mul=float(data["consistency_outer_mul"]),
-            consistency_min_neighbors=int(data["consistency_min_neighbors"]),
-            consistency_min_support_edges=int(data["consistency_min_support_edges"]),
-            consistency_max_contradiction_frac=float(data["consistency_max_contradiction_frac"]),
-            soft_lock_exact_decode=bool(data["soft_lock_exact_decode"]),
-            min_votes=int(data["min_votes"]),
-            min_votes_recover=int(data["min_votes_recover"]),
-            min_vote_weight_frac=float(data["min_vote_weight_frac"]),
-            h_reproj_gate_px=float(data["h_reproj_gate_px"]),
-            homography_fallback_enable=bool(data["homography_fallback_enable"]),
-            homography_min_trusted=int(data["homography_min_trusted"]),
-            homography_min_inliers=int(data["homography_min_inliers"]),
-            max_iters=int(data["max_iters"]),
-            remove_unverified=bool(data["remove_unverified"]),
-            seed_min_confidence=float(data["seed_min_confidence"]),
-        )
 
-    def to_dict(self) -> dict[str, Any]:
-        return {
-            "enable": bool(self.enable),
-            "auto_search_radius_outer_muls": [float(v) for v in self.auto_search_radius_outer_muls],
-            "consistency_outer_mul": float(self.consistency_outer_mul),
-            "consistency_min_neighbors": int(self.consistency_min_neighbors),
-            "consistency_min_support_edges": int(self.consistency_min_support_edges),
-            "consistency_max_contradiction_frac": float(self.consistency_max_contradiction_frac),
-            "soft_lock_exact_decode": bool(self.soft_lock_exact_decode),
-            "min_votes": int(self.min_votes),
-            "min_votes_recover": int(self.min_votes_recover),
-            "min_vote_weight_frac": float(self.min_vote_weight_frac),
-            "h_reproj_gate_px": float(self.h_reproj_gate_px),
-            "homography_fallback_enable": bool(self.homography_fallback_enable),
-            "homography_min_trusted": int(self.homography_min_trusted),
-            "homography_min_inliers": int(self.homography_min_inliers),
-            "max_iters": int(self.max_iters),
-            "remove_unverified": bool(self.remove_unverified),
-            "seed_min_confidence": float(self.seed_min_confidence),
-        }
+@dataclass(frozen=True, slots=True)
+class InnerAsOuterRecoveryConfig(_JsonObject):
+    """Refit of markers whose inner ring was fitted as the outer one."""
 
-
-@dataclass(slots=True)
-class InnerAsOuterRecoveryConfig:
     enable: bool = True
     ratio_threshold: float = 0.75
     k_neighbors: int = 6
@@ -2336,443 +1989,275 @@ class InnerAsOuterRecoveryConfig:
     refine_halfwidth_px: float = 2.5
     size_gate_tolerance: float = 0.25
 
-    @classmethod
-    def from_dict(cls, data: Mapping[str, Any]) -> "InnerAsOuterRecoveryConfig":
-        data = _require_mapping(data, name="data")
-        return cls(
-            enable=bool(data["enable"]),
-            ratio_threshold=float(data["ratio_threshold"]),
-            k_neighbors=int(data["k_neighbors"]),
-            min_theta_consistency=float(data["min_theta_consistency"]),
-            min_theta_coverage=float(data["min_theta_coverage"]),
-            refine_halfwidth_px=float(data["refine_halfwidth_px"]),
-            size_gate_tolerance=float(data["size_gate_tolerance"]),
-        )
 
-    def to_dict(self) -> dict[str, Any]:
-        return {
-            "enable": bool(self.enable),
-            "ratio_threshold": float(self.ratio_threshold),
-            "k_neighbors": int(self.k_neighbors),
-            "min_theta_consistency": float(self.min_theta_consistency),
-            "min_theta_coverage": float(self.min_theta_coverage),
-            "refine_halfwidth_px": float(self.refine_halfwidth_px),
-            "size_gate_tolerance": float(self.size_gate_tolerance),
-        }
+class _Setting(Generic[_T]):
+    """One key of the native config as an attribute of :class:`DetectConfig`.
+
+    ``parse`` turns its JSON value into the Python one and ``dump`` back. Stage
+    tuning nests under ``"advanced"``.
+    """
+
+    def __init__(
+        self,
+        doc: str,
+        parse: Callable[[Any], _T] = lambda value: value,
+        dump: Callable[[_T], Any] = lambda value: value,
+        *,
+        advanced: bool = False,
+    ) -> None:
+        self._parse = parse
+        self._dump = dump
+        self._advanced = advanced
+        self.__doc__ = doc
+
+    def __set_name__(self, owner: type, name: str) -> None:
+        self._name = name
+
+    @overload
+    def __get__(self, obj: None, owner: type) -> _Setting[_T]: ...
+    @overload
+    def __get__(self, obj: DetectConfig, owner: type) -> _T: ...
+    def __get__(self, obj: DetectConfig | None, owner: type) -> _Setting[_T] | _T:
+        if obj is None:
+            return self
+        config = obj._config()
+        return self._parse((config["advanced"] if self._advanced else config)[self._name])
+
+    def __set__(self, obj: DetectConfig, value: _T) -> None:
+        overlay = {self._name: self._dump(value)}
+        obj._apply_overlay({"advanced": overlay} if self._advanced else overlay)
 
 
-#: Config keys that nest under the ``"advanced"`` object in the Rust
-#: ``DetectConfig`` JSON. Stable user-facing keys (``scale``,
-#: ``circle_refinement``, ``self_undistort``) stay at the top level.
-_ADVANCED_KEYS: frozenset[str] = frozenset(
-    {
-        "outer_estimation",
-        "proposal",
-        "seed_proposals",
-        "edge_sample",
-        "decode",
-        "marker_spec",
-        "inner_fit",
-        "outer_fit",
-        "projective_center",
-        "photometric",
-        "completion",
-        "max_aspect_ratio",
-        "dedup_radius",
-        "use_global_filter",
-        "geometric_verify",
-        "ransac_homography",
-        "id_correction",
-        "inner_as_outer_recovery",
-    }
-)
+class _Section(_Setting[_S]):
+    """A stage's section of the native config.
+
+    Parameters the config derives from its target and scale can be read but
+    not changed: a value that differs from the derived one is an error.
+    """
+
+    def __init__(self, section: type[_S]) -> None:
+        self._section = section
+        super().__init__(section.__doc__ or "", section.from_dict, section.to_dict, advanced=True)
+
+    def __set__(self, obj: DetectConfig, value: _S) -> None:
+        _require_type(value, self._section, name=self._name)
+        current = self.__get__(obj, type(obj))
+        for f in _fields(value):
+            given, derived = getattr(value, f.name), getattr(current, f.name)
+            if "derived" in f.metadata and given is not None and given != derived:
+                raise ValueError(
+                    f"{self._name}.{f.name} is derived from the target and the scale "
+                    f"({derived} here) and cannot be set (to {given}). Change the current "
+                    f"section: dataclasses.replace(cfg.{self._name}, ...)"
+                )
+        super().__set__(obj, value)
+
+
+def _parse_downscale(value: Any) -> Literal["auto", "off"] | int:
+    return value["factor"] if isinstance(value, Mapping) else value
+
+
+def _dump_downscale(value: Literal["auto", "off"] | int) -> Any:
+    return value if isinstance(value, str) else {"factor": value}
+
+
+def _dump_self_undistort(value: SelfUndistortConfig | None) -> Any:
+    if value is None:
+        return None
+    return _require_type(value, SelfUndistortConfig, name="self_undistort").to_dict()
+
+
+def _dump_scale(value: ScaleMode) -> Any:
+    if not isinstance(value, (FixedScale, AdaptiveScale, TiersScale)):
+        raise TypeError("scale must be FixedScale, AdaptiveScale or TiersScale")
+    return value.to_dict()
 
 
 class DetectConfig:
-    """High-level detector configuration with typed section properties.
+    """Detector configuration for one target.
+
+    Every parameter that depends on the target or the marker scale is derived
+    from them. Sections are immutable values: to change a parameter, assign a
+    changed section.
+
+    >>> import dataclasses
+    >>> cfg = DetectConfig(TargetLayout.default_hex())
+    >>> cfg.scale = AdaptiveScale()
+    >>> cfg.completion = dataclasses.replace(cfg.completion, enable=False)
+
+    An assignment is checked at once: an unusable value, an unknown attribute
+    or a derived parameter raises and leaves the config unchanged. A
+    :class:`Detector` follows later changes of the config it was built from.
 
     Parameters
     ----------
     target:
-        :class:`TargetLayout` used to derive default scale-coupled settings.
-        Invalid target geometry raises :class:`ValueError` with the native
-        error message.
+        The :class:`TargetLayout` to detect. Invalid geometry raises
+        :class:`ValueError`.
     """
 
-    def __init__(self, target: "TargetLayout") -> None:
-        spec_json = _target_spec_json(target)
-        self._target = target
-        self._spec_json = spec_json
-        self._core = _DetectConfigCore(spec_json)
-        self._resolved_cache: dict[str, Any] | None = None
+    __slots__ = ("_target", "_core", "_cache", "_version")
+
+    def __init__(self, target: TargetLayout) -> None:
+        self._target = _require_type(target, TargetLayout, name="target")
+        self._core = _DetectConfigCore(target._spec_json_str())
+        self._cache: dict[str, Any] | None = None
         self._version = 0
 
-    def _refresh_snapshot(self) -> dict[str, Any]:
-        self._resolved_cache = json.loads(self._core.dump_json())
-        return self._resolved_cache
+    def _config(self) -> dict[str, Any]:
+        """The native config's JSON form, parsed once per change."""
+        if self._cache is None:
+            self._cache = self.to_dict()
+        return self._cache
 
-    def _resolved(self) -> dict[str, Any]:
-        if self._resolved_cache is None:
-            return self._refresh_snapshot()
-        return self._resolved_cache
-
-    def _snapshot(self) -> dict[str, Any]:
-        return copy.deepcopy(self._resolved())
-
-    def _config_json(self) -> str:
-        return json.dumps(self._resolved(), separators=(",", ":"))
-
-    def to_dict(self) -> dict[str, Any]:
-        """Return a snapshot of the fully resolved config dictionary."""
-        return self._snapshot()
-
-    @staticmethod
-    def _nest_overlay(overlay: Mapping[str, Any]) -> dict[str, Any]:
-        """Route an overlay's keys to the Rust JSON layout.
-
-        Keys in :data:`_ADVANCED_KEYS` are wrapped under an ``"advanced"``
-        object; stable keys stay at the top level.
-        """
-        top: dict[str, Any] = {}
-        advanced: dict[str, Any] = {}
-        for key, value in overlay.items():
-            if str(key) in _ADVANCED_KEYS:
-                advanced[str(key)] = value
-            else:
-                top[str(key)] = value
-        if advanced:
-            top["advanced"] = advanced
-        return top
-
-    def _resolved_value(self, key: str) -> Any:
-        """Read a config section/field, transparently looking under ``advanced``."""
-        resolved = self._resolved()
-        if key in _ADVANCED_KEYS:
-            return resolved["advanced"][key]
-        return resolved[key]
-
-    def _patch_cached_overlay(self, overlay: Mapping[str, Any]) -> None:
-        if self._resolved_cache is None:
-            return
-        for key, value in overlay.items():
-            key = str(key)
-            if key in _ADVANCED_KEYS:
-                advanced = self._resolved_cache.get("advanced")
-                if not isinstance(advanced, dict):
-                    self._refresh_snapshot()
-                    return
-                advanced[key] = copy.deepcopy(value)
-            else:
-                self._resolved_cache[key] = copy.deepcopy(value)
-
-    def _apply_overlay(self, overlay: dict[str, Any], *, refresh: bool = False) -> None:
-        payload = dict(overlay)
-        self._core.apply_overlay_json(json.dumps(self._nest_overlay(payload)))
-        if refresh:
-            self._refresh_snapshot()
-        else:
-            self._patch_cached_overlay(payload)
+    def _apply_overlay(self, overlay: dict[str, Any]) -> None:
+        self._core.apply_overlay_json(_dumps(overlay))
+        self._cache = None
         self._version += 1
 
+    def to_dict(self) -> dict[str, Any]:
+        """The resolved config the native detector runs, derived parameters
+        included, as a new dictionary."""
+        return json.loads(self._core.dump_json())
+
     @property
-    def target(self) -> "TargetLayout":
+    def target(self) -> TargetLayout:
         """The target layout this config was built from (read-only)."""
         return self._target
 
-    @property
-    def scale(self) -> ScaleMode:
-        """Scale strategy: :class:`FixedScale` (default), :class:`AdaptiveScale`
-        or :class:`TiersScale`. Set it to choose how detection searches for
-        the marker size; every ``Detector`` method honours it. The adaptive
-        and tiers modes cannot be combined with a mapper or
-        :attr:`self_undistort` (detection raises ``ValueError``).
+    scale: _Setting[ScaleMode] = _Setting(
+        """How detection searches for the marker size: :class:`FixedScale` (the
+        default), :class:`AdaptiveScale` or :class:`TiersScale`.
 
-        >>> cfg = DetectConfig(TargetLayout.default_hex())
-        >>> cfg.scale = FixedScale(MarkerScalePrior.from_nominal_diameter_px(32.0))
-        >>> cfg.scale = AdaptiveScale(hint_diameter_px=32.0)
-        """
-        return _scale_mode_from_dict(self._resolved()["scale"])
+        The adaptive and tiers modes cannot be combined with a lens model,
+        :attr:`self_undistort` or :meth:`Detector.propose`; those calls raise
+        :class:`ValueError`.
+        """,
+        _scale_mode_from_dict,
+        _dump_scale,
+    )
+    circle_refinement: _Setting[CircleRefinementMethod] = _Setting(
+        "How marker centres are corrected; see :class:`CircleRefinementMethod`.",
+        CircleRefinementMethod,
+        lambda value: CircleRefinementMethod(value).value,
+    )
+    min_confidence: _Setting[float] = _Setting(
+        "Smallest marker confidence (0 to 1) reported: the recall/accuracy knob."
+    )
+    self_undistort: _Setting[SelfUndistortConfig | None] = _Setting(
+        "Self-undistort settings; ``None`` (the default) switches it off.",
+        lambda value: None if value is None else SelfUndistortConfig.from_dict(value),
+        _dump_self_undistort,
+    )
 
-    @scale.setter
-    def scale(self, value: ScaleMode) -> None:
-        if not isinstance(value, (FixedScale, AdaptiveScale, TiersScale)):
-            raise TypeError("scale must be FixedScale, AdaptiveScale or TiersScale")
-        self._apply_overlay({"scale": value.to_dict()}, refresh=True)
-
-    @property
-    def inner_fit(self) -> InnerFitConfig:
-        return InnerFitConfig.from_dict(self._resolved_value("inner_fit"))
-
-    @inner_fit.setter
-    def inner_fit(self, value: InnerFitConfig) -> None:
-        if not isinstance(value, InnerFitConfig):
-            raise TypeError("inner_fit must be InnerFitConfig")
-        self._apply_overlay({"inner_fit": value.to_dict()}, refresh=True)
-
-    @property
-    def outer_fit(self) -> OuterFitConfig:
-        return OuterFitConfig.from_dict(self._resolved_value("outer_fit"))
-
-    @outer_fit.setter
-    def outer_fit(self, value: OuterFitConfig) -> None:
-        if not isinstance(value, OuterFitConfig):
-            raise TypeError("outer_fit must be OuterFitConfig")
-        self._apply_overlay({"outer_fit": value.to_dict()}, refresh=True)
-
-    @property
-    def completion(self) -> CompletionConfig:
-        return CompletionConfig.from_dict(self._resolved_value("completion"))
-
-    @completion.setter
-    def completion(self, value: CompletionConfig) -> None:
-        if not isinstance(value, CompletionConfig):
-            raise TypeError("completion must be CompletionConfig")
-        self._apply_overlay({"completion": value.to_dict()}, refresh=True)
-
-    @property
-    def projective_center(self) -> ProjectiveCenterConfig:
-        return ProjectiveCenterConfig.from_dict(self._resolved_value("projective_center"))
-
-    @projective_center.setter
-    def projective_center(self, value: ProjectiveCenterConfig) -> None:
-        if not isinstance(value, ProjectiveCenterConfig):
-            raise TypeError("projective_center must be ProjectiveCenterConfig")
-        self._apply_overlay({"projective_center": value.to_dict()}, refresh=True)
-
-    @property
-    def photometric(self) -> PhotometricConfig:
-        return PhotometricConfig.from_dict(self._resolved_value("photometric"))
-
-    @photometric.setter
-    def photometric(self, value: PhotometricConfig) -> None:
-        if not isinstance(value, PhotometricConfig):
-            raise TypeError("photometric must be PhotometricConfig")
-        self._apply_overlay({"photometric": value.to_dict()}, refresh=True)
-
-    @property
-    def seed_proposals(self) -> SeedProposalConfig:
-        return SeedProposalConfig.from_dict(self._resolved_value("seed_proposals"))
-
-    @seed_proposals.setter
-    def seed_proposals(self, value: SeedProposalConfig) -> None:
-        if not isinstance(value, SeedProposalConfig):
-            raise TypeError("seed_proposals must be SeedProposalConfig")
-        self._apply_overlay({"seed_proposals": value.to_dict()}, refresh=True)
-
-    @property
-    def proposal(self) -> ProposalConfig:
-        return ProposalConfig.from_dict(self._resolved_value("proposal"))
-
-    @proposal.setter
-    def proposal(self, value: ProposalConfig) -> None:
-        if not isinstance(value, ProposalConfig):
-            raise TypeError("proposal must be ProposalConfig")
-        self._apply_overlay({"proposal": value.to_dict()}, refresh=True)
-
-    @property
-    def edge_sample(self) -> EdgeSampleConfig:
-        return EdgeSampleConfig.from_dict(self._resolved_value("edge_sample"))
-
-    @edge_sample.setter
-    def edge_sample(self, value: EdgeSampleConfig) -> None:
-        if not isinstance(value, EdgeSampleConfig):
-            raise TypeError("edge_sample must be EdgeSampleConfig")
-        self._apply_overlay({"edge_sample": value.to_dict()}, refresh=True)
-
-    @property
-    def decode(self) -> DecodeConfig:
-        return DecodeConfig.from_dict(self._resolved_value("decode"))
-
-    @decode.setter
-    def decode(self, value: DecodeConfig) -> None:
-        if not isinstance(value, DecodeConfig):
-            raise TypeError("decode must be DecodeConfig")
-        self._apply_overlay({"decode": value.to_dict()}, refresh=True)
-
-    @property
-    def marker_spec(self) -> MarkerSpecConfig:
-        return MarkerSpecConfig.from_dict(self._resolved_value("marker_spec"))
-
-    @marker_spec.setter
-    def marker_spec(self, value: MarkerSpecConfig) -> None:
-        if not isinstance(value, MarkerSpecConfig):
-            raise TypeError("marker_spec must be MarkerSpecConfig")
-        self._apply_overlay({"marker_spec": value.to_dict()}, refresh=True)
-
-    @property
-    def outer_estimation(self) -> OuterEstimationConfig:
-        return OuterEstimationConfig.from_dict(self._resolved_value("outer_estimation"))
-
-    @outer_estimation.setter
-    def outer_estimation(self, value: OuterEstimationConfig) -> None:
-        if not isinstance(value, OuterEstimationConfig):
-            raise TypeError("outer_estimation must be OuterEstimationConfig")
-        self._apply_overlay({"outer_estimation": value.to_dict()}, refresh=True)
-
-    @property
-    def ransac_homography(self) -> RansacConfig:
-        return RansacConfig.from_dict(self._resolved_value("ransac_homography"))
-
-    @ransac_homography.setter
-    def ransac_homography(self, value: RansacConfig) -> None:
-        if not isinstance(value, RansacConfig):
-            raise TypeError("ransac_homography must be RansacConfig")
-        self._apply_overlay({"ransac_homography": value.to_dict()}, refresh=True)
-
-    @property
-    def self_undistort(self) -> SelfUndistortConfig | None:
-        """Self-undistort settings, or ``None`` (the default) when it is off."""
-        resolved = self._resolved()["self_undistort"]
-        return None if resolved is None else SelfUndistortConfig.from_dict(resolved)
-
-    @self_undistort.setter
-    def self_undistort(self, value: SelfUndistortConfig | None) -> None:
-        if value is not None and not isinstance(value, SelfUndistortConfig):
-            raise TypeError("self_undistort must be SelfUndistortConfig or None")
-        payload = None if value is None else value.to_dict()
-        self._apply_overlay({"self_undistort": payload}, refresh=True)
-
-    @property
-    def id_correction(self) -> IdCorrectionConfig:
-        return IdCorrectionConfig.from_dict(self._resolved_value("id_correction"))
-
-    @id_correction.setter
-    def id_correction(self, value: IdCorrectionConfig) -> None:
-        if not isinstance(value, IdCorrectionConfig):
-            raise TypeError("id_correction must be IdCorrectionConfig")
-        self._apply_overlay({"id_correction": value.to_dict()}, refresh=True)
-
-    @property
-    def inner_as_outer_recovery(self) -> InnerAsOuterRecoveryConfig:
-        return InnerAsOuterRecoveryConfig.from_dict(self._resolved_value("inner_as_outer_recovery"))
-
-    @inner_as_outer_recovery.setter
-    def inner_as_outer_recovery(self, value: InnerAsOuterRecoveryConfig) -> None:
-        if not isinstance(value, InnerAsOuterRecoveryConfig):
-            raise TypeError("inner_as_outer_recovery must be InnerAsOuterRecoveryConfig")
-        self._apply_overlay({"inner_as_outer_recovery": value.to_dict()}, refresh=True)
-
-    @property
-    def circle_refinement(self) -> CircleRefinementMethod:
-        resolved = self._resolved()
-        return _circle_refinement_from_wire(str(resolved["circle_refinement"]))
-
-    @circle_refinement.setter
-    def circle_refinement(self, value: CircleRefinementMethod) -> None:
-        self._apply_overlay({"circle_refinement": _circle_refinement_to_wire(value)})
-
-    @property
-    def min_confidence(self) -> float:
-        """Minimum marker confidence (0 to 1) reported: the recall/accuracy knob."""
-        return float(self._resolved()["min_confidence"])
-
-    @min_confidence.setter
-    def min_confidence(self, value: float) -> None:
-        self._apply_overlay({"min_confidence": float(value)})
-
-    @property
-    def dedup_radius(self) -> float:
-        return float(self._resolved_value("dedup_radius"))
-
-    @dedup_radius.setter
-    def dedup_radius(self, value: float) -> None:
-        self._apply_overlay({"dedup_radius": float(value)})
-
-    @property
-    def max_aspect_ratio(self) -> float:
-        return float(self._resolved_value("max_aspect_ratio"))
-
-    @max_aspect_ratio.setter
-    def max_aspect_ratio(self, value: float) -> None:
-        self._apply_overlay({"max_aspect_ratio": float(value)})
-
-    @property
-    def use_global_filter(self) -> bool:
-        return bool(self._resolved_value("use_global_filter"))
-
-    @use_global_filter.setter
-    def use_global_filter(self, value: bool) -> None:
-        self._apply_overlay({"use_global_filter": bool(value)})
-
-    @property
-    def geometric_verify(self) -> bool:
-        return bool(self._resolved_value("geometric_verify"))
-
-    @geometric_verify.setter
-    def geometric_verify(self, value: bool) -> None:
-        self._apply_overlay({"geometric_verify": bool(value)})
+    outer_estimation: _Setting[OuterEstimationConfig] = _Section(OuterEstimationConfig)
+    proposal: _Setting[ProposalConfig] = _Section(ProposalConfig)
+    seed_proposals: _Setting[SeedProposalConfig] = _Section(SeedProposalConfig)
+    edge_sample: _Setting[EdgeSampleConfig] = _Section(EdgeSampleConfig)
+    decode: _Setting[DecodeConfig] = _Section(DecodeConfig)
+    marker_spec: _Setting[MarkerSpecConfig] = _Section(MarkerSpecConfig)
+    inner_fit: _Setting[InnerFitConfig] = _Section(InnerFitConfig)
+    outer_fit: _Setting[OuterFitConfig] = _Section(OuterFitConfig)
+    projective_center: _Setting[ProjectiveCenterConfig] = _Section(ProjectiveCenterConfig)
+    photometric: _Setting[PhotometricConfig] = _Section(PhotometricConfig)
+    completion: _Setting[CompletionConfig] = _Section(CompletionConfig)
+    ransac_homography: _Setting[RansacConfig] = _Section(RansacConfig)
+    id_correction: _Setting[IdCorrectionConfig] = _Section(IdCorrectionConfig)
+    inner_as_outer_recovery: _Setting[InnerAsOuterRecoveryConfig] = _Section(
+        InnerAsOuterRecoveryConfig
+    )
+    max_aspect_ratio: _Setting[float] = _Setting(
+        "Largest axis ratio of an accepted outer ellipse.", advanced=True
+    )
+    dedup_radius: _Setting[float] = _Setting(
+        "Markers closer than this (px) are duplicates.", advanced=True
+    )
+    use_global_filter: _Setting[bool] = _Setting(
+        "Drop markers that disagree with the board homography.", advanced=True
+    )
+    geometric_verify: _Setting[bool] = _Setting(
+        "Check the geometry of the labelled markers after the final homography.", advanced=True
+    )
+    proposal_downscale: _Setting[Literal["auto", "off"] | int] = _Setting(
+        """Image reduction for the proposal stage: ``"off"`` (the default),
+        ``"auto"`` (from the scale prior) or a factor from 1 to 4. The later
+        stages always use the full image.""",
+        _parse_downscale,
+        _dump_downscale,
+        advanced=True,
+    )
 
 
 class Detector:
-    """High-level detector wrapper.
+    """Detects one target with a :class:`DetectConfig`.
 
-    Parameters
-    ----------
-    config:
-        Detection configuration.
+    ``image`` is the path of a file or a ``uint8`` array of shape ``(H, W)``
+    (grayscale) or ``(H, W, 3|4)`` (RGB / RGBA); colour is converted to
+    grayscale the same way for both. An array of another type or shape raises
+    :class:`TypeError`. The GIL is released while the native detector runs, so
+    several threads can use one detector.
     """
 
+    __slots__ = ("_config", "_core", "_core_version")
+
     def __init__(self, config: DetectConfig) -> None:
-        if not isinstance(config, DetectConfig):
-            raise TypeError("config must be DetectConfig")
-        self._config = config
-        self._core = _DetectorCore(config._spec_json, config._config_json())
-        self._core_config_version = config._version
+        self._config = _require_type(config, DetectConfig, name="config")
+        self._core = _DetectorCore(config._core)
+        self._core_version = config._version
 
     @classmethod
-    def from_target(cls, target: "TargetLayout") -> "Detector":
+    def from_target(cls, target: TargetLayout) -> Detector:
         """Build a detector with default config from a target layout."""
         return cls(DetectConfig(target))
 
     @classmethod
-    def with_config(cls, config: DetectConfig) -> "Detector":
+    def with_config(cls, config: DetectConfig) -> Detector:
+        """The same as ``Detector(config)``."""
         return cls(config)
 
     @property
-    def target(self) -> "TargetLayout":
+    def target(self) -> TargetLayout:
         """The target layout backing this detector (read-only)."""
         return self._config.target
 
     @property
     def config(self) -> DetectConfig:
+        """The config this detector follows."""
         return self._config
 
     def propose(self, image: np.ndarray | str | Path) -> list[Proposal]:
-        """Run the proposal stage only and return candidate centers."""
-        proposals_json = self._propose_impl(image=image)
-        return [Proposal.from_dict(p) for p in json.loads(proposals_json)]
+        """Run the proposal stage only and return candidate centres.
+
+        Raises :class:`ValueError` unless :attr:`DetectConfig.scale` is
+        :class:`FixedScale`: the other modes have no single proposal pass.
+        """
+        return _proposals_from_json(self._native().propose(_image_input(image)))
 
     def propose_with_heatmap(self, image: np.ndarray | str | Path) -> ProposalResult:
-        """Run the proposal stage and return the proposals plus vote heatmap."""
-        diagnostics_json, accumulator = self._propose_with_heatmap_impl(image=image)
-        return _proposal_result_from_payload(diagnostics_json, accumulator)
+        """As :meth:`propose`, with the vote heatmap."""
+        return _proposal_result(*self._native().propose_with_heatmap(_image_input(image)))
 
     def detect(self, image: np.ndarray | str | Path) -> DetectionResult:
-        """Run detection on a NumPy image or image path.
-
-        Accepted array inputs:
-        - grayscale: `(H, W)`, `dtype=uint8`
-        - RGB/RGBA: `(H, W, 3|4)`, `dtype=uint8`
+        """Detect the target in an image.
 
         Runs the strategy :attr:`DetectConfig.scale` selects, with
         :attr:`DetectConfig.self_undistort` when it is set. Self-undistort
-        composes with :class:`FixedScale` only; other combinations raise
-        :class:`ValueError`. The GIL is released while the native detector
-        runs, so detections on several threads run concurrently.
+        needs :class:`FixedScale`; other combinations raise
+        :class:`ValueError`.
         """
-        return DetectionResult.from_dict(json.loads(self._run("detect", image, None)))
+        return DetectionResult.from_dict(json.loads(self._native().detect(_image_input(image))))
 
     def detect_with_mapper(
         self,
         image: np.ndarray | str | Path,
         mapper: CameraModel | DivisionModel,
     ) -> DetectionResult:
-        """Run two-pass detection with an explicit pixel mapper.
+        """Detect in two passes through a known lens model.
 
         Raises :class:`ValueError` unless :attr:`DetectConfig.scale` is
         :class:`FixedScale` and :attr:`DetectConfig.self_undistort` is ``None``.
         """
-        result_json = self._run("detect", image, _coerce_mapper_payload(mapper))
+        result_json = self._native().detect(_image_input(image), _lens_json(mapper))
         return DetectionResult.from_dict(json.loads(result_json))
 
     def detect_with_diagnostics(
@@ -2782,113 +2267,62 @@ class Detector:
     ) -> tuple[DetectionResult, DetectionDiagnostics]:
         """Run detection and also return opt-in detection diagnostics.
 
-        Behaves exactly like :meth:`detect` (or :meth:`detect_with_mapper`
-        when ``mapper`` is given) — the returned :class:`DetectionResult` is
-        identical — but additionally yields a :class:`DetectionDiagnostics`
-        carrying per-marker fit/decode metrics, raw edge sample points, stage
-        provenance, and homography RANSAC statistics.
-        ``diagnostics.markers`` is aligned 1:1 with ``result.detected_markers``.
+        The :class:`DetectionResult` is the one :meth:`detect` (or
+        :meth:`detect_with_mapper` when ``mapper`` is given) returns.
         """
-        payload = None if mapper is None else _coerce_mapper_payload(mapper)
-        combined_json = self._run("detect_with_diagnostics", image, payload)
-        return _split_detection_with_diagnostics(combined_json)
+        lens_json = None if mapper is None else _lens_json(mapper)
+        combined = json.loads(
+            self._native().detect_with_diagnostics(_image_input(image), lens_json)
+        )
+        return (
+            DetectionResult.from_dict(combined["result"]),
+            DetectionDiagnostics.from_dict(combined["diagnostics"]),
+        )
 
-    def adaptive_tiers(
-        self,
-        image: np.ndarray | str | Path,
-        nominal_diameter_px: float | None = None,
-    ) -> ScaleTiers:
-        """Return the tier set adaptive detection would use for `image`.
-
-        Useful for debugging and reproducible experiments: inspect or persist
-        the selected tiers, then detect with exactly that set through
-        ``config.scale = TiersScale(tiers)``.
-        """
-        parsed_hint = _parse_nominal_diameter_hint(nominal_diameter_px)
-        self._refresh_core_if_needed()
-        if isinstance(image, np.ndarray):
-            _validate_image_array(image)
-            tiers_json = self._core.adaptive_tiers_array(image, parsed_hint)
-        else:
-            tiers_json = self._core.adaptive_tiers_path(_coerce_path(image), parsed_hint)
-        return ScaleTiers._from_native(tiers_json)
-
-    def _propose_impl(
-        self,
-        *,
-        image: np.ndarray | str | Path,
-    ) -> str:
-        self._refresh_core_if_needed()
-        if isinstance(image, np.ndarray):
-            _validate_image_array(image)
-            return self._core.propose_array(image)
-
-        image_path = _coerce_path(image)
-        return self._core.propose_path(image_path)
-
-    def _propose_with_heatmap_impl(
-        self,
-        *,
-        image: np.ndarray | str | Path,
-    ) -> tuple[str, np.ndarray]:
-        self._refresh_core_if_needed()
-        if isinstance(image, np.ndarray):
-            _validate_image_array(image)
-            proposals_json, accumulator = self._core.propose_with_heatmap_array(image)
-            return proposals_json, np.asarray(accumulator, dtype=np.float32)
-
-        image_path = _coerce_path(image)
-        proposals_json, accumulator = self._core.propose_with_heatmap_path(image_path)
-        return proposals_json, np.asarray(accumulator, dtype=np.float32)
-
-    def _run(
-        self,
-        method: str,
-        image: np.ndarray | str | Path,
-        mapper_payload: Mapping[str, Any] | None,
-    ) -> str:
-        """Call the native ``<method>_array`` / ``<method>_path`` entry point."""
-        self._refresh_core_if_needed()
-        mapper_json = None if mapper_payload is None else json.dumps(dict(mapper_payload))
-        if isinstance(image, np.ndarray):
-            _validate_image_array(image)
-            return getattr(self._core, f"{method}_array")(image, mapper_json)
-        return getattr(self._core, f"{method}_path")(_coerce_path(image), mapper_json)
-
-    def _refresh_core_if_needed(self) -> None:
-        if self._core_config_version == self._config._version:
-            return
-        self._core = _DetectorCore(self._config._spec_json, self._config._config_json())
-        self._core_config_version = self._config._version
+    def _native(self) -> _DetectorCore:
+        """The native detector, rebuilt when the config has changed."""
+        version = self._config._version
+        if self._core_version != version:
+            self._core = _DetectorCore(self._config._core)
+            self._core_version = version
+        return self._core
 
 
 __version__ = _package_version()
 
 
-def _target_spec_json(target: "TargetLayout") -> str:
-    """v6 spec JSON for a target layout handed to the native loaders."""
-    if isinstance(target, TargetLayout):
-        return target._spec_json_str()
-    raise TypeError("target must be TargetLayout")
+def _image_input(image: np.ndarray | str | Path) -> np.ndarray | Path:
+    """The image as the native module takes it."""
+    if not isinstance(image, np.ndarray):
+        return Path(image)
+    if image.dtype != np.uint8:
+        raise TypeError(f"image array must have dtype uint8, not {image.dtype}")
+    return np.ascontiguousarray(image)
 
 
-def _coerce_mapper_payload(
-    mapper: "CameraModel | DivisionModel",
-) -> Mapping[str, Any]:
-    """Validate a pixel mapper and return its wire payload."""
-    if isinstance(mapper, (CameraModel, DivisionModel)):
-        return mapper._to_mapper_payload()
-    raise TypeError("mapper must be CameraModel or DivisionModel")
+def _lens_json(mapper: CameraModel | DivisionModel) -> str:
+    """The native ``LensModel`` JSON of a lens model."""
+    if isinstance(mapper, CameraModel):
+        kind = "camera"
+    elif isinstance(mapper, DivisionModel):
+        kind = "division"
+    else:
+        raise TypeError("mapper must be CameraModel or DivisionModel")
+    return _dumps({"kind": kind, **mapper.to_dict()})
 
 
-def _split_detection_with_diagnostics(
-    combined_json: str,
-) -> tuple["DetectionResult", "DetectionDiagnostics"]:
-    """Parse a `{"result": ..., "diagnostics": ...}` payload."""
-    combined = json.loads(combined_json)
-    result = DetectionResult.from_dict(combined["result"])
-    diagnostics = DetectionDiagnostics.from_dict(combined["diagnostics"])
-    return result, diagnostics
+def _working_to_image(mapper: Any, points: np.ndarray) -> np.ndarray:
+    """Map ``(N, 2)`` working-frame points to image pixels; a point the lens
+    model cannot map is NaN."""
+    return np.asarray(_lens_working_to_image(_lens_json(mapper), points.tolist()))
+
+
+def _proposals_from_json(proposals_json: str) -> list[Proposal]:
+    return [Proposal.from_dict(p) for p in json.loads(proposals_json)]
+
+
+def _proposal_result(result_json: str, heatmap: np.ndarray) -> ProposalResult:
+    return ProposalResult.from_dict({**json.loads(result_json), "heatmap": heatmap})
 
 
 def _optional_cov2(value: Any) -> list[list[float]] | None:
@@ -2901,12 +2335,6 @@ def _optional_float(value: Any) -> float | None:
     if value is None:
         return None
     return float(value)
-
-
-def _optional_int(value: Any) -> int | None:
-    if value is None:
-        return None
-    return int(value)
 
 
 def _optional_str(value: Any) -> str | None:
@@ -2942,186 +2370,37 @@ def _set_optional(out: dict[str, Any], key: str, value: Any) -> None:
         out[key] = value
 
 
-def _validate_image_array(image: np.ndarray) -> None:
-    if image.dtype != np.uint8:
-        raise TypeError("image ndarray must have dtype=uint8")
-
-    if image.ndim == 2:
-        return
-
-    if image.ndim == 3 and image.shape[2] in (3, 4):
-        return
-
-    raise TypeError("image ndarray must have shape (H, W) or (H, W, 3|4)")
-
-
-def _parse_nominal_diameter_hint(value: float | None) -> float | None:
-    if value is None:
-        return None
-    return _require_finite_positive_float(value, name="nominal_diameter_px")
-
-
-def _circle_refinement_from_wire(value: str) -> CircleRefinementMethod:
-    lowered = value.strip().lower()
-    if lowered in {"none"}:
-        return CircleRefinementMethod.NONE
-    if lowered in {"projectivecenter", "projective_center"}:
-        return CircleRefinementMethod.PROJECTIVE_CENTER
-    if lowered == "photometric":
-        return CircleRefinementMethod.PHOTOMETRIC
-    raise ValueError(f"unknown circle refinement value: {value!r}")
-
-
-def _circle_refinement_to_wire(value: CircleRefinementMethod) -> str:
-    if value == CircleRefinementMethod.NONE:
-        return "None"
-    if value == CircleRefinementMethod.PROJECTIVE_CENTER:
-        return "ProjectiveCenter"
-    if value == CircleRefinementMethod.PHOTOMETRIC:
-        return "Photometric"
-    raise ValueError(f"unsupported circle refinement value: {value!r}")
-
-
-def _proposal_marker_scale_prior(
+def _marker_scale_prior(
     marker_diameter: float | None,
     marker_diameter_min: float | None,
     marker_diameter_max: float | None,
 ) -> MarkerScalePrior | None:
     if marker_diameter is not None:
         if marker_diameter_min is not None or marker_diameter_max is not None:
-            raise ValueError(
-                "marker_diameter cannot be combined with marker_diameter_min/max"
-            )
-        return MarkerScalePrior.from_nominal_diameter_px(
-            _require_finite_positive_float(marker_diameter, name="marker_diameter")
-        )
-
-    if marker_diameter_min is None and marker_diameter_max is None:
+            raise ValueError("marker_diameter cannot be combined with marker_diameter_min/max")
+        return MarkerScalePrior.from_nominal_diameter_px(marker_diameter)
+    low = marker_diameter_max if marker_diameter_min is None else marker_diameter_min
+    high = marker_diameter_min if marker_diameter_max is None else marker_diameter_max
+    if low is None or high is None:
         return None
-
-    if marker_diameter_min is None:
-        marker_diameter_min = marker_diameter_max
-    if marker_diameter_max is None:
-        marker_diameter_max = marker_diameter_min
-
-    return MarkerScalePrior(
-        _require_finite_positive_float(marker_diameter_min, name="marker_diameter_min"),
-        _require_finite_positive_float(marker_diameter_max, name="marker_diameter_max"),
-    )
+    return MarkerScalePrior(low, high)
 
 
-def _resolve_size_aware_proposal_inputs(
-    *,
-    target: TargetLayout | str | Path | None,
-    marker_diameter: float | None,
-    marker_diameter_min: float | None,
-    marker_diameter_max: float | None,
-) -> tuple[TargetLayout, MarkerScalePrior] | None:
-    marker_scale = _proposal_marker_scale_prior(
-        marker_diameter, marker_diameter_min, marker_diameter_max
-    )
-    if target is None and marker_scale is None:
-        return None
-    if target is None:
-        raise ValueError("target is required when marker_diameter* is provided")
-    target_layout = _coerce_target_layout(target)
-    if marker_scale is None:
-        default_scale = DetectConfig(target_layout).scale
-        assert isinstance(default_scale, FixedScale)
-        marker_scale = default_scale.prior
-    return target_layout, marker_scale
-
-
-def _propose_free_impl(
-    image: np.ndarray | str | Path,
-    *,
+def _proposal_request(
     config: ProposalConfig | None,
     target: TargetLayout | str | Path | None,
-    marker_diameter: float | None,
-    marker_diameter_min: float | None,
-    marker_diameter_max: float | None,
-) -> list[Proposal]:
-    size_aware = _resolve_size_aware_proposal_inputs(
-        target=target,
-        marker_diameter=marker_diameter,
-        marker_diameter_min=marker_diameter_min,
-        marker_diameter_max=marker_diameter_max,
+    marker_scale: MarkerScalePrior | None,
+) -> tuple[str | None, str | None, str | None]:
+    """The JSON arguments of the native free proposal functions."""
+    if config is not None:
+        _require_type(config, ProposalConfig, name="config")
+    if target is not None and not isinstance(target, TargetLayout):
+        target = TargetLayout.from_json(target)
+    return (
+        None if config is None else _dumps(config.to_dict()),
+        None if target is None else target._spec_json_str(),
+        None if marker_scale is None else _dumps(marker_scale.to_dict()),
     )
-    if config is not None and size_aware is not None:
-        raise ValueError("config cannot be combined with target or marker_diameter*")
-    if config is not None and not isinstance(config, ProposalConfig):
-        raise TypeError("config must be ProposalConfig or None")
-
-    if size_aware is not None:
-        target_layout, marker_scale = size_aware
-        spec_json = _target_spec_json(target_layout)
-        marker_scale_json = json.dumps(marker_scale.to_dict())
-        if isinstance(image, np.ndarray):
-            _validate_image_array(image)
-            proposals_json = _proposal_with_scale_json_array(
-                image, spec_json, marker_scale_json
-            )
-        else:
-            proposals_json = _proposal_with_scale_json_path(
-                _coerce_path(image), spec_json, marker_scale_json
-            )
-        return [Proposal.from_dict(p) for p in json.loads(proposals_json)]
-
-    active_config = ProposalConfig() if config is None else config
-    config_json = json.dumps(active_config.to_dict())
-    if isinstance(image, np.ndarray):
-        _validate_image_array(image)
-        proposals_json = _proposal_json_array(image, config_json)
-    else:
-        proposals_json = _proposal_json_path(_coerce_path(image), config_json)
-    return [Proposal.from_dict(p) for p in json.loads(proposals_json)]
-
-
-def _propose_with_heatmap_free_impl(
-    image: np.ndarray | str | Path,
-    *,
-    config: ProposalConfig | None,
-    target: TargetLayout | str | Path | None,
-    marker_diameter: float | None,
-    marker_diameter_min: float | None,
-    marker_diameter_max: float | None,
-) -> ProposalResult:
-    size_aware = _resolve_size_aware_proposal_inputs(
-        target=target,
-        marker_diameter=marker_diameter,
-        marker_diameter_min=marker_diameter_min,
-        marker_diameter_max=marker_diameter_max,
-    )
-    if config is not None and size_aware is not None:
-        raise ValueError("config cannot be combined with target or marker_diameter*")
-    if config is not None and not isinstance(config, ProposalConfig):
-        raise TypeError("config must be ProposalConfig or None")
-
-    if size_aware is not None:
-        target_layout, marker_scale = size_aware
-        spec_json = _target_spec_json(target_layout)
-        marker_scale_json = json.dumps(marker_scale.to_dict())
-        if isinstance(image, np.ndarray):
-            _validate_image_array(image)
-            diagnostics_json, accumulator = _proposal_result_with_scale_payload_array(
-                image, spec_json, marker_scale_json
-            )
-        else:
-            diagnostics_json, accumulator = _proposal_result_with_scale_payload_path(
-                _coerce_path(image), spec_json, marker_scale_json
-            )
-        return _proposal_result_from_payload(diagnostics_json, accumulator)
-
-    active_config = ProposalConfig() if config is None else config
-    config_json = json.dumps(active_config.to_dict())
-    if isinstance(image, np.ndarray):
-        _validate_image_array(image)
-        diagnostics_json, accumulator = _proposal_result_payload_array(image, config_json)
-    else:
-        diagnostics_json, accumulator = _proposal_result_payload_path(
-            _coerce_path(image), config_json
-        )
-    return _proposal_result_from_payload(diagnostics_json, accumulator)
 
 
 def propose(
@@ -3133,15 +2412,16 @@ def propose(
     marker_diameter_min: float | None = None,
     marker_diameter_max: float | None = None,
 ) -> list[Proposal]:
-    """Run the proposal stage without explicitly constructing a detector."""
-    return _propose_free_impl(
-        image,
-        config=config,
-        target=target,
-        marker_diameter=marker_diameter,
-        marker_diameter_min=marker_diameter_min,
-        marker_diameter_max=marker_diameter_max,
-    )
+    """Find candidate ring centres without a detector.
+
+    Pass either a ``config`` or a ``target``, the latter optionally with the
+    marker diameter (px) or its range; the voting radii then follow from them.
+    ``image`` is as for :class:`Detector`. Invalid arguments raise
+    :class:`ValueError`.
+    """
+    scale = _marker_scale_prior(marker_diameter, marker_diameter_min, marker_diameter_max)
+    request = _proposal_request(config, target, scale)
+    return _proposals_from_json(_propose(_image_input(image), *request))
 
 
 def propose_with_heatmap(
@@ -3153,18 +2433,15 @@ def propose_with_heatmap(
     marker_diameter_min: float | None = None,
     marker_diameter_max: float | None = None,
 ) -> ProposalResult:
-    """Run proposal-stage diagnostics without explicitly constructing a detector."""
-    return _propose_with_heatmap_free_impl(
-        image,
-        config=config,
-        target=target,
-        marker_diameter=marker_diameter,
-        marker_diameter_min=marker_diameter_min,
-        marker_diameter_max=marker_diameter_max,
-    )
+    """As :func:`propose`, with the vote heatmap."""
+    scale = _marker_scale_prior(marker_diameter, marker_diameter_min, marker_diameter_max)
+    request = _proposal_request(config, target, scale)
+    return _proposal_result(*_propose_with_heatmap(_image_input(image), *request))
 
 
 __all__ = [
+    "ScreenTargetArtifacts",
+    "TargetArtifacts",
     "TargetLayout",
     "HexGeometry",
     "RectGeometry",
@@ -3181,13 +2458,11 @@ __all__ = [
     "AdaptiveScale",
     "TiersScale",
     "ScaleMode",
-    "RansacFitConfig",
     "InnerFitConfig",
     "OuterFitConfig",
     "CompletionConfig",
     "ProjectiveCenterConfig",
     "PhotometricConfig",
-    "PhotometricMetrics",
     "SeedProposalConfig",
     "ProposalConfig",
     "EdgeSampleConfig",
@@ -3211,9 +2486,18 @@ __all__ = [
     "propose_with_heatmap",
     "DetectionResult",
     "DetectedMarker",
+    "BlurEstimate",
+    "PhotometricCenter",
+    "CenterSource",
+    "GridCoord",
+    "BoardFrame",
+    "DetectionDiagnostics",
+    "MarkerDiagnostics",
     "FitMetrics",
     "DecodeMetrics",
+    "PhotometricMetrics",
     "RansacStats",
+    "StageTimings",
     "SelfUndistortResult",
     "Ellipse",
     "DetectionFrame",

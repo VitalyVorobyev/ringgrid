@@ -2,67 +2,95 @@
 
 This module is imported lazily from :meth:`ringgrid.DetectionResult.plot`.
 It requires `matplotlib` (install with `ringgrid[viz]`).
+
+A plot written to a file is drawn without ``pyplot``, so it neither needs a
+display nor changes the backend of the calling program; without an output file
+the plot opens in a ``pyplot`` window.
 """
 
 from __future__ import annotations
 
-import json
-import math
 from pathlib import Path
-from typing import Any, Mapping
+from typing import TYPE_CHECKING, Any, Mapping
+import math
+import warnings
 
 import numpy as np
 
+from ._api import (
+    CameraModel,
+    DetectionFrame,
+    DetectionResult,
+    DivisionModel,
+    Ellipse,
+    Proposal,
+    ProposalResult,
+)
+from ._api import _working_to_image  # type: ignore[attr-defined]  # not in the stub
 
-def _load_matplotlib(out: str | Path | None):
-    import matplotlib
+if TYPE_CHECKING:
+    from matplotlib.figure import Figure
 
-    if out is not None:
-        matplotlib.use("Agg")
 
+def _new_figure(*, interactive: bool, **options: Any) -> Figure:
+    if interactive:
+        import matplotlib.pyplot as plt
+
+        return plt.figure(**options)
+
+    from matplotlib.figure import Figure
+
+    return Figure(**options)
+
+
+def _show() -> None:
     import matplotlib.pyplot as plt
 
-    return plt
+    plt.show()
 
 
-def _sample_ellipse_xy(ellipse: Mapping[str, Any], n: int = 128) -> tuple[list[float], list[float]]:
-    cx = float(ellipse["cx"])
-    cy = float(ellipse["cy"])
-    a = float(ellipse["a"])
-    b = float(ellipse["b"])
-    angle = float(ellipse["angle"])
-
-    ca = math.cos(angle)
-    sa = math.sin(angle)
-    xs: list[float] = []
-    ys: list[float] = []
-    for i in range(n + 1):
-        t = (i / n) * 2.0 * math.pi
-        x = a * math.cos(t)
-        y = b * math.sin(t)
-        xr = ca * x - sa * y + cx
-        yr = sa * x + ca * y + cy
-        xs.append(float(xr))
-        ys.append(float(yr))
-    return xs, ys
+def _save(fig: Figure, out: str | Path, **options: Any) -> None:
+    path = Path(out)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fig.savefig(path, **options)
 
 
-def _marker_confidence(marker: Mapping[str, Any]) -> float | None:
-    value = marker.get("confidence")
-    if value is None:
-        return None
-    try:
-        value = float(value)
-    except (TypeError, ValueError):
-        return None
-    if not math.isfinite(value):
-        return None
-    return max(0.0, min(1.0, value))
+def _ellipse_outline(ellipse: Ellipse, n: int = 128) -> np.ndarray:
+    """A closed outline as an ``(n + 1, 2)`` array."""
+    t = np.linspace(0.0, 2.0 * math.pi, n + 1)
+    x = ellipse.a * np.cos(t)
+    y = ellipse.b * np.sin(t)
+    c, s = math.cos(ellipse.angle), math.sin(ellipse.angle)
+    return np.stack([c * x - s * y + ellipse.cx, s * x + c * y + ellipse.cy], axis=1)
+
+
+def _outline_in_image(
+    ellipse: Ellipse, lens: CameraModel | DivisionModel | None
+) -> np.ndarray:
+    """The outline in image pixels: seen through the lens an ellipse of the
+    working frame is a general curve. Points the lens cannot map are NaN."""
+    outline = _ellipse_outline(ellipse)
+    if lens is None:
+        return outline
+    return _working_to_image(lens, outline)
+
+
+def _ellipse_lens(
+    detection: DetectionResult,
+    mapper: CameraModel | DivisionModel | None,
+) -> tuple[bool, CameraModel | DivisionModel | None]:
+    """Whether the ellipses can be drawn on the image, and through which lens."""
+    if detection.homography_frame == DetectionFrame.IMAGE:
+        return True, None
+    estimated = detection.self_undistort
+    lens = estimated.model if estimated is not None and estimated.applied else mapper
+    return lens is not None, lens
 
 
 def _confidence_color(conf: float | None) -> tuple[float, float, float]:
     if conf is None:
         return (0.0, 1.0, 0.0)
+    conf = max(0.0, min(1.0, conf))
     return (1.0 - 0.9 * conf, 0.1 + 0.9 * conf, 0.1)
 
 
@@ -79,28 +107,22 @@ def _compute_zoom_window(
     return x0, x1, y0, y1
 
 
-def _to_detection_dict(detection: Any) -> dict[str, Any]:
-    if hasattr(detection, "to_dict"):
-        return detection.to_dict()
+def _to_detection(detection: Any) -> DetectionResult:
+    if isinstance(detection, DetectionResult):
+        return detection
     if isinstance(detection, Mapping):
-        return dict(detection)
-    if isinstance(detection, Path):
-        return json.loads(detection.read_text(encoding="utf-8"))
-    if isinstance(detection, str):
-        text = detection
-        if text.lstrip().startswith("{"):
-            return json.loads(text)
-        path = Path(text)
-        if path.exists():
-            return json.loads(path.read_text(encoding="utf-8"))
-        return json.loads(text)
+        return DetectionResult.from_dict(detection)
+    if isinstance(detection, (str, Path)):
+        return DetectionResult.from_json(detection)
     raise TypeError("detection must be DetectionResult, mapping, JSON text, or JSON path")
 
 
-def _to_image_array(image: np.ndarray | str | Path, plt) -> np.ndarray:
-    if isinstance(image, np.ndarray):
-        return image
-    return plt.imread(str(Path(image)))
+def _draw_image(ax: Any, image: np.ndarray | str | Path) -> None:
+    if not isinstance(image, np.ndarray):
+        import matplotlib.image as mpimg
+
+        image = mpimg.imread(str(image))
+    ax.imshow(image, cmap="gray" if image.ndim == 2 else None)
 
 
 def plot_detection(
@@ -113,8 +135,15 @@ def plot_detection(
     show_ellipses: bool = True,
     show_confidence: bool = True,
     alpha: float = 0.8,
+    mapper: CameraModel | DivisionModel | None = None,
 ) -> None:
     """Render a detection overlay over an image.
+
+    With a lens model the ellipses are fitted in the undistorted working
+    frame. They are drawn as the lens images them: self-undistort results
+    carry their model, for :meth:`ringgrid.Detector.detect_with_mapper`
+    results pass the ``mapper`` used. Without it the ellipses are left out,
+    with a warning.
 
     Parameters
     ----------
@@ -134,64 +163,45 @@ def plot_detection(
         Color marker centers by confidence and include confidence in labels.
     alpha:
         Overlay alpha for points/ellipses.
+    mapper:
+        The lens model a `detect_with_mapper` result was detected with.
     """
+    result = _to_detection(detection)
+    img_w, img_h = result.image_size
+    markers = [m for m in result.detected_markers if marker_id is None or m.id == marker_id]
 
-    plt = _load_matplotlib(out)
-    image_arr = _to_image_array(image, plt)
-    detection_dict = _to_detection_dict(detection)
-
-    markers = detection_dict.get("detected_markers")
-    if not isinstance(markers, list):
-        raise ValueError("detection payload missing 'detected_markers'")
-
-    image_size = detection_dict.get("image_size")
-    if isinstance(image_size, list) and len(image_size) == 2:
-        img_w, img_h = int(image_size[0]), int(image_size[1])
-    else:
-        img_h, img_w = int(image_arr.shape[0]), int(image_arr.shape[1])
-
-    if marker_id is not None and zoom is None:
-        zoom = 4.0
+    lens = None
+    if show_ellipses and any(m.ellipse_outer or m.ellipse_inner for m in markers):
+        show_ellipses, lens = _ellipse_lens(result, mapper)
+        if not show_ellipses:
+            warnings.warn(
+                "the ellipses are in the undistorted working frame and are not drawn: "
+                "pass the mapper the image was detected with",
+                stacklevel=2,
+            )
 
     render_dpi = 100
-    fig = plt.figure(
+    fig = _new_figure(
+        interactive=out is None,
         figsize=(img_w / render_dpi, img_h / render_dpi),
         dpi=render_dpi,
         frameon=False,
     )
-    ax = fig.add_axes([0.0, 0.0, 1.0, 1.0])
-    if image_arr.ndim == 2:
-        ax.imshow(image_arr, cmap="gray")
-    else:
-        ax.imshow(image_arr)
+    ax = fig.add_axes((0.0, 0.0, 1.0, 1.0))
+    _draw_image(ax, image)
     ax.set_axis_off()
 
     import matplotlib.patheffects as pe
 
     for marker in markers:
-        mid = marker.get("id")
-        if marker_id is not None and mid != marker_id:
-            continue
+        cx, cy = marker.center
+        conf = marker.confidence if show_confidence else None
+        ax.plot(cx, cy, "o", color=_confidence_color(conf), markersize=4, alpha=alpha)
 
-        center = marker.get("center")
-        if not isinstance(center, list) or len(center) != 2:
-            continue
-
-        cx, cy = float(center[0]), float(center[1])
-        conf = _marker_confidence(marker) if show_confidence else None
-        color = _confidence_color(conf)
-
-        ax.plot(cx, cy, "o", color=color, markersize=4, alpha=alpha)
-
-        label = None
-        if mid is not None and conf is not None:
-            label = f"{mid} ({conf:.2f})"
-        elif mid is not None:
-            label = str(mid)
-        elif conf is not None:
-            label = f"{conf:.2f}"
-
-        if label is not None:
+        label = "" if marker.id is None else str(marker.id)
+        if conf is not None:
+            label = f"{label} ({conf:.2f})" if label else f"{conf:.2f}"
+        if label:
             ax.text(
                 cx + 4.0,
                 cy - 4.0,
@@ -205,97 +215,45 @@ def plot_detection(
 
         if not show_ellipses:
             continue
-
-        for key, color_name in (("ellipse_outer", "lime"), ("ellipse_inner", "cyan")):
-            ellipse = marker.get(key)
-            if not isinstance(ellipse, Mapping):
-                continue
-            xs, ys = _sample_ellipse_xy(ellipse)
-            ax.plot(xs, ys, "-", color=color_name, linewidth=1.0, alpha=alpha)
+        for ellipse, color in ((marker.ellipse_outer, "lime"), (marker.ellipse_inner, "cyan")):
+            if ellipse is not None:
+                outline = _outline_in_image(ellipse, lens)
+                ax.plot(*outline.T, "-", color=color, linewidth=1.0, alpha=alpha)
 
     ax.set_xlim(0, img_w)
     ax.set_ylim(img_h, 0)
     ax.set_aspect("equal")
-
-    if marker_id is not None and zoom is not None:
-        center = None
-        for marker in markers:
-            if marker.get("id") == marker_id:
-                center = marker.get("center")
-                break
-        if isinstance(center, list) and len(center) == 2:
-            x0, x1, y0, y1 = _compute_zoom_window(
-                [float(center[0]), float(center[1])],
-                img_w,
-                img_h,
-                float(zoom),
-            )
-            ax.set_xlim(x0, x1)
-            ax.set_ylim(y1, y0)
+    if marker_id is not None and markers:
+        x0, x1, y0, y1 = _compute_zoom_window(
+            markers[0].center, img_w, img_h, 4.0 if zoom is None else zoom
+        )
+        ax.set_xlim(x0, x1)
+        ax.set_ylim(y1, y0)
 
     if out is None:
-        plt.show()
+        _show()
+    else:
+        _save(fig, out, dpi=render_dpi, pad_inches=0)
+
+
+def _plot_proposals(ax: Any, proposals: list[Proposal], *, alpha: float) -> None:
+    if not proposals:
         return
-
-    out_path = Path(out)
-    out_path.parent.mkdir(parents=True, exist_ok=True)
-    fig.savefig(out_path, dpi=render_dpi, pad_inches=0)
-    plt.close(fig)
-
-
-def _to_proposal_result(diagnostics: Any):
-    from ._api import ProposalResult
-
-    if isinstance(diagnostics, ProposalResult):
-        return diagnostics
-    if isinstance(diagnostics, Mapping):
-        return ProposalResult.from_dict(diagnostics)
-    raise TypeError("diagnostics must be ProposalResult or a mapping")
-
-
-def _proposal_xy_sizes(proposals: list[Any]) -> tuple[list[float], list[float], list[float]]:
-    scores: list[float] = []
-    for proposal in proposals:
-        score = proposal.get("score") if isinstance(proposal, Mapping) else getattr(proposal, "score", 0.0)
-        try:
-            parsed = float(score)
-        except (TypeError, ValueError):
-            parsed = 0.0
-        if math.isfinite(parsed):
-            scores.append(parsed)
-    max_score = max(scores) if scores else 1.0
-    if max_score <= 0.0:
-        max_score = 1.0
-
-    xs: list[float] = []
-    ys: list[float] = []
-    sizes: list[float] = []
-    for proposal in proposals:
-        x = proposal.get("x") if isinstance(proposal, Mapping) else getattr(proposal, "x", None)
-        y = proposal.get("y") if isinstance(proposal, Mapping) else getattr(proposal, "y", None)
-        score = proposal.get("score") if isinstance(proposal, Mapping) else getattr(proposal, "score", 0.0)
-        if x is None or y is None:
-            continue
-        try:
-            xf = float(x)
-            yf = float(y)
-            sf = float(score)
-        except (TypeError, ValueError):
-            continue
-        xs.append(xf)
-        ys.append(yf)
-        sizes.append(6.0 + max(0.0, sf) / max_score * 18.0)
-    return xs, ys, sizes
-
-
-def _plot_proposals(ax, proposals: list[Any], *, alpha: float) -> None:
-    xs, ys, sizes = _proposal_xy_sizes(proposals)
-    if xs:
-        ax.scatter(xs, ys, s=sizes, c="magenta", linewidths=0, alpha=alpha, zorder=3)
+    scores = np.clip([p.score for p in proposals], 0.0, None)
+    sizes = 6.0 + 18.0 * scores / (scores.max() or 1.0)
+    ax.scatter(
+        [p.x for p in proposals],
+        [p.y for p in proposals],
+        s=sizes,
+        c="magenta",
+        linewidths=0,
+        alpha=alpha,
+        zorder=3,
+    )
 
 
 def _plot_gt_points(
-    ax,
+    ax: Any,
     gt_points: np.ndarray | list[list[float]] | None,
     gt_hits: np.ndarray | list[bool] | None,
 ) -> None:
@@ -341,7 +299,7 @@ def _plot_gt_points(
 def plot_proposal_diagnostics(
     *,
     image: np.ndarray | str | Path,
-    diagnostics: Any,
+    diagnostics: ProposalResult | Mapping[str, Any],
     out: str | Path | None = None,
     heatmap_out: str | Path | None = None,
     gt_points: np.ndarray | list[list[float]] | None = None,
@@ -350,66 +308,46 @@ def plot_proposal_diagnostics(
     alpha: float = 0.8,
     heatmap_cmap: str = "magma",
     show_proposals_on_heatmap: bool = True,
-    separate_figures: bool = False,
 ) -> None:
-    """Render proposal candidates and the post-NMS accumulator heatmap."""
+    """Render the proposals over the image and the vote heatmap, one figure each.
 
-    plt = _load_matplotlib(out if out is not None else heatmap_out)
-    image_arr = _to_image_array(image, plt)
-    diagnostics_obj = _to_proposal_result(diagnostics)
-    _ = separate_figures
+    ``out`` and ``heatmap_out`` name the files to write; a figure without a
+    file is skipped. Without either, both open in interactive windows.
+    """
+    result = (
+        diagnostics
+        if isinstance(diagnostics, ProposalResult)
+        else ProposalResult.from_dict(diagnostics)
+    )
+    img_w, img_h = result.image_size
+    interactive = out is None and heatmap_out is None
 
-    proposals = diagnostics_obj.proposals
-    accumulator = np.asarray(diagnostics_obj.heatmap, dtype=np.float32)
-    if accumulator.ndim != 2:
-        raise ValueError("diagnostics.heatmap must be a 2D array")
-
-    if diagnostics_obj.image_size and len(diagnostics_obj.image_size) == 2:
-        img_w, img_h = int(diagnostics_obj.image_size[0]), int(diagnostics_obj.image_size[1])
-    else:
-        img_h, img_w = int(accumulator.shape[0]), int(accumulator.shape[1])
-
-    def _finalize_axes(ax) -> None:
+    def finish(fig: Figure, ax: Any, heading: str | None, path: str | Path | None) -> None:
+        _plot_gt_points(ax, gt_points, gt_hits)
+        if heading is not None:
+            ax.set_title(heading)
         ax.set_xlim(0, img_w)
         ax.set_ylim(img_h, 0)
         ax.set_aspect("equal")
+        fig.tight_layout()
+        if path is not None:
+            _save(fig, path, dpi=140, bbox_inches="tight")
 
-    def _save(fig, output_path: str | Path) -> None:
-        resolved = Path(output_path)
-        resolved.parent.mkdir(parents=True, exist_ok=True)
-        fig.savefig(resolved, dpi=140, bbox_inches="tight")
+    if interactive or out is not None:
+        fig = _new_figure(interactive=interactive, figsize=(8, 6), dpi=140)
+        ax = fig.add_subplot()
+        _draw_image(ax, image)
+        _plot_proposals(ax, result.proposals, alpha=alpha)
+        finish(fig, ax, title, out)
 
-    fig_image, ax_image = plt.subplots(figsize=(8, 6), dpi=140)
-    if image_arr.ndim == 2:
-        ax_image.imshow(image_arr, cmap="gray")
-    else:
-        ax_image.imshow(image_arr)
-    _plot_proposals(ax_image, proposals, alpha=alpha)
-    _plot_gt_points(ax_image, gt_points, gt_hits)
-    if title is not None:
-        ax_image.set_title(title)
-    _finalize_axes(ax_image)
-    fig_image.tight_layout()
+    if interactive or heatmap_out is not None:
+        fig = _new_figure(interactive=interactive, figsize=(8, 6), dpi=140)
+        ax = fig.add_subplot()
+        heat = ax.imshow(result.heatmap, cmap=heatmap_cmap)
+        fig.colorbar(heat, ax=ax, fraction=0.046, pad=0.04)
+        if show_proposals_on_heatmap:
+            _plot_proposals(ax, result.proposals, alpha=alpha)
+        finish(fig, ax, None if title is None else f"{title} heatmap", heatmap_out)
 
-    fig_heatmap, ax_heatmap = plt.subplots(figsize=(8, 6), dpi=140)
-    heat = ax_heatmap.imshow(accumulator, cmap=heatmap_cmap)
-    if show_proposals_on_heatmap:
-        _plot_proposals(ax_heatmap, proposals, alpha=alpha)
-    _plot_gt_points(ax_heatmap, gt_points, gt_hits)
-    if title is not None:
-        ax_heatmap.set_title(f"{title} heatmap")
-    _finalize_axes(ax_heatmap)
-    fig_heatmap.colorbar(heat, ax=ax_heatmap, fraction=0.046, pad=0.04)
-    fig_heatmap.tight_layout()
-
-    if out is None and heatmap_out is None:
-        plt.show()
-        return
-
-    if out is not None:
-        _save(fig_image, out)
-    if heatmap_out is not None:
-        _save(fig_heatmap, heatmap_out)
-
-    plt.close(fig_image)
-    plt.close(fig_heatmap)
+    if interactive:
+        _show()

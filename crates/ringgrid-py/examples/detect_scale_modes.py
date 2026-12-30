@@ -116,15 +116,6 @@ def main() -> None:
     detector = ringgrid.Detector(config)
     print(f"Scale:            {config.scale}")
 
-    if args.scale == "adaptive":
-        # The tiers adaptive detection probes first; `TiersScale(tiers)`
-        # replays exactly this set.
-        tiers = detector.adaptive_tiers(args.image, nominal_diameter_px=args.hint)
-        tier_text = ", ".join(
-            f"[{tier.diameter_min_px:.1f}, {tier.diameter_max_px:.1f}]" for tier in tiers.tiers
-        )
-        print(f"Adaptive tiers:   {tier_text}")
-
     result = detector.detect(args.image)
 
     print(f"Detected markers: {len(result.detected_markers)}")

@@ -666,7 +666,6 @@ dependencies = [
 name = "ringgrid-py"
 version = "0.20.4"
 dependencies = [
- "image",
  "numpy",
  "pyo3",
  "ringgrid",

@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+from dataclasses import replace
 import statistics
 import timeit
 
@@ -37,15 +38,12 @@ def benchmark_scenarios(
         return cfg.completion
 
     def set_ransac_homography_section() -> None:
-        ransac = cfg.ransac_homography
-        ransac.inlier_threshold = 3.1 if state_conf[0] else 4.1
-        cfg.ransac_homography = ransac
+        threshold = 3.1 if state_conf[0] else 4.1
+        cfg.ransac_homography = replace(cfg.ransac_homography, inlier_threshold=threshold)
         state_conf[0] = not state_conf[0]
 
     def set_completion_section() -> None:
-        completion = cfg.completion
-        completion.enable = state_completion[0]
-        cfg.completion = completion
+        cfg.completion = replace(cfg.completion, enable=state_completion[0])
         state_completion[0] = not state_completion[0]
 
     def set_use_global_filter() -> None:

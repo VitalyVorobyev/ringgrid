@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import dataclasses
+from dataclasses import replace
+import doctest
 import json
 from pathlib import Path
 
@@ -139,9 +141,10 @@ def test_target_layout_coded_rect_has_no_fiducials() -> None:
 
 
 def test_plain_constructor_reports_when_dots_do_not_fit() -> None:
-    # Markers near the packing limit leave no gap for a dot; the native error
-    # must surface rather than silently producing a dot-free target.
-    with pytest.raises(ValueError, match="cannot fit a dot"):
+    with pytest.raises(ValueError, match="too small for an origin-dot triad"):
+        ringgrid.TargetLayout.plain_rect(10.0, 2, 2, 4.0, 2.0, dots=True)
+    # The geometry's own error comes first.
+    with pytest.raises(ValueError, match="ring outer diameter"):
         ringgrid.TargetLayout.plain_rect(10.0, 4, 4, 6.9, 2.0, dots=True)
 
 
@@ -254,12 +257,12 @@ def test_target_layout_from_dict_dispatches_and_rejects_unknown_kinds() -> None:
 
     bad_lattice = json.loads(json.dumps(rect))
     bad_lattice["lattice"]["kind"] = "triangular"
-    with pytest.raises(ValueError, match="unknown lattice kind"):
+    with pytest.raises(ValueError, match="unknown variant `triangular`"):
         ringgrid.TargetLayout.from_dict(bad_lattice)
 
     bad_coding = json.loads(json.dumps(ringgrid.TargetLayout.default_hex().to_dict()))
     bad_coding["coding"]["kind"] = "coded32"
-    with pytest.raises(ValueError, match="unknown coding kind"):
+    with pytest.raises(ValueError, match="unknown variant `coded32`"):
         ringgrid.TargetLayout.from_dict(bad_coding)
 
 
@@ -272,17 +275,11 @@ def test_detect_config_curated_properties_and_dict_roundtrip() -> None:
     assert "decode" in baseline["advanced"]
     assert "completion" in baseline["advanced"]
 
-    completion = cfg.completion
-    completion.enable = False
-    cfg.completion = completion
+    cfg.completion = replace(cfg.completion, enable=False)
     cfg.use_global_filter = False
     cfg.circle_refinement = ringgrid.CircleRefinementMethod.PROJECTIVE_CENTER
-    inner_fit = cfg.inner_fit
-    inner_fit.require_inner_fit = True
-    cfg.inner_fit = inner_fit
-    ransac = cfg.ransac_homography
-    ransac.inlier_threshold = 4.0
-    cfg.ransac_homography = ransac
+    cfg.inner_fit = replace(cfg.inner_fit, require_inner_fit=True)
+    cfg.ransac_homography = replace(cfg.ransac_homography, inlier_threshold=4.0)
 
     d = cfg.to_dict()
     adv = d["advanced"]
@@ -300,62 +297,34 @@ def test_detect_config_typed_sections_are_settable_without_mapping_overlays() ->
         ringgrid.MarkerScalePrior(diameter_min_px=12.0, diameter_max_px=96.0)
     )
 
-    inner_fit = cfg.inner_fit
-    inner_fit.require_inner_fit = True
-    cfg.inner_fit = inner_fit
+    cfg.inner_fit = replace(cfg.inner_fit, require_inner_fit=True)
 
-    outer_fit = cfg.outer_fit
-    outer_fit.size_score_weight = 0.22
-    cfg.outer_fit = outer_fit
+    cfg.outer_fit = replace(cfg.outer_fit, size_score_weight=0.22)
 
-    completion = cfg.completion
-    completion.enable = False
-    cfg.completion = completion
+    cfg.completion = replace(cfg.completion, enable=False)
 
-    projective_center = cfg.projective_center
-    projective_center.ratio_penalty_weight = 0.45
-    cfg.projective_center = projective_center
+    cfg.projective_center = replace(cfg.projective_center, ratio_penalty_weight=0.45)
 
-    seed_proposals = cfg.seed_proposals
-    seed_proposals.max_seeds = 128
-    cfg.seed_proposals = seed_proposals
+    cfg.seed_proposals = replace(cfg.seed_proposals, max_seeds=128)
 
-    proposal = cfg.proposal
-    proposal.max_candidates = 64
-    cfg.proposal = proposal
+    cfg.proposal = replace(cfg.proposal, max_candidates=64)
 
-    edge_sample = cfg.edge_sample
-    edge_sample.n_rays = 56
-    cfg.edge_sample = edge_sample
+    cfg.edge_sample = replace(cfg.edge_sample, n_rays=56)
 
-    decode = cfg.decode
-    decode.n_radial_rings = 5
-    cfg.decode = decode
+    cfg.decode = replace(cfg.decode, n_radial_rings=5)
 
-    marker_spec = cfg.marker_spec
-    marker_spec.theta_samples = 120
-    cfg.marker_spec = marker_spec
+    cfg.marker_spec = replace(cfg.marker_spec, theta_samples=120)
 
-    outer_estimation = cfg.outer_estimation
-    outer_estimation.allow_two_hypotheses = not outer_estimation.allow_two_hypotheses
-    cfg.outer_estimation = outer_estimation
+    cfg.outer_estimation = replace(cfg.outer_estimation, allow_two_hypotheses=False)
 
-    ransac_homography = cfg.ransac_homography
-    ransac_homography.inlier_threshold = 5.5
-    cfg.ransac_homography = ransac_homography
+    cfg.ransac_homography = replace(cfg.ransac_homography, inlier_threshold=5.5)
 
     assert cfg.self_undistort is None
-    self_undistort = ringgrid.SelfUndistortConfig()
-    self_undistort.min_markers = 9
-    cfg.self_undistort = self_undistort
+    cfg.self_undistort = ringgrid.SelfUndistortConfig(min_markers=9)
 
-    id_correction = cfg.id_correction
-    id_correction.enable = False
-    cfg.id_correction = id_correction
+    cfg.id_correction = replace(cfg.id_correction, enable=False)
 
-    inner_as_outer_recovery = cfg.inner_as_outer_recovery
-    inner_as_outer_recovery.enable = False
-    cfg.inner_as_outer_recovery = inner_as_outer_recovery
+    cfg.inner_as_outer_recovery = replace(cfg.inner_as_outer_recovery, enable=False)
 
     cfg.dedup_radius = 0.65
     cfg.max_aspect_ratio = 2.4
@@ -385,27 +354,122 @@ def test_detect_config_typed_sections_are_settable_without_mapping_overlays() ->
     assert adv["use_global_filter"] is False
 
 
-def test_detect_config_uses_cached_snapshot_and_returns_copies() -> None:
-    board = ringgrid.TargetLayout.default_hex()
-    cfg = ringgrid.DetectConfig(board)
-
-    assert cfg._resolved_cache is None
-
-    decode_first = cfg.decode
-    cache = cfg._resolved_cache
-    assert cache is not None
-
-    decode_second = cfg.decode
-    assert cfg._resolved_cache is cache
-    assert decode_second.to_dict() == decode_first.to_dict()
-
-    decode_first.n_radial_rings = 99
-    assert cfg.decode.n_radial_rings != 99
-
+def test_config_reads_are_values_not_views() -> None:
+    cfg = ringgrid.DetectConfig(ringgrid.TargetLayout.default_hex())
     snapshot = cfg.to_dict()
     snapshot["advanced"]["decode"]["n_radial_rings"] = 123
+    assert cfg.decode.n_radial_rings != 123
     assert cfg.to_dict()["advanced"]["decode"]["n_radial_rings"] != 123
-    assert cfg._resolved_cache is cache
+
+
+def test_editing_a_section_in_place_raises() -> None:
+    cfg = ringgrid.DetectConfig(ringgrid.TargetLayout.default_hex())
+    cfg.self_undistort = ringgrid.SelfUndistortConfig()
+    for name in CONFIG_SECTION_TYPES:
+        section = getattr(cfg, name)
+        for f in dataclasses.fields(section):
+            with pytest.raises(dataclasses.FrozenInstanceError):
+                setattr(section, f.name, None)
+            assert not isinstance(getattr(section, f.name), (list, dict)), f"{name}.{f.name}"
+    with pytest.raises(dataclasses.FrozenInstanceError):
+        cfg.scale.prior.diameter_min_px = 20.0  # type: ignore[misc, union-attr]
+    # A list given to a section is kept as a tuple.
+    assert ringgrid.SelfUndistortConfig(lambda_range=[-1e-7, 0.0]).lambda_range == (-1e-7, 0.0)
+
+
+def test_unknown_config_attributes_and_keys_raise() -> None:
+    cfg = ringgrid.DetectConfig(ringgrid.TargetLayout.default_hex())
+    with pytest.raises(AttributeError):
+        cfg.complation = cfg.completion  # type: ignore[attr-defined]
+    with pytest.raises(AttributeError):
+        ringgrid.Detector(cfg).scale = ringgrid.AdaptiveScale()  # type: ignore[attr-defined]
+    with pytest.raises(ValueError, match="unknown field 'max_tries'"):
+        ringgrid.CompletionConfig.from_dict({"max_tries": 3})
+    with pytest.raises(ValueError, match="unknown field 'iters'"):
+        ringgrid.OuterFitConfig.from_dict({"ransac": {"iters": 3}})
+
+
+def test_a_partial_section_keeps_its_defaults() -> None:
+    fit = ringgrid.InnerFitConfig.from_dict({"ransac": {"max_iters": 5}})
+    assert fit == ringgrid.InnerFitConfig(
+        ransac=replace(ringgrid.InnerFitConfig().ransac, max_iters=5)
+    )
+    # The sections that run RANSAC differ in their values, so it has no defaults.
+    with pytest.raises(TypeError):
+        ringgrid.RansacConfig()  # type: ignore[call-arg]
+
+
+def _native_defaults() -> dict[str, object]:
+    from ringgrid._ringgrid import DetectConfigCore
+
+    native = DetectConfigCore(ringgrid.TargetLayout.default_hex().to_spec_json())
+    native.apply_overlay_json('{"self_undistort": {}}')
+    config = json.loads(native.dump_json())
+    return {**config, **config.pop("advanced")}
+
+
+@pytest.mark.parametrize("name", list(CONFIG_SECTION_TYPES))
+def test_section_defaults_are_the_native_ones(name: str) -> None:
+    section_type = CONFIG_SECTION_TYPES[name]
+    native = _native_defaults()[name]
+    if section_type is ringgrid.RansacConfig:  # no defaults of its own
+        assert section_type.from_dict(native).to_dict() == native
+        return
+    derived = {f.name for f in dataclasses.fields(section_type) if "derived" in f.metadata}
+    assert section_type().to_dict() == {k: v for k, v in native.items() if k not in derived}
+
+
+def test_every_native_config_key_is_reachable() -> None:
+    cfg = ringgrid.DetectConfig(ringgrid.TargetLayout.default_hex())
+    native = cfg.to_dict()
+    for key in [*(native.keys() - {"advanced"}), *native["advanced"]]:
+        setattr(cfg, key, getattr(cfg, key))
+    assert cfg.to_dict() == native
+
+
+def test_derived_fields_are_the_read_only_ones_of_the_schema() -> None:
+    schema = json.loads((REPO_ROOT / "schemas" / "detect_config.json").read_text())["$defs"]
+    for section_type in CONFIG_SECTION_TYPES.values():
+        properties = schema[section_type.__name__]["properties"]
+        read_only = {name for name, spec in properties.items() if spec.get("readOnly")}
+        derived = {f.name for f in dataclasses.fields(section_type) if "derived" in f.metadata}
+        assert derived == read_only, section_type.__name__
+
+
+def test_proposal_downscale_is_settable() -> None:
+    cfg = ringgrid.DetectConfig(ringgrid.TargetLayout.default_hex())
+    assert cfg.proposal_downscale == "off"
+    for value, native in (("auto", "auto"), (2, {"factor": 2}), ("off", "off")):
+        cfg.proposal_downscale = value
+        assert cfg.proposal_downscale == value
+        assert cfg.to_dict()["advanced"]["proposal_downscale"] == native
+    for bad in (5, "half"):
+        with pytest.raises(ValueError):
+            cfg.proposal_downscale = bad
+
+
+def test_unusable_config_values_raise_when_assigned() -> None:
+    cfg = ringgrid.DetectConfig(ringgrid.TargetLayout.default_hex())
+    before = cfg.to_dict()
+    for name, value, message in (
+        ("completion", replace(cfg.completion, min_arc_coverage=2.0), "advanced.completion.min_arc_coverage"),
+        ("completion", replace(cfg.completion, enable="yes"), "expected a boolean"),
+        ("completion", replace(cfg.completion, reproj_gate_px=float("nan")), "must be finite"),
+        ("min_confidence", 1.5, "`min_confidence` is 1.5"),
+        ("use_global_filter", "False", "expected a boolean"),
+        ("circle_refinement", "ProjectiveCenter", "ProjectiveCenter"),
+        ("scale", ringgrid.FixedScale(ringgrid.MarkerScalePrior(60.0, 20.0)), "must not exceed"),
+        ("scale", ringgrid.AdaptiveScale(-1.0), "`scale.hint_diameter_px` is -1"),
+        ("scale", ringgrid.AdaptiveScale(float("nan")), "must be finite"),
+        ("scale", ringgrid.TiersScale(ringgrid.ScaleTiers(())), "`scale.tiers` has 0 entries"),
+    ):
+        with pytest.raises(ValueError, match=message):
+            setattr(cfg, name, value)
+    assert cfg.to_dict() == before
+    # NumPy scalars are numbers like any other.
+    cfg.min_confidence = np.float64(0.25)
+    cfg.completion = replace(cfg.completion, max_attempts=np.int64(3), enable=np.bool_(False))
+    assert cfg.completion.max_attempts == 3 and cfg.completion.enable is False
 
 
 def test_decode_config_matches_resolved_dump_surface() -> None:
@@ -415,9 +479,7 @@ def test_decode_config_matches_resolved_dump_surface() -> None:
     # The `decode` section nests under `advanced` in the v0.6 config schema.
     assert cfg.decode.to_dict() == cfg.to_dict()["advanced"]["decode"]
 
-    decode = cfg.decode
-    decode.n_radial_rings = 4
-    cfg.decode = decode
+    cfg.decode = replace(cfg.decode, n_radial_rings=4)
 
     assert cfg.decode.n_radial_rings == 4
     assert cfg.decode.to_dict() == cfg.to_dict()["advanced"]["decode"]
@@ -426,62 +488,13 @@ def test_decode_config_matches_resolved_dump_surface() -> None:
     assert roundtrip.to_dict() == cfg.to_dict()["advanced"]["decode"]
 
 
-def test_detect_config_to_dict_matches_native_dump_after_mixed_overlays() -> None:
-    from ringgrid._ringgrid import DetectConfigCore as NativeDetectConfigCore
-
-    target = ringgrid.TargetLayout.default_hex()
-    cfg = ringgrid.DetectConfig(target)
-    native = NativeDetectConfigCore(target._spec_json_str())
-
-    # Stage tuning nests under "advanced" in both the dump and the overlay.
-    decode = cfg.decode
-    decode.min_decode_contrast = 0.04
-    cfg.decode = decode
-    native_decode = ringgrid.DecodeConfig.from_dict(
-        json.loads(native.dump_json())["advanced"]["decode"]
-    )
-    native_decode.min_decode_contrast = 0.04
-    native.apply_overlay_json(
-        json.dumps({"advanced": {"decode": native_decode.to_dict()}})
-    )
-
-    completion = cfg.completion
-    completion.enable = False
-    cfg.completion = completion
-    native_completion = ringgrid.CompletionConfig.from_dict(
-        json.loads(native.dump_json())["advanced"]["completion"]
-    )
-    native_completion.enable = False
-    native.apply_overlay_json(
-        json.dumps({"advanced": {"completion": native_completion.to_dict()}})
-    )
-
-    cfg.use_global_filter = False
-    native.apply_overlay_json(json.dumps({"advanced": {"use_global_filter": False}}))
-
-    cfg.circle_refinement = ringgrid.CircleRefinementMethod.NONE
-    native.apply_overlay_json(json.dumps({"circle_refinement": "None"}))
-
-    assert cfg.to_dict() == json.loads(native.dump_json())
-
-
-def test_detect_config_scale_refreshes_cache_from_native() -> None:
-    from ringgrid._ringgrid import DetectConfigCore as NativeDetectConfigCore
-
-    target = ringgrid.TargetLayout.default_hex()
-    cfg = ringgrid.DetectConfig(target)
-    native = NativeDetectConfigCore(target._spec_json_str())
-
-    baseline = cfg.to_dict()
-    prior = ringgrid.MarkerScalePrior(diameter_min_px=24.0, diameter_max_px=80.0)
-    cfg.scale = ringgrid.FixedScale(prior)
-    native.apply_overlay_json(json.dumps({"scale": {"mode": "fixed", **prior.to_dict()}}))
-
-    expected = json.loads(native.dump_json())
-    assert cfg._resolved_cache == expected
-    assert cfg.to_dict() == expected
-    # `proposal` is scale-derived and nests under `advanced`.
-    assert cfg.to_dict()["advanced"]["proposal"] != baseline["advanced"]["proposal"]
+def test_changing_the_scale_rederives_the_dependent_parameters() -> None:
+    cfg = ringgrid.DetectConfig(ringgrid.TargetLayout.default_hex())
+    before = cfg.proposal
+    cfg.proposal = replace(before, max_candidates=5)
+    cfg.scale = ringgrid.FixedScale(ringgrid.MarkerScalePrior(24.0, 80.0))
+    assert cfg.proposal.r_max != before.r_max
+    assert cfg.proposal.max_candidates == 5
 
 
 def test_native_detect_config_overlay_merges_nested_completion_fields() -> None:
@@ -562,30 +575,18 @@ def test_detector_constructor_and_classmethods() -> None:
         ringgrid.Detector(target, cfg)
 
 
-def test_detector_refreshes_native_core_after_config_update() -> None:
-    board = ringgrid.TargetLayout.default_hex()
-    cfg = ringgrid.DetectConfig(board)
+def test_detector_follows_later_config_changes() -> None:
+    cfg = ringgrid.DetectConfig(ringgrid.TargetLayout.default_hex())
     detector = ringgrid.Detector(cfg)
-
-    before_version = detector._core_config_version
-    completion = cfg.completion
-    completion.enable = not completion.enable
-    cfg.completion = completion
-    assert cfg._version > before_version
-    assert detector._core_config_version == before_version
-
-    gray = np.zeros((64, 96), dtype=np.uint8)
-    result = detector.detect(gray)
-    assert isinstance(result, ringgrid.DetectionResult)
-    assert detector._core_config_version == cfg._version
+    assert detector.detect(SAMPLE_IMAGE).detected_markers
+    cfg.min_confidence = 1.0
+    assert not detector.detect(SAMPLE_IMAGE).detected_markers
 
 
 def _make_detector() -> ringgrid.Detector:
     board = ringgrid.TargetLayout.default_hex()
     cfg = ringgrid.DetectConfig(board)
-    completion = cfg.completion
-    completion.enable = False
-    cfg.completion = completion
+    cfg.completion = replace(cfg.completion, enable=False)
     cfg.use_global_filter = False
     return ringgrid.Detector(cfg)
 
@@ -730,10 +731,12 @@ def test_detection_releases_the_gil_and_runs_on_threads() -> None:
     done = threading.Event()
 
     def native_call() -> None:
-        window["start"] = time.perf_counter()
-        detector._core.detect_array(image, None)
-        window["end"] = time.perf_counter()
-        done.set()
+        try:
+            window["start"] = time.perf_counter()
+            detector._core.detect(image)
+            window["end"] = time.perf_counter()
+        finally:
+            done.set()
 
     ticks: list[float] = []
     worker = threading.Thread(target=native_call)
@@ -761,8 +764,8 @@ def test_detection_diagnostics_roundtrips() -> None:
 
 
 def test_propose_path_array_and_module_level_parity() -> None:
-    proposal_config = ringgrid.ProposalConfig()
-    detector = _make_proposal_detector(proposal_config)
+    detector = _make_proposal_detector()
+    proposal_config = detector.config.proposal
     image_array = _sample_image_array()
 
     path_proposals = detector.propose(SAMPLE_IMAGE)
@@ -772,14 +775,16 @@ def test_propose_path_array_and_module_level_parity() -> None:
 
     assert path_proposals
     assert _proposal_signature(array_proposals) == _proposal_signature(path_proposals)
+    assert _proposal_signature(module_path_proposals) == _proposal_signature(path_proposals)
     assert _proposal_signature(module_array_proposals) == _proposal_signature(
         module_path_proposals
     )
 
 
 def test_propose_with_heatmap_shape_dtype_and_parity() -> None:
-    proposal_config = ringgrid.ProposalConfig(max_candidates=64)
-    detector = _make_proposal_detector(proposal_config)
+    detector = _make_proposal_detector(ringgrid.ProposalConfig(max_candidates=64))
+    # The resolved section also works on its own.
+    proposal_config = detector.config.proposal
     diagnostics = detector.propose_with_heatmap(SAMPLE_IMAGE)
     module_diagnostics = ringgrid.propose_with_heatmap(SAMPLE_IMAGE, config=proposal_config)
     plain = detector.propose(SAMPLE_IMAGE)
@@ -903,7 +908,6 @@ def test_proposal_models_roundtrip_and_plot(tmp_path: Path) -> None:
         heatmap_out=out_plot_4,
         gt_points=gt_points,
         gt_hits=gt_hits,
-        separate_figures=True,
         show_proposals_on_heatmap=False,
     )
     assert out_plot_3.exists()
@@ -985,9 +989,6 @@ def test_scale_modes_round_trip_through_the_native_config() -> None:
         cfg.scale = ringgrid.MarkerScalePrior(diameter_min_px=20.0, diameter_max_px=48.0)  # type: ignore[assignment]
     with pytest.raises(TypeError):
         ringgrid.TiersScale(tiers="bad_tiers")  # type: ignore[arg-type]
-    for bad_hint in (float("nan"), float("inf"), 0.0, -1.0):
-        with pytest.raises(ValueError):
-            ringgrid.AdaptiveScale(hint_diameter_px=bad_hint)
 
 
 def test_self_undistort_is_off_until_set() -> None:
@@ -1029,6 +1030,7 @@ def test_removed_mode_methods_are_gone() -> None:
         "detect_adaptive_with_diagnostics",
         "detect_multiscale",
         "detect_with_mapper_diagnostics",
+        "adaptive_tiers",
     ):
         assert not hasattr(detector, name), name
 
@@ -1082,36 +1084,30 @@ def test_scale_modes_smoke_array_and_path() -> None:
         assert isinstance(detector.detect(SAMPLE_IMAGE), ringgrid.DetectionResult)
 
 
-def test_scale_tier_validation() -> None:
-    with pytest.raises(ValueError):
-        ringgrid.ScaleTier(diameter_min_px=0.0, diameter_max_px=40.0)
-
-    with pytest.raises(ValueError):
-        ringgrid.ScaleTiers(tiers=[])
-
+def test_scale_tiers_take_scale_tiers_only() -> None:
     with pytest.raises(TypeError):
         ringgrid.ScaleTiers(tiers=[{"diameter_min_px": 12.0, "diameter_max_px": 40.0}])
 
 
-def test_adaptive_tiers_helper_smoke_and_validation() -> None:
-    detector = _make_detector()
-    gray = np.zeros((96, 128), dtype=np.uint8)
-
-    tiers_auto = detector.adaptive_tiers(gray)
-    assert isinstance(tiers_auto, ringgrid.ScaleTiers)
-    assert len(tiers_auto.tiers) > 0
-
-    tiers_hint = detector.adaptive_tiers(gray, 32.0)
-    assert isinstance(tiers_hint, ringgrid.ScaleTiers)
-    assert len(tiers_hint.tiers) == 2
-    # The tiers plug straight into the config's tiers mode.
+def test_propose_needs_the_fixed_scale() -> None:
     cfg = ringgrid.DetectConfig(ringgrid.TargetLayout.default_hex())
-    cfg.scale = ringgrid.TiersScale(tiers_hint)
-    assert cfg.scale == ringgrid.TiersScale(tiers_hint)
+    cfg.scale = ringgrid.AdaptiveScale()
+    detector = ringgrid.Detector(cfg)
+    for propose in (detector.propose, detector.propose_with_heatmap):
+        with pytest.raises(ValueError, match="cannot be combined with proposal generation"):
+            propose(SAMPLE_IMAGE)
 
-    for bad_value in (float("nan"), float("inf"), 0.0, -1.0):
-        with pytest.raises(ValueError):
-            detector.adaptive_tiers(gray, bad_value)
+
+def test_free_propose_rejects_unusable_arguments() -> None:
+    target = ringgrid.TargetLayout.default_hex()
+    for kwargs, message in (
+        ({"config": ringgrid.ProposalConfig(r_min=20.0, r_max=5.0)}, "r_min"),
+        ({"target": target, "marker_diameter": -1.0}, "marker_scale.diameter_min_px"),
+        ({"marker_diameter": 32.0}, "target is required"),
+        ({"target": target, "marker_diameter": 32.0, "marker_diameter_max": 40.0}, "combined"),
+    ):
+        with pytest.raises(ValueError, match=message):
+            ringgrid.propose(SAMPLE_IMAGE, **kwargs)
 
 
 def test_detection_result_roundtrips() -> None:
@@ -1168,9 +1164,7 @@ def test_config_none_values_reset_previous_explicit_settings() -> None:
     board = ringgrid.TargetLayout.default_hex()
     cfg = ringgrid.DetectConfig(board)
 
-    pc = cfg.projective_center
-    pc.max_correction_shift_px = 7.5
-    cfg.projective_center = pc
+    cfg.projective_center = replace(cfg.projective_center, max_correction_shift_px=7.5)
     assert cfg.to_dict()["advanced"]["projective_center"]["max_correction_shift_px"] == 7.5
 
     cfg.projective_center = ringgrid.ProjectiveCenterConfig()
@@ -1178,18 +1172,19 @@ def test_config_none_values_reset_previous_explicit_settings() -> None:
         cfg.to_dict()["advanced"]["projective_center"]["max_correction_shift_px"] is None
     ), "assigning a fresh section must reset the shift gate to auto"
 
-    completion = cfg.completion
-    completion.max_attempts = 5
-    cfg.completion = completion
+    cfg.completion = replace(cfg.completion, max_attempts=5)
     assert cfg.to_dict()["advanced"]["completion"]["max_attempts"] == 5
-    completion.max_attempts = None
-    cfg.completion = completion
+    cfg.completion = replace(cfg.completion, max_attempts=None)
     assert cfg.to_dict()["advanced"]["completion"]["max_attempts"] is None
 
-    seeds = cfg.seed_proposals
-    seeds.max_seeds = None
-    cfg.seed_proposals = seeds
+    cfg.seed_proposals = replace(cfg.seed_proposals, max_seeds=4)
+    cfg.seed_proposals = replace(cfg.seed_proposals, max_seeds=None)
     assert cfg.to_dict()["advanced"]["seed_proposals"]["max_seeds"] is None
+
+    cfg.proposal = replace(cfg.proposal, max_candidates=64)
+    assert cfg.proposal.max_candidates == 64
+    cfg.proposal = replace(cfg.proposal, max_candidates=None)
+    assert cfg.proposal.max_candidates is None
 
 
 def test_render_artifacts_returns_every_format() -> None:
@@ -1331,7 +1326,7 @@ def test_photometric_config_roundtrips_through_detect_config() -> None:
 
     cfg.circle_refinement = ringgrid.CircleRefinementMethod.PHOTOMETRIC
     assert cfg.circle_refinement == ringgrid.CircleRefinementMethod.PHOTOMETRIC
-    assert cfg.to_dict()["circle_refinement"] == "Photometric"
+    assert cfg.to_dict()["circle_refinement"] == "photometric"
 
     with pytest.raises(TypeError):
         cfg.photometric = ringgrid.ProjectiveCenterConfig()  # type: ignore[assignment]
@@ -1479,17 +1474,223 @@ def test_photometric_diagnostics_parse_and_tolerate_absent_fields() -> None:
 
 def test_derived_config_fields_cannot_be_set() -> None:
     cfg = ringgrid.DetectConfig(ringgrid.TargetLayout.default_hex())
-    derived_ratio = cfg.decode.code_band_ratio
-    derived_r_min = cfg.proposal.r_min
-    # Derived fields are output-only: a value set on them is ignored and the
-    # field derived again from the target and scale.
-    decode = cfg.decode
-    decode.code_band_ratio = 0.5
-    cfg.decode = decode
-    assert cfg.decode.code_band_ratio == pytest.approx(derived_ratio)
-    proposal = cfg.proposal
-    proposal.r_min = derived_r_min + 1.0
-    proposal.max_candidates = 32
-    cfg.proposal = proposal
-    assert cfg.proposal.r_min == pytest.approx(derived_r_min)
-    assert cfg.proposal.max_candidates == 32
+    before = cfg.to_dict()
+    for name, field in (
+        ("proposal", "r_min"),
+        ("proposal", "r_max"),
+        ("proposal", "min_distance"),
+        ("edge_sample", "r_min"),
+        ("edge_sample", "r_max"),
+        ("decode", "code_band_ratio"),
+        ("marker_spec", "r_inner_expected"),
+        ("outer_estimation", "search_halfwidth_px"),
+    ):
+        section = getattr(cfg, name)
+        changed = replace(section, **{field: getattr(section, field) + 0.25})
+        with pytest.raises(ValueError, match=rf"{name}\.{field} is derived"):
+            setattr(cfg, name, changed)
+    assert cfg.to_dict() == before
+    # A section built from scratch leaves them to the config, on any target.
+    sparse = ringgrid.DetectConfig(ringgrid.TargetLayout.rect_24x24())
+    ratio = sparse.decode.code_band_ratio
+    sparse.decode = ringgrid.DecodeConfig(n_radial_rings=5)
+    assert sparse.decode.code_band_ratio == ratio
+    assert sparse.decode.n_radial_rings == 5
+
+
+def _color_scene(tmp_path: Path) -> tuple[Path, np.ndarray]:
+    """The sample image tinted, so the luma weights matter, as file and array."""
+    from PIL import Image
+
+    gray = _sample_image_array().astype(np.float64)
+    rgb = np.stack([gray, gray * 0.3, 255.0 - gray * 0.6], axis=2).astype(np.uint8)
+    path = tmp_path / "color.png"
+    Image.fromarray(rgb).save(path)
+    return path, rgb
+
+
+def test_color_files_and_arrays_give_the_same_detections(tmp_path: Path) -> None:
+    detector = _make_detector()
+    path, rgb = _color_scene(tmp_path)
+    from_file = detector.detect(path)
+    assert from_file.detected_markers
+    rgba = np.dstack([rgb, np.full(rgb.shape[:2], 7, np.uint8)])
+    strided = np.repeat(rgb, 2, axis=1)[:, ::2]
+    assert not strided.flags["C_CONTIGUOUS"]
+    for array in (rgb, rgba, strided, np.asfortranarray(rgb)):
+        assert detector.detect(array).to_dict() == from_file.to_dict()
+
+
+def test_empty_image_arrays_raise() -> None:
+    with pytest.raises(ValueError, match="empty"):
+        _make_detector().detect(np.zeros((0, 10), dtype=np.uint8))
+
+
+def test_diagnostics_carry_stage_timings() -> None:
+    _, diagnostics = _make_detector().detect_with_diagnostics(SAMPLE_IMAGE)
+    timings = diagnostics.timings
+    assert isinstance(timings, ringgrid.StageTimings)
+    assert timings.total_ms > 0.0 and timings.fit_decode_ms > 0.0
+    assert ringgrid.DetectionDiagnostics.from_dict(diagnostics.to_dict()) == diagnostics
+
+
+def test_diagnostics_keep_every_native_key() -> None:
+    detector = _make_detector()
+    detector.config.circle_refinement = ringgrid.CircleRefinementMethod.PHOTOMETRIC
+    native = json.loads(detector._native().detect_with_diagnostics(SAMPLE_IMAGE))
+    result, diagnostics = detector.detect_with_diagnostics(SAMPLE_IMAGE)
+
+    def keys(value: object) -> object:
+        if isinstance(value, dict):
+            return {k: keys(v) for k, v in value.items()}
+        return [keys(v) for v in value] if isinstance(value, list) else None
+
+    assert keys(result.to_dict()) == keys(native["result"])
+    assert keys(diagnostics.to_dict()) == keys(native["diagnostics"])
+
+
+def test_lens_models_reject_unknown_keys_and_unusable_values() -> None:
+    camera = {"intrinsics": {"fx": 900.0, "fy": 900.0, "cx": 64.0, "cy": 48.0}}
+    model = ringgrid.CameraModel.from_dict({**camera, "distortion": {"k1": -0.1}})
+    assert model.distortion == ringgrid.RadialTangentialDistortion(k1=-0.1)
+    assert ringgrid.CameraModel.from_dict(camera).distortion.k1 == 0.0
+    assert ringgrid.CameraModel.from_dict(model.to_dict()) == model
+    with pytest.raises(ValueError, match="unknown field 'k4'"):
+        ringgrid.CameraModel.from_dict({**camera, "distortion": {"k4": 0.1}})
+    with pytest.raises(ValueError, match="unknown field 'k1'"):
+        ringgrid.CameraModel.from_dict({**camera, "k1": 0.1})
+    division = {"lambda": -1e-7, "cx": 64.0, "cy": 48.0}
+    assert ringgrid.DivisionModel.from_dict(division).to_dict() == division
+    with pytest.raises(ValueError, match="unknown field 'lambda_'"):
+        ringgrid.DivisionModel.from_dict({**division, "lambda_": 0.0})
+    model.intrinsics.fx = 0.0
+    with pytest.raises(ValueError, match="focal length"):
+        _make_detector().detect_with_mapper(np.zeros((96, 128), np.uint8), model)
+
+
+def test_target_from_dict_is_validated_by_the_native_loader() -> None:
+    spec = ringgrid.TargetLayout.default_hex().to_dict()
+    with pytest.raises(ValueError, match="unknown field `extra`"):
+        ringgrid.TargetLayout.from_dict({**spec, "extra": 1})
+    spec["marker"]["inner_radius_mm"] = 100.0
+    with pytest.raises(ValueError, match="ring_inner_radius_mm"):
+        ringgrid.TargetLayout.from_dict(spec)
+
+
+def test_a_raster_too_large_raises_value_error(tmp_path: Path) -> None:
+    target = ringgrid.TargetLayout.default_hex()
+    with pytest.raises(ValueError):
+        target.write_png(tmp_path / "huge.png", dpi=50_000.0)
+    with pytest.raises(ValueError):
+        target.render_artifacts({"png_dpi": 50_000.0})
+
+
+def _drawn_curves(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, plot) -> list[np.ndarray]:
+    """The closed outlines ``plot(out=...)`` draws."""
+    from matplotlib.axes import Axes
+
+    curves: list[np.ndarray] = []
+    original = Axes.plot
+
+    def record(self, xs, ys, *args, **kwargs):
+        if np.size(xs) > 1:
+            curves.append(np.stack([xs, ys], axis=1))
+        return original(self, xs, ys, *args, **kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Axes, "plot", record)
+        plot(tmp_path / "overlay.png")
+    return curves
+
+
+def test_plot_draws_working_frame_ellipses_through_the_lens(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    image = _sample_image_array()
+    h, w = image.shape
+    mapper = ringgrid.DivisionModel(lambda_=-4e-7, cx=w / 2.0, cy=h / 2.0)
+    result = _make_detector().detect_with_mapper(image, mapper)
+    assert result.homography_frame == ringgrid.DetectionFrame.WORKING
+    markers = [m for m in result.detected_markers if m.ellipse_outer is not None]
+    # The lens moves the outer rings by several pixels.
+    offsets = [np.hypot(m.ellipse_outer.cx - m.center[0], m.ellipse_outer.cy - m.center[1]) for m in markers]
+    assert max(offsets) > 3.0
+
+    curves = _drawn_curves(
+        monkeypatch, tmp_path, lambda out: result.plot(image=image, out=out, mapper=mapper)
+    )
+    middles = np.array([(c.min(axis=0) + c.max(axis=0)) / 2 for c in curves])
+    for m in markers:
+        assert np.min(np.hypot(*(middles - m.center).T)) < 1.0
+
+    with pytest.warns(UserWarning, match="pass the mapper"):
+        assert not _drawn_curves(
+            monkeypatch, tmp_path, lambda out: result.plot(image=image, out=out)
+        )
+
+    # A self-undistort result carries its lens.
+    data = {
+        **result.to_dict(),
+        "self_undistort": {
+            "model": mapper.to_dict(),
+            "objective_at_lambda": 0.1,
+            "objective_at_zero": 1.0,
+            "n_markers_used": 100,
+            "applied": True,
+        },
+    }
+    again = _drawn_curves(
+        monkeypatch,
+        tmp_path,
+        lambda out: viz.plot_detection(image=image, detection=data, out=out),
+    )
+    assert np.array_equal(again, curves)
+
+
+def test_plotting_to_a_file_leaves_pyplot_alone(tmp_path: Path) -> None:
+    import subprocess
+    import sys
+
+    code = f"""
+import sys, numpy as np, ringgrid
+image = np.zeros((64, 96), np.uint8)
+detector = ringgrid.Detector.from_target(ringgrid.TargetLayout.default_hex())
+detector.detect(image).plot(image=image, out={str(tmp_path / "a.png")!r})
+detector.propose_with_heatmap(image).plot(image=image, out={str(tmp_path / "b.png")!r})
+assert "matplotlib.pyplot" not in sys.modules
+"""
+    subprocess.run([sys.executable, "-c", code], check=True)
+    assert (tmp_path / "a.png").exists() and (tmp_path / "b.png").exists()
+
+
+def test_all_lists_every_public_name() -> None:
+    from ringgrid import _api
+
+    assert ringgrid.__all__ is _api.__all__
+    defined = {
+        name
+        for name, value in vars(_api).items()
+        if not name.startswith("_") and getattr(value, "__module__", None) == _api.__name__
+    }
+    assert defined <= set(ringgrid.__all__)
+    assert all(hasattr(ringgrid, name) for name in ringgrid.__all__)
+
+
+def test_docstring_examples() -> None:
+    from ringgrid import _api
+
+    outcome = doctest.testmod(_api)
+    assert outcome.attempted > 10 and outcome.failed == 0
+
+
+def test_readme_examples(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    import re
+    import shutil
+
+    readme = (Path(__file__).resolve().parents[1] / "README.md").read_text(encoding="utf-8")
+    blocks = re.findall(r"```python\n(.*?)```", readme, flags=re.DOTALL)
+    assert len(blocks) > 5
+    shutil.copy(BOARD_JSON, tmp_path / "target_spec.json")
+    shutil.copy(SAMPLE_IMAGE, tmp_path / "photo.png")
+    monkeypatch.chdir(tmp_path)
+    exec(compile("\n".join(blocks), "README.md", "exec"), {})

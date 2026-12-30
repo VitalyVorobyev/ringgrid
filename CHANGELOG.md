@@ -783,7 +783,7 @@ research-only API items are removed; see
   homography is refit. At the default, centres beyond 1 px roughly halve
   (operating-range grid: hex 314 → 182, Extended 435 → 272, rect 299 → 133,
   plain hex 231 → 118, plain rect 215 → 81) for 1–3 recall points (contrast
-  scenes: 3–9); ADR-024 has the full threshold table. `0` restores the old
+  scenes: 3–9); ADR-024 has the numbers. `0` restores the old
   output set (with the new confidence values). Values of `confidence`
   change for every marker.
   Measured and not adopted on top of it: a lower outer ring-depth gate

@@ -570,8 +570,8 @@ impl ConfidenceFactors {
 /// calibrated against the true error (synthetic confidence study, held-out
 /// settings: RMS error / σ = 1.01–1.08 at every blur level, against 1.07–1.45
 /// for the covariance alone) and ranks it (centre error beyond 0.05 px: ROC
-/// AUC 0.92 for this confidence vs 0.82 for the edge-width-based one of
-/// ADR-028), see ADR-029.
+/// AUC 0.92 for this confidence vs 0.82 for the one of edge-fitted
+/// centres), see ADR-029.
 pub(crate) fn marker_confidence(marker: &MarkerRecord) -> f32 {
     let f = marker.confidence_factors;
     let supported = match &marker.center_source {

@@ -144,29 +144,9 @@ Adaptive detection of the 4096×3000 scene:
 | **512 MB** | 1.36 s | 1.97 GB |
 | 1 GiB | 1.20 s | 2.22 GB |
 
-**The proposal stage** is a thin adapter over radsym
-(`proposal/mod.rs::ImageGradient`): `scharr_gradient` (directly from
-the `u8` buffer, no float copy) → relative-to-absolute gradient threshold →
-`rsd_response_fused` (one pass over pixels above the threshold, each voting at
-every radius in both gradient directions into one accumulator, then one
-Gaussian blur with σ = `smoothing_factor` × median radius; the source pixels
-are visited in 32×128 tiles so that the votes of neighbouring pixels stay in
-cache, and with radsym's `rayon` feature, on under `parallel`, the tiles vote in
-parallel in a fixed partition, so the map does not depend on the thread count)
-— or, for passes known together at one downscale factor and
-gradient threshold, `rsd_response_fused_bands` (each distinct radius voted
-once into per-segment planes, each pass's map the sum of its segments plus
-its own blur; equal to the pass's own fused map up to `f32` summation order,
-≤ 2e-6 of the peak) →
-`extract_proposals` (local-peak NMS, radius ≤ min(`min_distance`, 10)) →
-`suppress_proposals_by_distance` (greedy to the full `min_distance` and the
-`max_candidates` budget). Its dominant term is
-`O(strong_gradient_pixels × radii_count)`. It needs no template or trained
-model, is polarity-robust, board-agnostic, deterministic and usable before
-any decode; its weaknesses are cost growing with the radius span, a dense
-accumulator with poor locality, a global max-gradient threshold that a few
-very strong edges can dominate, and a raw score that ranks but is not
-calibrated.
+**The proposal stage** is a thin adapter over radsym's fused voting. Its cost is about the number of pixels with a strong
+gradient times the number of radii, so it grows with the width of the scale prior. The gradient threshold is relative to
+the strongest gradient in the image, so a few very strong edges can hide weak rings.
 
 **Tried and rejected:**
 
@@ -186,52 +166,21 @@ calibrated.
 | interleaved covariance sums | change the covariance by rounding |
 | photometric refinement on by default | its cost (seconds per image sequentially) |
 
-**Open levers** (backlog):
-
-- **Finalize on more threads** (PERF-011): two thirds of a single pass.
-- **Memory of adaptive detection on large images** (PERF-010).
+Open: `PERF-010` and `PERF-011` in the [backlog](backlog.md).
 
 ## Accuracy evaluation
 
-`tools/score_detect.py` reports three geometric metrics:
+`tools/run_synth_eval.py` and `tools/score_detect.py` report, lower is better:
 
-- `center_error`: true-positive error between `marker.center` and the
-  ground-truth centre in the selected frame;
-- `homography_self_error`: between `project(H_est, board_xy_mm)` and the
-  predicted marker centre (self-consistency; can be lower than `center_error`);
-- `homography_error_vs_gt`: between the estimated homography and the
-  ground-truth projection.
+- `center_error`: marker centre against the true centre;
+- `homography_error_vs_gt`: estimated homography against the true projection;
+- `homography_self_error`: homography against the detected centres. It measures consistency, not accuracy, and can be
+  small when both are wrong.
 
-Lower is better for all three. Score every variant in distorted image space
-(`--center-gt-key image --homography-gt-key image`) and let the scorer read the
-detector's frame metadata (`--pred-center-frame auto --pred-homography-frame
-auto`).
-
-Distortion-correction modes: none (single pass in image coordinates), an
-external camera (`CameraModel` as `PixelMapper`, two passes) and
-self-undistort (a one-parameter division model estimated from the detected
-markers); camera model and self-undistort are mutually exclusive.
-
-```sh
-# External camera
-.venv/bin/python tools/run_synth_eval.py --n 3 --blur_px 0.8 \
-  --out_dir tools/out/distortion_eval --marker_diameter 32.0 \
-  --cam-fx 900 --cam-fy 900 --cam-cx 640 --cam-cy 480 \
-  --cam-k1 -0.15 --cam-k2 0.05 --cam-p1 0.001 --cam-p2 -0.001 --cam-k3 0.0 \
-  --pass_camera_to_detector
-# Self-undistort: the same with --self_undistort instead of --pass_camera_to_detector
-# Three corrections side by side
-.venv/bin/python tools/run_reference_benchmark.py --out_dir tools/out/distortion_benchmark \
-  --n_images 3 --blur_px 0.8 --noise_sigma 0.0 --marker_diameter 32.0 \
-  --cam-fx 900 --cam-fy 900 --cam-cx 640 --cam-cy 480 \
-  --cam-k1 -0.15 --cam-k2 0.05 --cam-p1 0.001 --cam-p2 -0.001 --cam-k3 0.0 \
-  --corrections none external self_undistort --modes projective_center
-```
-
-`run_reference_benchmark.py` builds with `cargo run` by default
-(`--use-prebuilt-binary` to time an existing binary). The current accuracy
-floors of the regression suite (reference, distortion, blur 2, target matrix,
-rtv3d) are in `tools/ci/regression_baseline.json`; centre precision is in
+With lens distortion, score every variant in distorted image pixels (`--center-gt-key image --homography-gt-key image`),
+or methods that work in different frames are not comparable. Lens flags: `--cam-fx … --cam-k3` render the distortion;
+`--pass_camera_to_detector` or `--self_undistort` choose the correction. `tools/run_distortion_benchmark.sh` compares
+all three. Accepted bounds are in `tools/ci/regression_baseline.json`; centre precision is in
 [centre precision](studies/center-precision.md).
 
 ## Limits

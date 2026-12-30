@@ -1,139 +1,50 @@
-# ADR-022: Photometric Center Refinement Under Defocus Blur
+# ADR-022: Photometric centre refinement under defocus blur
 
-- **Status:** accepted
-- **Author role:** algorithm-engineer
-- **Related:** [ADR-029](029-photometric-confidence-error-model.md) (confidence
-  and error model of a photometric centre),
-  [ADR-030](030-sparse-coded-targets.md#photometric-refinement) (per-cell model
-  on sparse coded targets)
-- **Evidence:** [centre precision](../studies/center-precision.md)
+**Context.** Edge-based centres degrade under blur: on synthetic 33 px markers at contrast 80 the
+projective RMS grows from 0.020 px at blur 0.8 to 0.168 px at blur 3.0. Blurred code sectors move each
+ray's edge point by an amount that depends on the neighbouring sector's bit. Evidence:
+[centre precision](../studies/center-precision.md).
 
-## Context
+**Decision.** `CircleRefinementMethod::Photometric` (opt-in) re-fits every marker that has a board cell
+and a homography, as the pipeline's last stage, with a model of the blurred printed pattern; the final
+homography is then refit.
 
-At contrast 80 on synthetic 33 px markers the projective RMS increases
-from 0.020 px at blur 0.8 to 0.168 px at blur 3.0. Blurred paper
-sectors can move each ray's edge point in or out depending on the
-neighbouring sector's bit. Rim balancing reduces the effect. Printed boards
-do not necessarily follow the nominal stroke width, so a model of the code band
-must use the printed radii
-([study](../studies/center-precision.md#why-edge-based-centres-fail-under-blur)).
+- **One model, chosen per cell** from the target definition: the coded marker on a cell with an ID, the
+  filled footprint elsewhere ([ADR-030](030-sparse-coded-targets.md)), plus neighbours and origin dots
+  in reach. A marker whose ID is not its cell's is not fitted.
+- **Plain markers keep the homography's rotation.** A plain annulus looks the same rotated; with the
+  local 2×2 matrix fully free, the solver creeps along that flat valley and drags the centre.
+- **Print radii are estimated per image**, because boards are not printed at nominal stroke width. The
+  consensus is an unweighted mean after an outlier cut: precision weights favour thick-stroke fits.
+- **The covariance is a sandwich with a fitted noise autocovariance.** Under noise correlated over ~1 px
+  the inverse Fisher information gives only 0.29–0.38× the true scatter.
+- **A rejected fit keeps the previous centre**, and `center_source` says which estimator produced each
+  centre. Gates: convergence, shift, σ, contrast, residual, saturation.
 
-## Decision
+**Rejected.**
 
-`CircleRefinementMethod::Photometric` (opt-in): after the normal pipeline,
-every marker with a cell on the board (its lattice label, or its ID's cell; any
-lattice) in a result with a board homography is re-fitted from its pixels with
-a model of the blurred printed pattern (`ring/photometric_center.rs`, stage in
-`detector/photometric_refine.rs`; full specification in the
-[study](../studies/center-precision.md#the-fitted-model)):
+- Iterated ray sampling with a sub-pixel edge: keeps the code-dependent shift.
+- Rendering plus convolution: ten times slower, for a bias already below 0.03 px at blur 4 px.
+- Quadratic paper level by default: costs precision on clean markers; a cubic retry covers glare halos.
+- On by default: about 2.5–6 ms per fit at a 20 px outer radius, 10–26 ms at 45 px.
+- Separate models per target kind: one derived pattern covers all.
+- Isotropic PSF only: it is a special case of the anisotropic one.
+- Tapered-ACF covariance: ill-conditioned. Cross-product HAC: 0.74 of the scatter on correlated noise.
+- Holding a plain marker's rotation by more iterations, a looser convergence test or a stiff prior:
+  slower, or accepts centres still moving.
+- A blur gradient per marker (two more parameters): removes about 90 % of the synthetic bias, but the
+  calibrated residual of six tilted-focus cameras does not move; calibration absorbs 92 % of the bias.
+- A second pass with the gradient fixed: leaves 0.46 of the one-σ bias against 0.50 for the simple law,
+  at 2.1–2.3× the time.
+- Print radii pooled over captures: no centre gain, equal or larger blur drift on sharp real controls.
+- The projectively corrected ink moment: same gradient bias as the fit (−0.029 vs −0.028 px), more blur
+  drift, fewer markers. Kept as a `study` comparator.
 
-- **One model for every target kind.** Ink coverage is derived from the
-  target definition: the marker's annulus, a coded marker's code sectors, the
-  neighbours' outer edges and the origin dots within reach, chosen per cell.
-  A cell that carries an ID is the coded marker; every other cell (all cells of
-  a plain target, the cells without a code of a sparse coded one) is the
-  filled footprint of the coded marker's radii — a plain marker is the coded
-  one without a code band. A marker whose ID is not its cell's is not fitted.
-- **Local map.** The board homography, corrected per marker by a free
-  translation `p` (the reported centre) and a free 2×2 matrix `C`.
-- **Plain markers keep the homography's rotation.** A plain annulus looks the
-  same rotated about its centre, so with `C` fully free Levenberg–Marquardt
-  creeps along that flat valley and drags the centre. A plain marker's `C` is
-  fitted in the three-dimensional complement of the rotation generator
-  (`CBasis`); coded markers keep all four directions
-  ([study](../studies/center-precision.md#plain-markers-keep-the-homographys-rotation)).
-- **PSF and photometry.** A fitted Gaussian PSF with an anisotropy; affine
-  paper level and contrast, with a cubic retry for glare halos;
-  Levenberg–Marquardt with Huber weights, saturated pixels masked.
-- **Edges.** Every edge is a Gaussian-blurred step with the circular edge's
-  curvature to second order in `σ/R`
-  ([study](../studies/center-precision.md#print-radii-and-the-curved-edge)).
-- **Print radii per image.** Estimated from free-radii fits of ≤ 16 markers,
-  on by default, as the unweighted mean after a robust outlier cut (precision
-  weights favour thick-stroke fits where blur and stroke width trade off).
-  Each edge is estimated from the markers that print it: the coded markers'
-  consensus when there is one (the cells without a code take its footprint),
-  else the hole edge from the cells without a code, the code band nominal.
-  Priors and gates are fractions of the outer radius `r3`.
-- **Gates.** Convergence, shift, σ, contrast, residual, and saturation (a patch
-  more than half masked whose centre σ exceeds 0.08 px,
-  [study](../studies/center-precision.md#saturation-gate)); a rejected fit
-  keeps the previous centre.
-- **Reported provenance.** Every marker reports `center_source`; with the
-  method selected a marker the stage cannot place reports
-  `no_board_position`, never a silent unrefined centre.
-- **Covariance under correlated residuals.** Under noise correlated over
-  ~1 px the inverse Fisher information reports 0.29–0.38× the Monte-Carlo
-  centre scatter, so the centre covariance is a sandwich with a residual
-  noise autocovariance `C(d) = w δ(d) + c exp(−|d|²/2ℓ²)`, fitted on the
-  residual part antisymmetric about the fitted centre
-  ([study](../studies/center-precision.md#covariance-under-correlated-residuals)).
-- **Blur is a reported measurement.** Each photometric centre reports the blur
-  the fit measured (`DetectedMarker::blur`: σ as the Gaussian edge width
-  including pixel integration, the PSF anisotropy, and their 3×3 covariance
-  from the same sandwich), for use as a focus observation. The covariance is
-  stated for differences between markers of one image: with print radii
-  estimated per image, all markers of an image share one further σ offset it
-  does not contain. A fit with σ above a quarter of the outer radius is
-  rejected ([ADR-029](029-photometric-confidence-error-model.md)).
-- **Homography refit.** The result homography and its RANSAC statistics are
-  refit from the refined centres (finalize's final-H step) after the stage.
+**Consequences.**
 
-### Alternatives rejected
-
-- **Iterated ray sampling with a sub-pixel edge** — keeps the code-dependent
-  edge shift ([study](../studies/center-precision.md#model-alternatives)).
-- **Rendering + convolution** — an order of magnitude slower for a bias
-  already below 0.03 px at blur 4 px.
-- **Quadratic paper level by default** — costs precision on clean markers;
-  used only through the cubic retry.
-- **Default on** — ≈ 2.5–6 ms per fit in release at a 20 px outer radius,
-  10–26 ms at 45 px ([performance](../performance.md#photometric-stage)).
-- **Parallel models per target kind** — one derived pattern covers every kind.
-- **Isotropic PSF only** — kept as the special case of the anisotropic one.
-- **Tapered ACF or cross-product HAC covariance** — ill-conditioned; 0.74 of
-  the scatter on correlated noise.
-- **Plain rotation held by a larger iteration cap, a looser convergence test
-  or a stiff rotation prior** — slower, or accepts centres still moving.
-- **A blur gradient across each marker** (two more parameters) — removes about
-  90 % of the synthetic bias, but the calibrated residual of six tilted-focus
-  cameras does not move: the calibration takes up 92 % of the bias
-  ([study](../studies/center-precision.md#blur-gradient-across-a-marker)).
-- **A fixed-gradient second pass** — 0.46 of the one-σ bias left against 0.50
-  for the law `1.24·σ·∇σ` alone, at 2.1–2.3× the time.
-- **Fixed print radii pooled over training captures** — no centre gain over
-  the per-image radii (identical gradient-reversal bias, equal or larger blur
-  drift on sharp real controls), and per-image radii already remove the blur
-  bias of a mis-printed stroke
-  ([study](../studies/center-precision.md#paired-metrology-on-real-controls)).
-- **The projectively corrected ink moment** — the same gradient-reversal bias
-  as the fit (−0.029 vs −0.028 px), more blur drift on the sharp plate and
-  fewer markers measurable; kept as a `study` comparator.
-
-## Consequences
-
-- **+** Centre error drops by an order of magnitude on the synthetic
-  benchmark ([study](../studies/center-precision.md#synthetic-accuracy-under-blur));
-  detection and decoding are unchanged (post-stage).
-- **+** Per-marker centre covariance, fitted blur and fit status for
-  downstream weighting; detector gross errors (a projective centre several px
-  off) are repaired when the photometric fit lands within the shift gate with
-  a good residual.
-- **−** A few ms per fitted marker (two passes when print radii are
-  estimated); the fits run in parallel with the `parallel` feature.
-- **−** The covariance covers spatially correlated noise and centrally
-  symmetric misfit, not a bias common to the marker. Asymmetric misfit — a
-  coded marker's sector corners under a non-Gaussian PSF — makes it
-  conservative (1.4–2.1× the scatter on coded markers under anisotropic or
-  disc PSFs).
-- **−** In the relative frame of a plain board without a resolved origin an
-  undetected neighbour or a nearby origin dot is not modelled.
-
-## Affected Modules
-
-`ring/photometric_center.rs`, `ring/photometric_center/`,
-`detector/photometric_refine.rs`, `detector/photometric_refine/`,
-`detector/config/stages.rs`, `detector/{marker_build,center_correction}.rs`,
-`pipeline/{photometric,result,run}.rs`; tests
-`photometric_target_matrix.rs`, `blur_center_accuracy.rs`,
-`support/blur_scene.rs`.
+- The covariance does not contain a bias common to the whole marker
+  ([ADR-029](029-photometric-confidence-error-model.md)). On coded markers under anisotropic or disc
+  PSFs it is conservative (1.4–2.1× the scatter).
+- The blur covariance is valid for differences between markers of one image: with estimated print radii
+  all markers share a further σ offset it does not include.
+- On an unanchored plain board, undetected neighbours and origin dots are not modelled.

@@ -32,8 +32,10 @@ outputs.
 2. **`DetectConfig::self_undistort: Option<SelfUndistortConfig>`** has no
    `enable` flag. `None` means off.
 3. **`Detector`** keeps `detect`, `detect_with_mapper`,
-   `detect_with_diagnostics(image, Option<&dyn PixelMapper>)`, the proposal
-   helpers and `adaptive_tiers`. Each honours every config field. Internally
+   `detect_with_diagnostics(image, Option<&dyn PixelMapper>)` and the proposal
+   helpers, which need the `Fixed` mode. Each validates the config, reports an
+   unusable value as `DetectError::InvalidConfig`, and honours every field.
+   Internally
    the API resolves config and mapper into one pipeline `Flow`. Photometric
    refinement runs once on its result.
 4. **Unsupported combinations are typed errors**, returned before any image

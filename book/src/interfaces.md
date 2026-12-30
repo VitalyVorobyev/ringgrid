@@ -111,6 +111,12 @@ $ ringgrid batch --images imgs --target testdata/board_ringgrid.json --out-dir b
 batch: 1 images, 1 detected, 0 complete -> batch/summary.json
 ```
 
+An image that cannot be read does not stop the batch: the others are
+processed, the summary records the failure, and the command exits with an
+error. Two images with the same stem (`a.png` and `a.jpg`), or one named like
+the summary, would write the same file; that is an error before any image is
+processed.
+
 `summary.json` has one item per image (`board_complete` is that image's
 `board_frame.complete`):
 

@@ -9,7 +9,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+Breaking release: see the
+[0.20 → 0.21 migration notes](docs/migrations/0.20-to-0.21.md).
+
+### Added
+
+- `DetectConfig::validate`. Every detection and proposal call checks the
+  configuration and reports an unusable value with its field name
+  (`DetectError::InvalidConfig`). Before, such values were clamped, replaced or
+  made an image look empty.
+- `LensModel`, a camera or division model read from JSON, and `ringgrid::gray`,
+  the one conversion of colour images and raw pixel buffers.
+
 ### Changed
+
+- `Detector::propose*` and the functions of `ringgrid::proposal` return a
+  `Result`, and `propose*` reject the adaptive and tiers modes.
+- `circle_refinement` is written `none`, `projective_center` or `photometric` in
+  JSON, like every other setting.
+- `FitMetrics::n_angles_with_both_edges` is `n_angles_with_outer_edge`, which is
+  what it counted.
+- Unknown keys are errors everywhere in target, recipe and lens JSON.
+- A target holds at most 16 384 cells and a PNG at most 600 million pixels,
+  checked before memory is used.
+- `ringgrid batch` exits with an error when an image failed.
 
 - Detection is faster, above all on large images and with a lens model. On an
   Apple M4 Pro with 12 threads, 0.20.4 against this version:
@@ -35,8 +58,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   wheels, the C library and `--locked` CLI builds too. Some pixels change by one
   grey level, so results on JPEGs can move slightly.
 
+### Removed
+
+- `Detector::adaptive_tiers`: it ignored the configuration and did not return the
+  tiers adaptive detection runs. Also `ScaleTiers::from_detected_radii`,
+  `MarkerScalePrior::normalized` and `RansacConfig::default`.
+
 ### Fixed
 
+- `CameraModel` and `DivisionModel` return `None` for points outside their
+  domain. They returned a wrong point, 342 px off for a strong barrel lens 2 %
+  past its limit.
+- A partial `ransac` object in a config file keeps the defaults of its own
+  section.
+- `proposal.max_candidates: null` means no limit. It stopped at 4096.
+- `StageTimings` covers both passes when a pixel mapper or self-undistort is
+  used.
+- `ringgrid batch` no longer overwrites a result when two images share a name
+  without extension, or when an image is called `summary`.
+- Colour image files give the same detections as the same image in an array.
+- A known marker size on a widely spaced target finds its markers. The search
+  radii came out reversed, and nothing was proposed.
 - Plain boards anchor when one origin dot lies beside a glare. A clearly visible
   dot was left unread when a few percent of its surroundings were clipped, and
   the whole view then lost its board positions. Such a dot now completes a

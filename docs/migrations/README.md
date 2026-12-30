@@ -20,6 +20,10 @@ here. Notes for releases older than 0.15 live in git history.
   `fs` feature; strict JSON config; `BoardFrame`, `PhotometricCenter` and
   `GridCoord` in results and targets; the Python, WebAssembly and C bindings
   follow (C ABI 2).
+- [0.20 → 0.21](0.20-to-0.21.md) — invalid configuration values and unknown JSON
+  keys are errors; `propose*` return `Result`; `adaptive_tiers` removed;
+  snake_case `circle_refinement`; lens models return `None` outside their domain;
+  the bindings follow (C ABI 3).
 
 Target files older than v6 (`board_spec.json` / `target_spec.json` v4 and v5)
 must be converted first: load them with 0.15 and re-save (see the 0.15 → 0.16

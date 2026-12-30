@@ -50,6 +50,11 @@ Return `None` for points the model cannot map. The two methods must be
 inverses of each other: the second pass samples in the working frame and maps
 the results back.
 
+The built-in models do the same. A strong barrel polynomial has a largest
+image radius beyond which no undistorted point exists, and a division model
+covers `|λ|·r² < 1`; outside, `CameraModel` and `DivisionModel` return `None`,
+and rings there are not detected in the second pass.
+
 ### Self-undistort
 
 Without a camera model, the detector can estimate a one-parameter division
@@ -66,8 +71,9 @@ x_u = c + (x_d − c) / (1 + λ r²),    r = |x_d − c|,  c = image centre
 ```
 
 1. A first pass detects markers in the image.
-2. λ is found by golden-section search over `lambda_range` (default
-   ±8 × 10⁻⁷). The objective is the homography's reprojection error when at
+2. λ is found by golden-section search over the part of `lambda_range`
+   (default ±8 × 10⁻⁷) whose models map every ring point found in the first
+   pass. The objective is the homography's reprojection error when at
    least `validation_min_markers` (24) markers fit a board homography, and
    otherwise how well each marker's undistorted inner and outer edge points
    fit ellipses.
@@ -103,7 +109,8 @@ the detector looks:
 
 - `Detector::propose` / `propose_with_heatmap` use the detector's own scale
   and return scored centres (and the vote heatmap, an `f32` image of the
-  input's size).
+  input's size). They run one pass, so the scale mode must be `Fixed`; with
+  another they return `DetectError::UnsupportedMode`.
 - `ringgrid::proposal::find_ellipse_centers` and
   `find_ellipse_centers_with_heatmap` take a `ProposalConfig::new(r_min,
   r_max, min_distance)` and work on any image; `propose_with_marker_scale`

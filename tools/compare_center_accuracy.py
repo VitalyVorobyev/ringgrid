@@ -3,6 +3,9 @@
 Supply one directory per blur level, in the same seed order. Each must
 contain gt_*.json and its PNGs. The same image draw is resampled together
 across blur levels, camera modes and detectors. See docs/studies/center-validation.md.
+
+With --across-methods the two sides are the projective and the photometric
+centres of the --candidate binary instead of two binaries with one method.
 """
 
 import argparse
@@ -170,7 +173,13 @@ def summarize(pairs, n_images):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("scenes", type=Path, nargs="+")
-    parser.add_argument("--baseline", type=Path, required=True)
+    reference = parser.add_mutually_exclusive_group(required=True)
+    reference.add_argument("--baseline", type=Path)
+    reference.add_argument(
+        "--across-methods",
+        action="store_true",
+        help="Compare the candidate's two methods on the rings both return",
+    )
     parser.add_argument("--candidate", type=Path, required=True)
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument(
@@ -182,6 +191,21 @@ def main():
     parser.add_argument("--jobs", type=int, default=4)
     parser.add_argument("--methods", nargs="+", choices=METHODS, default=METHODS)
     args = parser.parse_args()
+    # Each comparison is a pair of (output folder, binary, method).
+    if args.across_methods:
+        comparisons = {
+            "photometric-vs-projective": [
+                ("candidate", args.candidate, method) for method in METHODS
+            ]
+        }
+    else:
+        comparisons = {
+            method: [
+                ("baseline", args.baseline, method),
+                ("candidate", args.candidate, method),
+            ]
+            for method in args.methods
+        }
     scenes = [sorted(d.glob("gt_*.json")) for d in args.scenes]
     seeds = [[json.loads(f.read_text())["seed"] for f in files] for files in scenes]
     if (
@@ -195,13 +219,10 @@ def main():
     args.out.mkdir(parents=True, exist_ok=False)
 
     def evaluate(task):
-        method, mode, condition, file = task
+        sides, mode, condition, file = task
         gt = json.loads(file.read_text())
         result = []
-        for name, binary in (
-            ("baseline", args.baseline),
-            ("candidate", args.candidate),
-        ):
+        for name, binary, method in sides:
             path = args.out / name / method / mode / str(condition) / file.name
             pred = detect(binary.resolve(), method, mode, file, gt, path, args.diameter)
             if args.accepted_only:
@@ -215,20 +236,20 @@ def main():
 
     report = {}
     with ThreadPoolExecutor(args.jobs) as pool:
-        for method in args.methods:
+        for label, sides in comparisons.items():
             tasks = [
-                (method, mode, i, f)
+                (sides, mode, i, f)
                 for mode in MODES
                 for i, files in enumerate(scenes)
                 for f in files
             ]
             pairs = list(pool.map(evaluate, tasks))
-            report[method] = summarize(pairs, len(seeds[0]))
+            report[label] = summarize(pairs, len(seeds[0]))
             truth = [json.loads(f.read_text()) for files in scenes for f in files]
             for i, mode in enumerate(MODES):
                 block = pairs[i * len(truth) : (i + 1) * len(truth)]
                 if table := by_tilt(block, truth):
-                    report[method][mode]["by_tilt_deg"] = table
+                    report[label][mode]["by_tilt_deg"] = table
     text = json.dumps(report, indent=2)
     (args.out / "summary.json").write_text(text + "\n")
     print(text)

@@ -1,12 +1,13 @@
 # Photometric Centre Refinement
 
-Edge-based centres degrade under defocus. Every edge point is the peak of a
+Edge-based centres degrade under defocus and glare. Every edge point is the peak of a
 radial intensity derivative; once the blur is comparable to the ring and code
 band widths, the blurred code sectors pull each edge point in or out depending
 on whether the neighbouring sector is paper or ink. The resulting error
 depends on the marker's code and the blur, so it does not average out over
-the board. [Rim balancing](math.md#projective-centre-recovery) reduces
-this error. Residual shifts can still be large under heavy blur.
+the board. The default [joint rim fit](math.md#projective-centre-recovery)
+removes most of this error; what remains is largest under heavy blur and
+glare.
 
 Both centre estimators start from the conic estimate. The default method
 jointly fits the two rims once the board pose is available.
@@ -34,9 +35,30 @@ ringgrid detect --image photo.png --target target_spec.json --out result.json --
 
 In Python, `cfg.circle_refinement = ringgrid.CircleRefinementMethod.PHOTOMETRIC`.
 
-Use it when centre accuracy matters more than milliseconds — camera
-calibration, metrology — and especially when the images are not sharp. On
-sharp images it still removes the code-dependent bias of edge fits.
+## When it is worth it
+
+The default joint rim fit is already accurate, and it is much faster. On a
+coded board without glare, rings 32 px across, blur σ 1–3 px, tilts up to 45°,
+both methods were scored on the same rings (centre RMS / 95th percentile, px):
+
+| Lens | Default | Photometric |
+|---|---:|---:|
+| no distortion | 0.028 / 0.048 | 0.029 / 0.026 |
+| distorted, camera model given | 0.027 / 0.044 | 0.025 / 0.027 |
+| distorted, self-undistort | 0.027 / 0.045 | 0.022 / 0.034 |
+| distorted, no lens model | 0.027 / 0.045 | 0.071 / 0.095 |
+
+- **Use the default** for most work, and always when the lens distorts and
+  you give no lens model: the photometric model cannot bend with the
+  distortion across a marker.
+- **Use photometric** with glare or low contrast (its errors are 2.5–4.4 times
+  smaller in the [benchmark below](#accuracy)), when most centres must be as
+  close as possible (the 95th percentile above), or when you need a covariance
+  per centre. Give it a camera model or enable self-undistort if the lens
+  distorts.
+- A few rings in a thousand fail the photometric fit and keep a less accurate
+  centre; they cause most of its RMS above. Check `center_source`, and drop or
+  down-weight markers that are not `photometric`.
 
 ## Model
 

@@ -118,7 +118,7 @@ stale values.
 | Setting | Default | Effect |
 |---|---|---|
 | `scale` | `Fixed` 14–66 px | marker size search ([above](#scale)) |
-| `circle_refinement` | `projective_center` | `photometric` for the best centres at milliseconds per marker ([Photometric](photometric.md)); `none` keeps ellipse centres |
+| `circle_refinement` | `projective_center` | `photometric` for glare, low contrast or a covariance per centre, at milliseconds per marker ([when it is worth it](photometric.md#when-it-is-worth-it)); `none` keeps ellipse centres |
 | `min_confidence` | 0.03 | drops markers whose centre is less trustworthy ([below](#recall-against-centre-quality)) |
 | `self_undistort` | `None` | estimate lens distortion from the image ([Detection Modes](detection-modes.md#self-undistort)) |
 | `advanced.completion.enable` | `true` | fit missed cells at homography-predicted positions |
@@ -155,8 +155,8 @@ ellipse.
     "inner_fit": { "min_points": 12, "ransac": { "inlier_threshold": 2.0 } } } }
 ```
 
-(defaults: 0.25, 20 points, 1.5 px). For centre accuracy under blur use
-`--refine photometric`. Coded targets stop decoding when the blur is
+(defaults: 0.25, 20 points, 1.5 px). For the best centres under
+heavy blur use `--refine photometric`. Coded targets stop decoding when the blur is
 comparable to the code band; a plain target with origin dots still detects.
 
 **Low contrast.** Decoding rejects bands below `min_decode_contrast`; more

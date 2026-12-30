@@ -224,9 +224,9 @@ goes to `CHANGELOG.md`, and a measured negative result to
   memory and time, and changes the numerics (needs a precision sweep and
   rtv3d). Evidence: [performance](performance.md#bottlenecks-and-levers).
 
-- `PERF-011` · P3 — **Finalize runs mostly on one thread.** On a 4096×3000
-  single pass completion takes 38 % of it and is sequential by design: each
-  fitted ring moves the predictions of the next. Evidence:
+- `PERF-011` · P3 — **Finalize runs mostly on one thread.** It is two thirds of
+  a 720×540 single pass, and completion is 79 % of it. Completion is sequential by
+  design: each fitted ring moves the predictions of the next. Evidence:
   [performance](performance.md#bottlenecks-and-levers).
 
 ## Infrastructure

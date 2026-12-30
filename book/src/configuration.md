@@ -261,5 +261,6 @@ cargo add ringgrid --features parallel
 ```
 
 On the 720 × 540 test image (12-core machine), a single pass takes about
-30 ms, adaptive detection 46–61 ms, and the photometric stage 0.3–0.45 s
-against 1.3 s on one thread.
+13 ms, adaptive detection 30 ms, and the photometric stage 0.17 s against
+1.3 s on one thread. A 12-megapixel image takes about 0.13 s in a single pass
+and 1.4 s in adaptive mode, which then needs about 2 GB of memory.

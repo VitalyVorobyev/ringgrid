@@ -131,11 +131,11 @@ is not modelled the default is the more accurate one: see
 
 ## Performance
 
-On a 720 × 540 frame of the coded hex target, a fixed-scale pass took
-31 ms with projective centres and 278 ms with photometric refinement
-(median of 12 warmed runs, Apple M4 Pro, eight workers, release build).
-The passes returned 102 and 110 markers respectively. The `parallel` cargo feature runs
-proposal voting, scale tiers and photometric fits on rayon's thread pool
+On a 720 × 540 frame of the coded hex target, a fixed-scale pass takes
+13 ms with projective centres and 180 ms with photometric refinement, and an
+adaptive search for the marker size 30 ms (medians, Apple M4 Pro, 12 threads,
+release build). The `parallel` cargo feature runs proposal voting, marker fits,
+scale tiers and photometric fits on rayon's thread pool
 (`RAYON_NUM_THREADS` sets its size) with results identical to the sequential
 build; it is on in the CLI, Python and C builds and off in the library default
 and WebAssembly.

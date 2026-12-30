@@ -15,11 +15,13 @@ with detection overlays.
 |---|---|
 | `hotpaths` | proposal on synthetic 1280×1024 / 1920×1080 frames (`proposal_*`), radial profile, outer / inner estimate with and without a mapper, inner fit, ellipse fit |
 | `detect_fixture` | `propose_target_3_split_00`, `detect_target_3_split_00`, the photometric single pass and `detect_adaptive` (projective, photometric) on `testdata/target_3_split_00.png` |
+| `detect_scenes` | whole detection calls on rendered scenes: a 4096×3000 board (proposal, single pass, adaptive) and a 720×540 board through a lens (camera mapper, self-undistort) |
 | `photometric_fit` (`--features study`) | one photometric fit, seed to covariance, on 18 synthetic scenes; measures thread CPU time, so it holds under load |
 
 ```sh
 cargo bench -p ringgrid --bench hotpaths proposal_ -- --warm-up-time 2 --measurement-time 5 --sample-size 30
 cargo bench -p ringgrid --bench detect_fixture propose_ -- --warm-up-time 2 --measurement-time 5 --sample-size 30
+cargo bench -p ringgrid --features parallel --bench detect_scenes
 cargo bench -p ringgrid --features study --bench photometric_fit
 ```
 
@@ -28,11 +30,11 @@ Criterion benches build without the `parallel` feature unless it is passed
 
 **`StageTimings`** (`DetectionDiagnostics::timings`, from
 `detect_with_diagnostics`): `proposal_ms`, `fit_decode_ms`, `finalize_ms`,
-`photometric_ms` and `total_ms`. In a single pass the stages run one after
-another and sum to about `total_ms`. In multi-scale and adaptive runs the
-first three are work summed over every tier and candidate, which run in
-parallel with the `parallel` feature, so they can exceed `total_ms` (wall
-clock); `photometric_ms` is the one final stage.
+`photometric_ms` and `total_ms`. The first three are summed over every pass,
+tier and candidate; tiers and candidates run in parallel with the `parallel`
+feature, so the sum can exceed `total_ms`, the wall clock of the call. In a
+single pass the stages run one after another and sum to about `total_ms`.
+`photometric_ms` is the one final stage.
 
 **`ringgrid-dev bench`** runs warm-up plus timed repeats and writes a JSON
 report (median per stage):
@@ -53,37 +55,42 @@ arms being compared and report the median of per-round ratios.
 
 ## Current costs
 
-`testdata/target_3_split_00.png` (720×540, 110 markers), release build with the
-`parallel` feature (as `ringgrid-dev` and the published CLI build it), radsym
-0.5, 12-core Apple M4 Pro, `ringgrid-dev bench` median of 9 repeats over 5
-interleaved rounds at load 5–8 (one thread: 3 rounds at load 6–17); CPU is
-process CPU time per call:
+Release build with the `parallel` feature (as `ringgrid-dev` and the published
+CLI build it), radsym 0.9, 12-core Apple M4 Pro at load 5–9. Wall time per call.
 
-| path | wall time | CPU | one thread | where the time goes |
-|---|---:|---:|---:|---|
-| `detect` (single pass) | 30.0 ms | 47 ms | 39.3 ms | proposal 7 ms (16 ms on one thread; the vote runs on every core), fit/decode ~14 ms and finalize ~10 ms sequential |
-| `detect`, photometric | ≈ 0.3–0.45 s stage | | 1.28–1.33 s stage | the photometric fits (median 15 full model passes each) |
-| `detect_adaptive` | 46–61 ms (median 60) | 277 ms | 228 ms | 12 candidates = 15 scale tiers + the probe pass; one thread: proposal 132 ms (two shared votes + 16 peak extractions), fit/decode 59 ms, finalize 42 ms |
-| `detect_adaptive`, hint 32 px | 57 ms | 296 ms | | as above, the probe candidate from the hint |
-| `detect_adaptive`, photometric | 229 ms | 1970 ms | 1447 ms | photometric ~75 % |
+`testdata/target_3_split_00.png` (720×540, 104 to 113 markers), `ringgrid-dev
+bench`, median of 3 interleaved rounds:
 
-Six rtv3d tiles (sum of per-tile medians, median of 3 rounds): adaptive
-0.34 s, adaptive + photometric 1.35 s. The full rtv3d eval (102 tiles, per CLI process
-incl. start-up and I/O) is in [real data](studies/real-data.md#results-102-tiles).
+| path | 12 threads | one thread | where the time goes (12 threads) |
+|---|---:|---:|---|
+| `detect` (single pass) | 12.8 ms | 32.8 ms | proposal 2.0 ms, fit/decode 1.9 ms, finalize 8.8 ms |
+| `detect`, photometric | 181 ms | 1.34 s | the photometric fits (168 ms; median 15 full model passes each) |
+| adaptive | 30 ms | 156 ms | 12 candidates = 15 scale tiers + the probe pass; summed: proposal 17 ms, fit/decode 39 ms, finalize 43 ms |
+| adaptive, hint 32 px | 31 ms | | as above, the probe candidate from the hint |
+| adaptive, photometric | 208 ms | 1.56 s | photometric ~85 % |
 
-Proposal stage, criterion (radsym 0.5 with `unsafe-opt`, Apple M4 Pro at load
-5–10, median [95 % CI]):
+Rendered scenes, criterion `detect_scenes`:
+
+| path | image | time |
+|---|---|---:|
+| proposal | 4096×3000, 730 rings | 62 ms |
+| `detect` | the same | 129 ms |
+| adaptive | the same | 1.36 s |
+| `detect` with a camera model | 720×540, 174 rings | 32 ms |
+| `detect` with self-undistort | the same | 30 ms |
+
+An adaptive call on the 12-megapixel image peaks at about 2.0 GB of memory (see
+the response budget [below](#bottlenecks-and-levers)). The full rtv3d eval (102
+tiles, per CLI process incl. start-up and I/O) is in
+[real data](studies/real-data.md#results-102-tiles).
+
+Proposal stage, criterion median:
 
 | bench | image | sequential | `--features parallel` |
 |---|---|---:|---:|
-| `proposal_1280x1024` | synthetic, 15 radii | 22.987 ms [22.946, 23.028] | 21.840 ms [21.654, 22.019] |
-| `proposal_1920x1080` | synthetic, 15 radii, larger rings | 35.675 ms [35.581, 35.767] | 35.229 ms [34.608, 35.843] |
-| `propose_target_3_split_00` | fixture, 720×540, 39 radii | 15.225 ms [15.202, 15.248] | 7.052 ms [7.026, 7.076] |
-
-Area grows 1.58× from the first to the second synthetic frame and the
-sequential time 1.55×: per-pixel work dominates. The parallel vote halves the
-fixture's proposal stage but barely moves the synthetic frames; where their
-time goes has not been profiled.
+| `proposal_1280x1024` | synthetic, 15 radii | 8.8 ms | 2.3 ms |
+| `proposal_1920x1080` | synthetic, 15 radii, larger rings | 13.5 ms | 3.1 ms |
+| `propose_target_3_split_00` | fixture, 720×540, 39 radii | 9.5 ms | 2.1 ms |
 
 ### Photometric stage
 
@@ -112,26 +119,41 @@ marker.
 
 ## Bottlenecks and levers
 
-**Where the time is.** A single pass is balanced between proposal and
-fit/decode; its proposal vote runs on every core with `parallel`, its
-fit/decode and finalize sequentially. Adaptive detection's 15 tiers and the
-probe pass want 1052 radius votes whose union is 141: one shared call
-(`rsd_response_fused_bands`) votes each of the 141 once, then every pass runs
-its own peak extraction (NMS ≈ 3.5 ms per pass, in parallel); the probe
+**Where the time is.** Proposal and fit/decode run on every core, so finalize is
+two thirds of a single pass on the fixture; it runs mostly on one thread. By
+sampling one-thread runs, completion is 79 % of finalize on the fixture (the
+anchor 6 %) and 67 % on the 4096×3000 scene (the anchor 8 %), where finalize is
+8 % of the pass.
+
+Adaptive detection's 15 tiers and the probe pass want 1052 radius votes whose
+union is 141: one shared call (`rsd_response_fused_bands`) votes each of the 141
+once, then every pass runs its own peak extraction, in parallel; the probe
 candidate's tiers, known only after the probe, are a second call. All passes
-over one image share its gradient (0.34 ms); no two tiers request the same
-proposal configuration, so whole passes are not shared. With photometric
-refinement the fits dominate.
+over one image share its gradient; no two tiers request the same proposal
+configuration, so whole passes are not shared. On a large image the shared vote
+dominates. With photometric refinement the fits dominate.
+
+**Memory against speed.** The shared vote keeps one response map per pass.
+`RESPONSE_BUDGET_BYTES` (`proposal/mod.rs`) bounds the maps alive at once;
+passes beyond it wait for the next group, which votes shared radii again.
+Adaptive detection of the 4096×3000 scene:
+
+| budget | time | peak memory |
+|---|---:|---:|
+| 256 MB | 1.49 s | 1.80 GB |
+| **512 MB** | 1.36 s | 1.97 GB |
+| 1 GiB | 1.20 s | 2.22 GB |
 
 **The proposal stage** is a thin adapter over radsym
 (`proposal/mod.rs::ImageGradient`): `scharr_gradient` (directly from
 the `u8` buffer, no float copy) → relative-to-absolute gradient threshold →
 `rsd_response_fused` (one pass over pixels above the threshold, each voting at
 every radius in both gradient directions into one accumulator, then one
-Gaussian blur with σ = `smoothing_factor` × median radius; with radsym's
-`rayon` feature, on under `parallel`, fixed source-row partitions vote in
-parallel and are summed in a fixed order, so the map does not depend on the
-thread count) — or, for passes known together at one downscale factor and
+Gaussian blur with σ = `smoothing_factor` × median radius; the source pixels
+are visited in 32×128 tiles so that the votes of neighbouring pixels stay in
+cache, and with radsym's `rayon` feature, on under `parallel`, the tiles vote in
+parallel in a fixed partition, so the map does not depend on the thread count)
+— or, for passes known together at one downscale factor and
 gradient threshold, `rsd_response_fused_bands` (each distinct radius voted
 once into per-segment planes, each pass's map the sum of its segments plus
 its own blur; equal to the pass's own fused map up to `f32` summation order,
@@ -157,6 +179,7 @@ calibrated.
 | pruning adaptive candidates | −3.5 % IDs |
 | caching whole proposal passes | no two of 1573 tier passes are identical |
 | voting the probe candidate's tiers one pass at a time | `detect_adaptive` with a 32 px hint 66 ms instead of 55 ms: the per-pass votes contend with the running candidates; one shared vote does less work |
+| other tile shapes for the vote | no measurable gain |
 | value-first LM trials | a value-only pass costs 0.42–0.67 of a full pass, more than the ~0.3 share of rejected trials |
 | a pixel-level flat pre-cull in the fit | only 1–5 % of patch pixels are flat |
 | other rank-1 update variants | 3–7 % gain |
@@ -165,10 +188,8 @@ calibrated.
 
 **Open levers** (backlog):
 
-- **Parallel single-pass fit/decode** (PERF-007): ~45 % of a single pass runs
-  sequentially over independent proposals; profile first, then fan out with
-  the order-preserving map the adaptive path uses. Needs `PixelMapper: Sync`.
-- **Finalize has never been profiled** (PERF-009): ~30 % of a single pass.
+- **Finalize on more threads** (PERF-011): two thirds of a single pass.
+- **Memory of adaptive detection on large images** (PERF-010).
 
 ## Accuracy evaluation
 

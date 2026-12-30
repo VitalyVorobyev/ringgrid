@@ -2,15 +2,57 @@
  * smoke.c — minimal C consumer of the ringgrid C ABI.
  *
  * Verifies the ABI version, queries the version string, builds a detector from
- * the default target, runs detection on an in-memory blank image, and frees
- * everything. No PNG decoder needed — the buffer is synthesized in memory.
+ * the default target, runs detection on an in-memory blank image, reads an
+ * error message, and frees everything. No PNG decoder needed — the image is
+ * synthesized in memory.
  */
 #include <stdint.h>
 #include <stdio.h>
-#include <stdlib.h>
 #include <string.h>
 
 #include "ringgrid.h"
+
+enum { WIDTH = 64, HEIGHT = 48 };
+
+static int report(const char *what) {
+    fprintf(stderr, "%s: %s\n", what, ringgrid_last_error_message());
+    return 0;
+}
+
+/* Detection with the default fixed scale. */
+static int detect(const RinggridDetector *det, const RinggridImage *image) {
+    char *result = NULL;
+    if (ringgrid_detect(det, image, &result) != RINGGRID_STATUS_OK) {
+        return report("detect");
+    }
+    int ok = strstr(result, "detected_markers") != NULL;
+    printf("detect: %zu bytes, detected_markers present: %s\n", strlen(result), ok ? "yes" : "no");
+    ringgrid_string_free(result);
+    return ok;
+}
+
+/* The scale strategy is config: switch to adaptive, then detect with
+ * diagnostics (no lens model). */
+static int detect_adaptive(RinggridDetector *det, const RinggridImage *image) {
+    char *result = NULL;
+    if (ringgrid_detector_update_config(det, "{\"scale\": {\"mode\": \"adaptive\"}}") !=
+            RINGGRID_STATUS_OK ||
+        ringgrid_detect_with_diagnostics(det, image, NULL, &result) != RINGGRID_STATUS_OK) {
+        return report("adaptive detect_with_diagnostics");
+    }
+    int ok = strstr(result, "\"diagnostics\"") != NULL;
+    printf("adaptive detect_with_diagnostics: %zu bytes\n", strlen(result));
+    ringgrid_string_free(result);
+    return ok;
+}
+
+/* A failure returns a status and leaves a message. */
+static int reject_unknown_key(RinggridDetector *det) {
+    RinggridStatus st = ringgrid_detector_update_config(det, "{\"scael\": null}");
+    printf("expected error: %s: %s\n", ringgrid_status_str(st), ringgrid_last_error_message());
+    return st == RINGGRID_STATUS_ERR_BAD_JSON &&
+           strstr(ringgrid_last_error_message(), "scael") != NULL;
+}
 
 int main(void) {
     if (ringgrid_abi_version() != RINGGRID_ABI_VERSION) {
@@ -26,62 +68,26 @@ int main(void) {
     ringgrid_string_free(version);
 
     char *target = NULL;
-    RinggridStatus st = ringgrid_default_target_json(&target);
-    if (st != RINGGRID_STATUS_OK) {
-        fprintf(stderr, "target: %s\n", ringgrid_status_str(st));
+    RinggridDetector *det = NULL;
+    if (ringgrid_default_target_json(&target) != RINGGRID_STATUS_OK) {
+        report("target");
         return 1;
     }
-
-    RinggridDetector *det = NULL;
-    st = ringgrid_detector_new(target, &det);
+    RinggridStatus st = ringgrid_detector_new(target, &det);
     ringgrid_string_free(target);
     if (st != RINGGRID_STATUS_OK) {
-        fprintf(stderr, "detector_new: %s\n", ringgrid_status_str(st));
+        report("detector_new");
         return 1;
     }
 
-    const uint32_t w = 64, h = 48;
-    uint8_t *pixels = (uint8_t *)calloc((size_t)w * (size_t)h, 1);
-    if (pixels == NULL) {
-        ringgrid_detector_free(det);
-        return 1;
-    }
-
-    char *result = NULL;
-    st = ringgrid_detect(det, pixels, w, h, &result);
-    free(pixels);
-    if (st != RINGGRID_STATUS_OK) {
-        fprintf(stderr, "detect: %s\n", ringgrid_status_str(st));
-        ringgrid_detector_free(det);
-        return 1;
-    }
-
-    int ok = strstr(result, "detected_markers") != NULL;
-    printf("detect: %zu bytes, detected_markers present: %s\n", strlen(result),
-           ok ? "yes" : "no");
-    ringgrid_string_free(result);
-
-    /* The scale strategy is config: switch to adaptive, then detect with
-     * diagnostics (NULL mapper). */
-    st = ringgrid_detector_update_config(det, "{\"scale\": {\"mode\": \"adaptive\"}}");
-    if (st == RINGGRID_STATUS_OK) {
-        uint8_t *blank = (uint8_t *)calloc((size_t)w * (size_t)h, 1);
-        if (blank == NULL) {
-            ringgrid_detector_free(det);
-            return 1;
-        }
-        st = ringgrid_detect_with_diagnostics(det, blank, w, h, NULL, &result);
-        free(blank);
-    }
-    if (st != RINGGRID_STATUS_OK) {
-        fprintf(stderr, "adaptive detect_with_diagnostics: %s\n", ringgrid_status_str(st));
-        ringgrid_detector_free(det);
-        return 1;
-    }
-    ok = ok && strstr(result, "\"diagnostics\"") != NULL;
-    printf("adaptive detect_with_diagnostics: %zu bytes\n", strlen(result));
-    ringgrid_string_free(result);
+    static const uint8_t pixels[WIDTH * HEIGHT] = {0};
+    const RinggridImage image = {
+        .data = pixels,
+        .width = WIDTH,
+        .height = HEIGHT,
+        .format = RINGGRID_PIXEL_FORMAT_GRAY,
+    };
+    int ok = detect(det, &image) && detect_adaptive(det, &image) && reject_unknown_key(det);
     ringgrid_detector_free(det);
-
     return ok ? 0 : 1;
 }

@@ -9,7 +9,9 @@
 #ifndef RINGGRID_HPP
 #define RINGGRID_HPP
 
+#include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -18,11 +20,12 @@
 
 namespace ringgrid {
 
-/// Thrown when a C ABI call returns a non-OK status.
+/// Thrown when a C ABI call returns a non-OK status. `what()` says what went
+/// wrong in that call: which argument, key or value.
 class Error : public std::runtime_error {
 public:
-    explicit Error(RinggridStatus status)
-        : std::runtime_error(ringgrid_status_str(status)), status_(status) {}
+    Error(RinggridStatus status, const char* message)
+        : std::runtime_error(message), status_(status) {}
 
     RinggridStatus status() const noexcept { return status_; }
 
@@ -34,29 +37,50 @@ namespace detail {
 
 inline void check(RinggridStatus status) {
     if (status != RINGGRID_STATUS_OK) {
-        throw Error(status);
+        throw Error(status, ringgrid_last_error_message());
     }
 }
 
-/// Take ownership of a library-allocated string, always freeing it.
-inline std::string take(char* owned) {
-    if (owned == nullptr) {
-        return std::string();
-    }
-    std::string out(owned);
-    ringgrid_string_free(owned);
-    return out;
-}
+struct StringDeleter {
+    void operator()(char* owned) const noexcept { ringgrid_string_free(owned); }
+};
 
-/// Run a `char**`-out C call and return its owned payload as a std::string.
+/// Run a `char**`-out C call and return its payload as a std::string. The
+/// library's string is freed even when copying it throws.
 template <class F>
 inline std::string owned_string(F&& call) {
     char* out = nullptr;
     check(call(&out));
-    return take(out);
+    const std::unique_ptr<char, StringDeleter> owned(out);
+    return std::string(owned.get());
 }
 
 }  // namespace detail
+
+// ── Images ──────────────────────────────────────────────────────────
+
+/// Channel layout of an 8-bit image. Alpha is ignored.
+enum class PixelFormat : RinggridPixelFormat {
+    Gray = RINGGRID_PIXEL_FORMAT_GRAY,
+    Rgb = RINGGRID_PIXEL_FORMAT_RGB,
+    Rgba = RINGGRID_PIXEL_FORMAT_RGBA,
+};
+
+/// A view of the caller's 8-bit pixels, row by row from the top. It does not
+/// own them: they must stay alive during the call the view is passed to.
+class ImageView {
+public:
+    /// `row_stride` is the number of bytes from the start of one row to the
+    /// start of the next; 0 means that rows follow each other without padding.
+    ImageView(const std::uint8_t* data, std::uint32_t width, std::uint32_t height,
+              PixelFormat format = PixelFormat::Gray, std::size_t row_stride = 0) noexcept
+        : image_{data, width, height, row_stride, static_cast<RinggridPixelFormat>(format)} {}
+
+    const RinggridImage* raw() const noexcept { return &image_; }
+
+private:
+    RinggridImage image_;
+};
 
 // ── Free functions ──────────────────────────────────────────────────
 
@@ -101,9 +125,9 @@ inline std::string scale_tiers_two_tier_standard_json() {
 
 /// Owning, move-only RAII wrapper over a `RinggridDetector*`.
 ///
-/// Detection methods take a raw grayscale/RGBA pixel pointer plus dimensions
-/// (`std::vector<uint8_t>` users pass `data.data(), width, height`) and return
-/// the JSON result as a `std::string`, throwing [`Error`] on failure. The
+/// Detection methods take an `ImageView` (`{data, width, height}` for packed
+/// grayscale pixels) and return the JSON result as a `std::string`, throwing
+/// `Error` on failure. The
 /// detection strategy is the config's `scale` (`fixed`, `adaptive` or
 /// `tiers`): pick it with `with_config` or `update_config`.
 class Detector {
@@ -157,52 +181,40 @@ public:
 
     // ── Detection ───────────────────────────────────────────────────
 
-    std::string detect(const std::uint8_t* pixels, std::uint32_t width,
-                       std::uint32_t height) const {
+    std::string detect(const ImageView& image) const {
         return detail::owned_string(
-            [&](char** out) { return ringgrid_detect(handle_, pixels, width, height, out); });
+            [&](char** out) { return ringgrid_detect(handle_, image.raw(), out); });
     }
 
-    std::string detect_rgba(const std::uint8_t* pixels, std::uint32_t width,
-                            std::uint32_t height) const {
-        return detail::owned_string(
-            [&](char** out) { return ringgrid_detect_rgba(handle_, pixels, width, height, out); });
-    }
-
-    /// Two-pass detection through a pixel mapper (`MapperSpec` JSON). Needs
-    /// the `fixed` scale mode and no `self_undistort`.
-    std::string detect_with_mapper(const std::uint8_t* pixels, std::uint32_t width,
-                                   std::uint32_t height, const std::string& mapper_json) const {
+    /// Two-pass detection through a known lens model (`lens_json`, see
+    /// `ringgrid_detect_with_mapper`). Needs the `fixed` scale mode and no
+    /// `self_undistort`.
+    std::string detect_with_mapper(const ImageView& image, const std::string& lens_json) const {
         return detail::owned_string([&](char** out) {
-            return ringgrid_detect_with_mapper(handle_, pixels, width, height, mapper_json.c_str(),
-                                               out);
+            return ringgrid_detect_with_mapper(handle_, image.raw(), lens_json.c_str(), out);
         });
     }
 
     /// `detect` plus diagnostics: `{"result": ..., "diagnostics": ...}`.
-    std::string detect_with_diagnostics(const std::uint8_t* pixels, std::uint32_t width,
-                                        std::uint32_t height) const {
+    std::string detect_with_diagnostics(const ImageView& image) const {
         return detail::owned_string([&](char** out) {
-            return ringgrid_detect_with_diagnostics(handle_, pixels, width, height, nullptr, out);
+            return ringgrid_detect_with_diagnostics(handle_, image.raw(), nullptr, out);
         });
     }
 
     /// `detect_with_mapper` plus diagnostics.
-    std::string detect_with_diagnostics(const std::uint8_t* pixels, std::uint32_t width,
-                                        std::uint32_t height,
-                                        const std::string& mapper_json) const {
+    std::string detect_with_diagnostics(const ImageView& image,
+                                        const std::string& lens_json) const {
         return detail::owned_string([&](char** out) {
-            return ringgrid_detect_with_diagnostics(handle_, pixels, width, height,
-                                                    mapper_json.c_str(), out);
+            return ringgrid_detect_with_diagnostics(handle_, image.raw(), lens_json.c_str(), out);
         });
     }
 
     // ── Proposals + heatmap ─────────────────────────────────────────
 
-    std::string propose_with_heatmap(const std::uint8_t* pixels, std::uint32_t width,
-                                     std::uint32_t height) {
+    std::string propose_with_heatmap(const ImageView& image) {
         return detail::owned_string([&](char** out) {
-            return ringgrid_propose_with_heatmap(handle_, pixels, width, height, out);
+            return ringgrid_propose_with_heatmap(handle_, image.raw(), out);
         });
     }
 

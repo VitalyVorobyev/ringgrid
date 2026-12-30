@@ -4,8 +4,7 @@ use std::ffi::c_char;
 
 use crate::RINGGRID_ABI_VERSION;
 use crate::status::RinggridStatus;
-use crate::util::{guard, parse_target, read_cstr, to_json, write_out};
-use crate::wire::scale_tiers_to_json;
+use crate::util::{guard_string, read_target, to_json};
 
 /// ringgrid version as a NUL-terminated string written to `out` (owned; free
 /// with `ringgrid_string_free`).
@@ -14,7 +13,7 @@ use crate::wire::scale_tiers_to_json;
 /// `out` must point to a writable `char*` slot.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ringgrid_version(out: *mut *mut c_char) -> RinggridStatus {
-    guard(|| unsafe { write_out(out, env!("CARGO_PKG_VERSION").to_string()) })
+    unsafe { guard_string(out, || Ok(env!("CARGO_PKG_VERSION").to_string())) }
 }
 
 /// The ABI version of this library. A C++ (or C) consumer compiled against a
@@ -30,7 +29,11 @@ pub extern "C" fn ringgrid_abi_version() -> u32 {
 /// `out` must point to a writable `char*` slot.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ringgrid_default_target_json(out: *mut *mut c_char) -> RinggridStatus {
-    guard(|| unsafe { write_out(out, ringgrid::TargetLayout::default_hex().to_json_string()) })
+    unsafe {
+        guard_string(out, || {
+            Ok(ringgrid::TargetLayout::default_hex().to_json_string())
+        })
+    }
 }
 
 /// The 24×24 plain-rect target (with origin dots) as `ringgrid.target.v6` JSON.
@@ -39,7 +42,11 @@ pub unsafe extern "C" fn ringgrid_default_target_json(out: *mut *mut c_char) -> 
 /// `out` must point to a writable `char*` slot.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn ringgrid_rect_24x24_target_json(out: *mut *mut c_char) -> RinggridStatus {
-    guard(|| unsafe { write_out(out, ringgrid::TargetLayout::rect_24x24().to_json_string()) })
+    unsafe {
+        guard_string(out, || {
+            Ok(ringgrid::TargetLayout::rect_24x24().to_json_string())
+        })
+    }
 }
 
 /// The default detection config for a target layout, as a JSON string.
@@ -52,14 +59,18 @@ pub unsafe extern "C" fn ringgrid_default_config_json(
     target_json: *const c_char,
     out: *mut *mut c_char,
 ) -> RinggridStatus {
-    guard(|| {
-        let target = parse_target(unsafe { read_cstr(target_json) }?)?;
-        let config = ringgrid::DetectConfig::from_target(target);
-        unsafe { write_out(out, to_json(&config)?) }
-    })
+    unsafe {
+        guard_string(out, || {
+            to_json(&ringgrid::DetectConfig::from_target(read_target(
+                target_json,
+            )?))
+        })
+    }
 }
 
-/// The four-tier-wide scale-tier preset (≈8–220 px) as JSON.
+/// The four-tier-wide scale-tier preset (≈8–220 px) as JSON:
+/// `[{"prior": {...}}, ...]`, the `tiers` value of a
+/// `{"scale": {"mode": "tiers", "tiers": ...}}` config.
 ///
 /// # Safety
 /// `out` must point to a writable `char*` slot.
@@ -67,15 +78,11 @@ pub unsafe extern "C" fn ringgrid_default_config_json(
 pub unsafe extern "C" fn ringgrid_scale_tiers_four_tier_wide_json(
     out: *mut *mut c_char,
 ) -> RinggridStatus {
-    guard(|| unsafe {
-        write_out(
-            out,
-            scale_tiers_to_json(&ringgrid::ScaleTiers::four_tier_wide())?,
-        )
-    })
+    unsafe { guard_string(out, || to_json(&ringgrid::ScaleTiers::four_tier_wide())) }
 }
 
-/// The two-tier-standard scale-tier preset (rings of ≈20–66 px) as JSON.
+/// The two-tier-standard scale-tier preset (rings of ≈20–66 px) as JSON, in
+/// the same form.
 ///
 /// # Safety
 /// `out` must point to a writable `char*` slot.
@@ -83,10 +90,5 @@ pub unsafe extern "C" fn ringgrid_scale_tiers_four_tier_wide_json(
 pub unsafe extern "C" fn ringgrid_scale_tiers_two_tier_standard_json(
     out: *mut *mut c_char,
 ) -> RinggridStatus {
-    guard(|| unsafe {
-        write_out(
-            out,
-            scale_tiers_to_json(&ringgrid::ScaleTiers::two_tier_standard())?,
-        )
-    })
+    unsafe { guard_string(out, || to_json(&ringgrid::ScaleTiers::two_tier_standard())) }
 }

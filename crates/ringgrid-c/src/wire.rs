@@ -1,9 +1,7 @@
-//! JSON wire types shared with the Python and WASM bindings so all three
-//! bindings stay isomorphic at the boundary.
+//! JSON payloads of this ABI that are not a ringgrid type of their own. The
+//! WASM binding returns the same shapes.
 
 use serde::Serialize;
-
-use crate::status::RinggridStatus;
 
 /// Proposal payload (`{"image_size": [w, h], "proposals": [...]}`) — the heatmap
 /// is delivered separately through the borrowed accessor.
@@ -21,11 +19,4 @@ pub(crate) struct ProposalPayload<'a> {
 pub(crate) struct DetectionWithDiagnostics {
     pub result: ringgrid::DetectionResult,
     pub diagnostics: ringgrid::diagnostics::DetectionDiagnostics,
-}
-
-/// Serialize a [`ringgrid::ScaleTiers`] to its canonical JSON
-/// (`[{"prior": {...}}, ...]`), the `tiers` value of a
-/// `{"scale": {"mode": "tiers", "tiers": ...}}` config.
-pub(crate) fn scale_tiers_to_json(tiers: &ringgrid::ScaleTiers) -> Result<String, RinggridStatus> {
-    serde_json::to_string(tiers).map_err(|_| RinggridStatus::ErrSerialize)
 }

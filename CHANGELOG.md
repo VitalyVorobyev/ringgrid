@@ -22,6 +22,7 @@ Breaking release: see the
   the one conversion of colour images and raw pixel buffers.
 - C: `ringgrid_last_error_message`, RGB images and padded rows.
 - WebAssembly: detection with a lens model.
+- Python: `diagnostics.timings`, two more fit metrics, `cfg.proposal_downscale`.
 
 ### Changed
 
@@ -35,6 +36,11 @@ Breaking release: see the
 - A target holds at most 16 384 cells and a PNG at most 600 million pixels,
   checked before memory is used.
 - `ringgrid batch` exits with an error when an image failed.
+- Python: config sections are immutable. Assign `dataclasses.replace(...)`; an edit
+  in place used to be lost without a word. Unusable values, misspelt settings and
+  derived parameters raise when they are assigned.
+- Python hands images to the detector much faster: 0.14 ms instead of 8 ms for a
+  5-megapixel gray array, 0.23 ms instead of 22 ms for RGB.
 - C ABI 3: image functions take one `RinggridImage`, which replaces the `_rgba`
   variants, and an unusable config value is reported when the detector is
   created.
@@ -85,6 +91,8 @@ Breaking release: see the
   without extension, or when an image is called `summary`.
 - The C library can be moved after installation on macOS and Linux, and CMake
   rebuilds it when its Rust sources change.
+- Python: `result.plot` no longer draws ellipses at the wrong place when a lens
+  model or self-undistort was used, and `max_candidates=None` removes the limit.
 - Colour image files give the same detections as the same image in an array.
 - A known marker size on a widely spaced target finds its markers. The search
   radii came out reversed, and nothing was proposed.

@@ -124,7 +124,7 @@ the detector looks:
   r_max, min_distance)` and work on any image; `propose_with_marker_scale`
   derives the radii from a `MarkerScalePrior`.
 
-In Python, `detector.propose_with_heatmap(image).plot()` draws the heatmap
+In Python, `detector.propose_with_heatmap(image).plot(image=image)` draws the heatmap
 with the proposals (`pip install ringgrid[viz]`).
 
 If markers are missing from the result, check the proposals first: a marker

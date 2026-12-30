@@ -149,7 +149,7 @@ cfg.scale = ringgrid.AdaptiveScale()                            # FixedScale(pri
 cfg.circle_refinement = ringgrid.CircleRefinementMethod.PHOTOMETRIC
 detector = ringgrid.Detector(cfg)                               # or Detector.from_target(target)
 
-result = detector.detect("photo.png")                           # a path or a 2-D uint8 array
+result = detector.detect("photo.png")                           # a path or a uint8 array: gray, RGB or RGBA
 result, diagnostics = detector.detect_with_diagnostics("photo.png")
 result.to_json("result.json")
 result.plot(image="photo.png")                                  # with ringgrid[viz]
@@ -160,11 +160,15 @@ result.plot(image="photo.png")                                  # with ringgrid[
   `write_svg`, `write_png`, `write_dxf`, `render_artifacts`, `page_size_mm`,
   `render_fitted_screen_target`, `to_spec_json`.
 - Detection: `detect`, `detect_with_mapper(image, CameraModel | DivisionModel)`,
-  `detect_with_diagnostics(image, mapper=None)`, `propose`,
-  `propose_with_heatmap`, `adaptive_tiers`. Detection releases the GIL, so
+  `detect_with_diagnostics(image, mapper=None)`, and with a `FixedScale`
+  `propose` and `propose_with_heatmap`. Detection releases the GIL, so
   threads can detect concurrently.
-- Config: the stage sections are top-level properties that return copies;
-  assign a modified copy back ([Configuration](configuration.md#changing-settings)).
+- Config: the stage sections are immutable top-level properties; assign a
+  changed one, made with `dataclasses.replace`
+  ([Configuration](configuration.md#changing-settings)).
+- Plots: `result.plot(image=...)` draws the markers. For a result of
+  `detect_with_mapper`, pass the lens model as `mapper=` to have the ellipses
+  drawn.
 - Results are typed objects mirroring the JSON (`DetectedMarker.grid_coord`
   is a `GridCoord(u, v)` named tuple).
 

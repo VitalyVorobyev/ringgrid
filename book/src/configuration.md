@@ -108,18 +108,21 @@ Every detection and proposal call runs the same check and returns
 
 The JSON Schema carries the same ranges.
 
-In Python the stage sections are top-level properties that return copies;
-assign the modified copy back:
+In Python the stage sections are top-level properties and immutable; assign a
+changed one:
 
 ```python
+from dataclasses import replace
+
 cfg = ringgrid.DetectConfig(target)
 cfg.scale = ringgrid.AdaptiveScale(hint_diameter_px=40.0)
 cfg.circle_refinement = ringgrid.CircleRefinementMethod.PHOTOMETRIC
-decode = cfg.decode
-decode.min_decode_contrast = 0.01
-cfg.decode = decode            # without this line the change is lost
+cfg.decode = replace(cfg.decode, min_decode_contrast=0.01)
 detector = ringgrid.Detector(cfg)
 ```
+
+An unusable value raises `ValueError` when it is assigned, and a misspelt
+setting `AttributeError`.
 
 ### Derived parameters
 

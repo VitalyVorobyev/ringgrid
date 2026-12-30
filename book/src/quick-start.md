@@ -120,7 +120,7 @@ import ringgrid
 
 target = ringgrid.TargetLayout.from_json("out/hex/target_spec.json")
 detector = ringgrid.Detector(ringgrid.DetectConfig(target))
-result = detector.detect("photo.png")  # a path or a 2-D uint8 numpy array
+result = detector.detect("photo.png")  # a path or a uint8 numpy array: gray, RGB or RGBA
 
 if result.board_frame is not None:
     print(result.board_frame.kind, result.board_frame.complete)

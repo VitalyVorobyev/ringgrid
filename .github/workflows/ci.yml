@@ -155,7 +155,7 @@ jobs:
       - name: Create venv and install Python dependencies
         run: |
           python -m venv .venv
-          .venv/bin/python -m pip install --upgrade pip maturin pytest numpy matplotlib pillow
+          .venv/bin/python -m pip install --upgrade pip maturin mypy pytest numpy matplotlib pillow
 
       - name: Check generated typing artifacts
         run: .venv/bin/python crates/ringgrid-py/tools/generate_typing_artifacts.py --check

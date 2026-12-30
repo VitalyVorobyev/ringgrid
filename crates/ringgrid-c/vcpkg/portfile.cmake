@@ -49,7 +49,7 @@ else()
         # older release fails just as hard while looking like tampering. CI is
         # unaffected either way: both vcpkg jobs build from the local checkout
         # via RINGGRID_SOURCE_DIR.
-        SHA512 0
+        SHA512 89d5deca305a8444e9e751d54968659f122925870f0afeb7a32beb6e2527b67afad2dcc2aa08628256464b45bc96e17a8d9594d2cfafece9f534546996d18c4f
         HEAD_REF main
     )
 endif()

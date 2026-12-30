@@ -40,6 +40,9 @@ jobs:
       - name: User docs describe current behaviour only
         run: python3 tools/ci/maintainability_guardrails.py --check-user-docs
 
+      - name: Docs link to files that exist
+        run: python3 tools/ci/maintainability_guardrails.py --check-doc-links
+
       - name: Check formatting
         run: cargo fmt --all --check
 

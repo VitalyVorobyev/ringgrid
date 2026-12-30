@@ -11,6 +11,8 @@ Separate mode, run as its own CI step (not part of the default run):
 `--check-user-docs` lists lines of the user docs (README.md, crates/*/README.md,
 book/src/**/*.md) that refer to developer material or use version-history
 phrasing. User docs describe current behaviour only.
+`--check-doc-links` lists dead relative links in every tracked Markdown file and
+backticked paths of files that do not exist in the developer docs.
 """
 
 from __future__ import annotations
@@ -48,6 +50,15 @@ USER_DOC_DENY_RE = re.compile(
 # Allowed matches: links into the migration notes, which are the one place a
 # user doc may point at version history.
 USER_DOC_ALLOW_RE = re.compile(r"docs/migrations/")
+
+# Developer docs whose backticked file paths must exist (`--check-doc-links`).
+# The migration notes name files of older versions on purpose.
+PATH_CHECKED_DOCS_RE = re.compile(r"^(CLAUDE|AGENTS)\.md$|^\.claude/|^docs/(?!migrations/)")
+MD_LINK_RE = re.compile(r"\]\(([^)#\s]+)(?:#[^)]*)?\)")
+MD_CODE_BLOCK_RE = re.compile(r"^```.*?^```", re.MULTILINE | re.DOTALL)
+MD_PATH_RE = re.compile(r"`([\w.-]+(?:/[\w.-]+)+\.(?:rs|py|sh|md|json|toml|yml|cmake|h|hpp))`")
+# Written by the tools or git, so never tracked.
+GENERATED_PATH_RE = re.compile(r"^(tools/out|target|data)/")
 
 
 @dataclass(frozen=True)
@@ -333,6 +344,38 @@ def run_user_docs_check() -> bool:
     return not hits
 
 
+def collect_doc_link_violations() -> list[tuple[str, str]]:
+    listed = subprocess.run(
+        ["git", "ls-files", "--cached", "--others", "--exclude-standard"],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.splitlines()
+    files = [name for name in listed if (ROOT / name).exists()]
+    out = []
+    for name in (n for n in files if n.endswith(".md")):
+        text = MD_CODE_BLOCK_RE.sub("", (ROOT / name).read_text(encoding="utf-8"))
+        for link in MD_LINK_RE.findall(text):
+            if ":" not in link and not ((ROOT / name).parent / link).exists():
+                out.append((name, f"dead link: {link}"))
+        if PATH_CHECKED_DOCS_RE.search(name):
+            for path in MD_PATH_RE.findall(text):
+                # A path may be written relative to its crate (`pipeline/run.rs`).
+                known = any(f == path or f.endswith("/" + path) for f in files)
+                if not known and not GENERATED_PATH_RE.search(path):
+                    out.append((name, f"no such file: {path}"))
+    return out
+
+
+def run_doc_links_check() -> bool:
+    violations = collect_doc_link_violations()
+    for name, message in violations:
+        print(f"{name}: {message}")
+    print(f"[doc-links] {len(violations)} violation(s)")
+    return not violations
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
@@ -352,10 +395,17 @@ def main() -> int:
         help="Only list user-doc lines that reference developer material or "
         "version history (its own CI step; not part of the default run).",
     )
+    parser.add_argument(
+        "--check-doc-links",
+        action="store_true",
+        help="Only list dead links and missing files in the Markdown docs.",
+    )
     args = parser.parse_args()
 
     if args.check_user_docs:
         return 0 if run_user_docs_check() else 1
+    if args.check_doc_links:
+        return 0 if run_doc_links_check() else 1
 
     baseline_path = Path(args.baseline)
     if not baseline_path.is_absolute():

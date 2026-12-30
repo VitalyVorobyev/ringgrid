@@ -52,15 +52,17 @@ where its three dots are.
    fitted robustly to their amplitudes because that level drifts with blur and
    illumination: `z = (amplitude − level) / robust spread`. Blur, exposure,
    contrast and the ring tails cancel in that ratio, so a blurred dot a few grey
-   levels deep is still found. Sites clipped by glare are compared only with sites
-   clipped alike, or not read.
+   levels deep is still found. A site clipped by glare unlike the gaps around it
+   is not read on its own.
 2. **Read.** A site reads *present* at `z ≥ 5`, *absent* at `z ≤ 2`, otherwise
    undecided. Present and absent readings carry log-likelihood ratios from
    error rates of 10⁻⁴ each.
 3. **Decide.** Under a uniform prior over every admissible placement —
    including those whose dots are out of view — the best placement must have
    a posterior error probability of at most 10⁻³, with at least two of its dots
-   read present and all three measured.
+   read present and all three measured. A dot beside a glare completes the
+   three when it stands out as well (`z ≥ 5`) and is at least half as dark as the
+   other two.
 
 Anchoring needs at least four labelled rings. Dots are measured only between
 labelled rings, so an unresolved view is tried once more after completion has

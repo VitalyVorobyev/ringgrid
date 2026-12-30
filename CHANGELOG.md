@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Plain boards anchor when one origin dot lies beside a glare. A clearly visible
+  dot was left unread when a few percent of its surroundings were clipped, and
+  the whole view then lost its board positions. Such a dot now completes a
+  placement that the other two dots already show.
+
 ## [0.20.4] - 2026-12-25
 
 ### Fixed

@@ -149,6 +149,33 @@ view whose triad is cut by the border or out of view. Two rules remove them:
   readings as independent, and the false presents that occur are correlated,
   so an unmeasured dot is not left to the prior.
 
+A real dot next to a glare fails the first rule too, although it is clearly
+visible: on a sharp view of a 7 × 7 board with a specular spot, 5.2 % of the disc
+around one dot is clipped, the limit is 5 %, and the dot reads `z` 39 with the
+amplitude of the other two (0.170 against 0.169 and 0.171). Such a site carries
+no likelihood of its own. It counts as measured when two other dots of the
+placement read present, its own `z` is at least 5 and it is at least half as dark
+as the weaker of the two (`MIN_CONFIRMING_AMPLITUDE`). A halo's flank does not
+imitate a dot's darkness: over 84 rendered views of that board (seven yaws
+to ±45°, four seeds, three cameras) the dots beside the spot keep 0.72–1.0 of the
+others' amplitude and no empty site exceeds 0.05 of it.
+
+`plain_anchor_glare_sweep` tests the rule where it could fail: every view has a
+glare of random size and strength within eight spacings of a dot (half of them
+within two), or anywhere in an image without dots.
+
+| | without the rule | with it |
+|---|---:|---:|
+| 84 rendered views of the 7 × 7 board: anchored | 66 | 84 |
+| glare sweep, triad in view (360 views, 357 labelled) | 157 | 181 |
+| glare sweep, triad near the border (360, 354 labelled) | 122 | 136 |
+| glare sweep, triad cut by the border or out of view (720) | 0 | 0 |
+| default sweep (1440) | 573 | 582 |
+| wrong anchors in any of them | 0 | 0 |
+
+No view loses its anchor. With other seeds (`ANCHOR_VIEWS=100
+ANCHOR_SEED=500000`, 3600 views) none is anchored wrongly either.
+
 The three glare views are pinned in the default test. `tests/plain_small_boards.rs`
 covers small printed boards: rect 6 × 7 and 10 × 12, hex 5 × 5 and 9 × 9 at
 σ 0.5–3 px by default, and an `#[ignore]`d matrix of rect and hex boards 5 × 5,
@@ -159,12 +186,10 @@ clipped) and dim (unclipped) renders:
 |---|---:|---:|
 | two-sided clipped-fraction test (within 0.05 either way) | 318 | 0 |
 | one-sided test, bilinear window | 504 | 0 |
-| one-sided test, pixel-grid window (current) | 514 | 0 |
+| one-sided test, pixel-grid window (current) | 526 | 0 |
 
-Of the 26 views not anchored, 23 label fewer than four rings or none at all,
-and 3 have labelled rings but no anchor: a 5 × 5 rect board at 45 px rings and
-σ 2.5–3 px, which labels only 9 and 6 rings, and a 12 × 12 rect board at 12 px
-rings and σ 0.5 with noise, where one of the three dots is read.
+Of the 14 views not anchored, 13 label fewer than four rings or none at all, and
+one labels only 6 rings (a 5 × 5 rect board at 12 px rings, σ 1 px, with noise).
 
 ### The decision rule
 
@@ -175,7 +200,8 @@ synthetic scenes have a lighter one). A placement scores the sum over its dots.
 Under a uniform prior over all admissible placements — the labelled patch on
 the board, those with no measured dot at likelihood ratio 1 — the best placement
 must be wrong with posterior probability at most 1e-3, with at least two dots
-present and every dot measured.
+present and every dot measured or confirming the others from beside a glare
+([glare](#glare)).
 
 Consequences: one present dot never anchors (thousands of placements remain);
 two present dots anchor when the third is measured and an absent reading
@@ -239,8 +265,8 @@ truth.
 |---|---:|---:|
 | capture, triad in view: anchored | 96 / 115 | 23 / 115 |
 | capture: wrong anchors / mislabelled markers | 0 / 0 of 38,050 | 0 / 0 of 11,312 |
-| synthetic, triad in view (528 labelled) | 406 / 576, 0 wrong anchors | 238 / 576, 0 wrong |
-| synthetic, triad near the border (258 labelled) | 161 / 288, 0 wrong | 124 / 288, 0 wrong |
+| synthetic, triad in view (528 labelled) | 419 / 576, 0 wrong anchors | 238 / 576, 0 wrong |
+| synthetic, triad near the border (258 labelled) | 163 / 288, 0 wrong | 124 / 288, 0 wrong |
 
 The weakest-dot column and the capture rows were measured with the rims' conic
 centres and the median level; on real images, borderline boards are found again
@@ -254,8 +280,8 @@ the views above, 288 with the triad cut by the border and 288 with it out of
 view, none of which anchors under either rule.
 
 Labelled views anchored with the triad in view, by ring diameter 12 / 20 / 28 /
-40 px (current; weakest-dot rule): rect 32/36/43/37 (6/20/32/35); displayed
-rect 30/40/45/30 (3/17/30/37); hex 3/31/42/37 (1/9/20/28).
+40 px (current; weakest-dot rule): rect 32/38/44/40 (6/20/32/35); displayed
+rect 31/40/45/35 (3/17/30/37); hex 3/31/42/38 (1/9/20/28).
 
 The plane level against the references' median on the same images, everything
 else equal (`ANCHOR_VIEWS` sets the views per cell; the runs draw different
@@ -278,7 +304,7 @@ photometric refinement included); the dot measurement is about 5 ms of it.
 ### Open
 
 - Some large-ring views the weakest-dot rule anchors stay unanchored
-  (displayed rect at 40 px: 30 against 37; rect near the border at 28 px: 13
+  (displayed rect at 40 px: 35 against 37; rect near the border at 28 px: 14
   against 16). At that scale the image holds few rings, so dot sites at the
   labelled patch's edge lack a surrounded frame or a two-sided reference, and
   the third dot of a near-border triad goes unmeasured. Untested idea: a frame

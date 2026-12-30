@@ -11,10 +11,10 @@ npm install @vitavision/ringgrid
 ```
 
 ```js
-import init, { RinggridDetector, default_board_json } from "@vitavision/ringgrid";
+import init, { RinggridDetector, default_target_json } from "@vitavision/ringgrid";
 
 await init();                                   // load the wasm module
-const detector = new RinggridDetector(default_board_json());
+const detector = new RinggridDetector(default_target_json());
 const json = detector.detect_rgba(imageData.data, imageData.width, imageData.height);
 const result = JSON.parse(json);                // a DetectionResult
 ```
@@ -31,7 +31,7 @@ own image, to see marker centres and labels drawn over the image.
 ```js
 import init, {
   RinggridDetector,
-  default_board_json,
+  default_target_json,
   rect_24x24_target_json,
   default_config_json,
   scale_tiers_two_tier_standard_json,
@@ -39,10 +39,10 @@ import init, {
 
 await init();
 
-// The constructor accepts any `ringgrid.target.v6` JSON: default_board_json()
-// for the classic coded hex board, rect_24x24_target_json() for the 24×24
+// The constructor accepts any `ringgrid.target.v6` JSON: default_target_json()
+// for the classic coded hex target, rect_24x24_target_json() for the 24×24
 // plain rect target, or your own TargetLayout JSON.
-const targetJson = default_board_json();
+const targetJson = default_target_json();
 const detector = new RinggridDetector(targetJson);
 
 // From canvas ImageData (RGBA)
@@ -57,6 +57,9 @@ for (const m of result.detected_markers) {
     console.log(`  Marker ${key} at (${m.center[0].toFixed(1)}, ${m.center[1].toFixed(1)})`);
 }
 ```
+
+Every function that can fail throws an `Error`; its `message` names the argument,
+key or value at fault, for example a config value outside its allowed range.
 
 ### Choosing the scale strategy
 
@@ -82,6 +85,27 @@ detector.update_config(JSON.stringify({
   scale: { mode: "tiers", tiers: JSON.parse(scale_tiers_two_tier_standard_json()) },
 }));
 ```
+
+### Known lens
+
+With a calibrated camera, pass the lens model and detection runs in undistorted
+pixels. The config needs the `fixed` scale mode (the default) and no
+`self_undistort`.
+
+```js
+const lens = JSON.stringify({
+  kind: "camera",
+  intrinsics: { fx: 900, fy: 900, cx: 640, cy: 480 },
+  distortion: { k1: -0.15, k2: 0.05, p1: 0, p2: 0, k3: 0 },   // omitted: 0
+});
+// or a division model: { kind: "division", lambda: -1e-7, cx: 640, cy: 480 }
+const mapped = JSON.parse(
+  detector.detect_with_mapper_rgba(imageData.data, imageData.width, imageData.height, lens),
+);
+```
+
+`center` stays in image pixels; `center_mapped` and `homography` are in
+undistorted pixels (`homography_frame` is `"working"`).
 
 ### Custom config
 
@@ -124,8 +148,8 @@ so a schema-driven form can edit it. Each field carries its description, unit
 | File | Describes |
 |------|-----------|
 | `schemas/detect_config.json` | the detector config (`with_config`, `update_config` overlays, `config_json()`) |
-| `schemas/target_spec.json` | target JSON (`default_board_json()`, the `*_target_json` builders, any `target_json` argument) |
-| `schemas/target_render_options.json` | the `options_json` of `render_target_bundle_json` / `target_page_size_mm` |
+| `schemas/target_spec.json` | target JSON (`default_target_json()`, the `*_target_json` builders, any `target_json` argument) |
+| `schemas/target_render_options.json` | the `options_json` of `render_target_bundle` / `target_page_size_mm` |
 
 ```js
 import detectConfigSchema from "@vitavision/ringgrid/schemas/detect_config.json" with { type: "json" };
@@ -139,8 +163,8 @@ inputs.
 `x-unit` is an annotation keyword; a validator in strict mode must be told about
 it (Ajv: `ajv.addVocabulary(["x-unit"])`).
 
-The detector config's defaults depend on the board (scale- and geometry-coupled
-values are derived from it), so seed a form from `default_config_json(board_json)`
+The detector config's defaults depend on the target (scale- and geometry-coupled
+values are derived from it), so seed a form from `default_config_json(target_json)`
 rather than from the defaults embedded in the schema. The target schema covers
 the `ringgrid.target.v6` form, the only schema the loaders accept.
 
@@ -152,8 +176,8 @@ the `ringgrid.target.v6` form, the only schema the loaders accept.
 
 | Method | Input | Output |
 |--------|-------|--------|
-| `new(board_json)` | Board layout JSON string | `RinggridDetector` |
-| `with_config(board_json, config_json)` | Board + config JSON (partial or full) | `RinggridDetector` |
+| `new(target_json)` | Target JSON string | `RinggridDetector` |
+| `with_config(target_json, config_json)` | Target + config JSON (partial or full) | `RinggridDetector` |
 
 #### Config access
 
@@ -162,49 +186,48 @@ the `ringgrid.target.v6` form, the only schema the loaders accept.
 | `config_json()` | — | Full config JSON string |
 | `update_config(overlay_json)` | Partial config JSON | — (mutates detector) |
 
-#### Detection (grayscale)
+#### Detection
 
-| Method | Input | Output |
-|--------|-------|--------|
-| `detect(pixels, w, h)` | Grayscale `Uint8Array` | JSON `DetectionResult` |
-| `detect_with_diagnostics(pixels, w, h)` | Grayscale `Uint8Array` | JSON `{ result, diagnostics }` |
+| Method | Output |
+|--------|--------|
+| `detect(pixels, w, h)` | JSON `DetectionResult` |
+| `detect_with_mapper(pixels, w, h, lens_json)` | JSON `DetectionResult`, detected through a lens model |
+| `detect_with_diagnostics(pixels, w, h, lens_json?)` | JSON `{ result, diagnostics }` |
 
-#### Detection (RGBA)
+`pixels` is a `Uint8Array` or `Uint8ClampedArray` with one gray byte per pixel.
+Each method has a variant for RGBA pixels, such as the `data` of a canvas
+`ImageData`: `detect_rgba`, `detect_with_mapper_rgba`,
+`detect_with_diagnostics_rgba`. Alpha is ignored.
 
-| Method | Input | Output |
-|--------|-------|--------|
-| `detect_rgba(pixels, w, h)` | RGBA `Uint8Array` | JSON `DetectionResult` |
-| `detect_with_diagnostics_rgba(pixels, w, h)` | RGBA `Uint8Array` | JSON `{ result, diagnostics }` |
-
-Every detection method runs the configured `scale` mode; there is no pixel
-mapper or self-undistort-specific method.
+Every method runs the configured `scale` mode and `self_undistort`.
 
 #### Proposals
 
 | Method | Input | Output |
 |--------|-------|--------|
-| `propose_with_heatmap(pixels, w, h)` | Grayscale `Uint8Array` | JSON proposals |
-| `propose_with_heatmap_rgba(pixels, w, h)` | RGBA `Uint8Array` | JSON proposals |
+| `propose_with_heatmap(pixels, w, h)` | Grayscale pixels | JSON `{ image_size, proposals }` |
+| `propose_with_heatmap_rgba(pixels, w, h)` | RGBA pixels | JSON `{ image_size, proposals }` |
 | `heatmap_f32()` | — | `Float32Array` (row-major) |
 | `heatmap_width()` / `heatmap_height()` | — | `number` |
+
+Proposals need the `fixed` scale mode.
 
 ### Free functions
 
 | Function | Output |
 |----------|--------|
-| `default_board_json()` | Classic coded hex target JSON string |
+| `default_target_json()` | Classic coded hex target JSON string |
 | `rect_24x24_target_json()` | 24×24 plain rect target JSON string (with origin dots) |
-| `target_preset_json(name)` | Built-in preset: `"default_hex"` or `"rect_24x24"` |
 | `coded_hex_target_json(pitch_mm, rows, long_row_cols, outer_mm, inner_mm, ring_mm, code_period?)` | Coded hex target JSON |
 | `coded_rect_target_json(pitch_mm, rows, cols, outer_mm, inner_mm, ring_mm, code_period?)` | Coded rect target JSON |
 | `plain_hex_target_json(pitch_mm, rows, long_row_cols, outer_mm, inner_mm, origin_dots)` | Plain hex target JSON |
 | `plain_rect_target_json(pitch_mm, rows, cols, outer_mm, inner_mm, origin_dots)` | Plain rect target JSON |
 | `canonical_target_spec_json(target_json)` | Validate a v6 spec and re-serialize it in canonical form |
 | `target_fiducial_dots_mm(target_json)` | Origin-dot centers in board mm, as JSON `[x, y]` pairs |
-| `render_target_bundle_json(target_json, options_json)` | `TargetBundle` — see [Target rendering](#target-rendering) |
-| `render_fitted_screen_target_json(target_json, options_json)` | Native grayscale PNG, fitted target spec and screen placement |
+| `render_target_bundle(target_json, options_json)` | `TargetBundle` — see [Target rendering](#target-rendering) |
+| `render_fitted_screen_target(target_json, options_json)` | `ScreenTargetBundle` — see [Screen targets](#screen-targets) |
 | `target_page_size_mm(target_json, options_json)` | JSON `[width_mm, height_mm]` of the printed page |
-| `default_config_json(board_json)` | Default detection config for a target |
+| `default_config_json(target_json)` | Default detection config for a target |
 | `scale_tiers_four_tier_wide_json()` | Four-tier preset (8-220 px): the `tiers` array of a `tiers` scale |
 | `scale_tiers_two_tier_standard_json()` | Two-tier preset (rings of about 20-66 px), same form |
 | `init_panic_hook()` | Route Rust panics to `console.error` (call once, before anything else) |
@@ -212,17 +235,17 @@ mapper or self-undistort-specific method.
 
 ## Target rendering
 
-`render_target_bundle_json` returns every printable form of a target in one
+`render_target_bundle` returns every printable form of a target in one
 call, so a browser application does not need its own generator:
 
 ```js
-import init, { coded_hex_target_json, render_target_bundle_json } from "@vitavision/ringgrid";
+import init, { coded_hex_target_json, render_target_bundle } from "@vitavision/ringgrid";
 
 await init();
 const targetJson = coded_hex_target_json(8.0, 15, 14, 4.8, 3.2, 1.152);
 
-const bundle = render_target_bundle_json(targetJson, JSON.stringify({
-  page: { size: { kind: "a4" }, orientation: "portrait", margin_mm: 10 },
+const bundle = render_target_bundle(targetJson, JSON.stringify({
+  page: { size: { kind: "a4" }, orientation: "landscape", margin_mm: 10 },
   include_scale_bar: true,
   png_dpi: 300,
 }));
@@ -248,7 +271,7 @@ the application's own line is the only one.
 
 ### Screen targets
 
-Use `render_fitted_screen_target_json` to fit rows and columns at a specified
+Use `render_fitted_screen_target` to fit rows and columns at a specified
 drawn marker diameter. Pass native `width_px` and `height_px`,
 `pixel_pitch_mm`, `marker_diameter_mm`, and optional `margin_px` (default 8).
 The returned `png_bytes` are for 1:1 display. Load `json_text` into the
@@ -300,7 +323,7 @@ The config JSON contains all tunable detection parameters. Key fields for common
 ```json
 {
   "scale": { "mode": "fixed", "diameter_min_px": 14.0, "diameter_max_px": 66.0 },
-  "circle_refinement": "ProjectiveCenter",
+  "circle_refinement": "projective_center",
   "self_undistort": null,
   "advanced": {
     "completion": { "enable": true, "reproj_gate_px": 3.0 },
@@ -312,4 +335,4 @@ The config JSON contains all tunable detection parameters. Key fields for common
 
 `scale` also takes `{"mode": "adaptive", "hint_diameter_px": null}` or
 `{"mode": "tiers", "tiers": [{"prior": {"diameter_min_px": 14.0, "diameter_max_px": 42.0}}, ...]}`.
-Use `default_config_json(board_json)` to get the full config with all defaults, then modify the fields you need. Pass partial JSON to `with_config()` or `update_config()` to change only specific fields.
+Use `default_config_json(target_json)` to get the full config with all defaults, then modify the fields you need. Pass partial JSON to `with_config()` or `update_config()` to change only specific fields.

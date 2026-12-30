@@ -235,6 +235,13 @@ Features of the `ringgrid` crate that matter for checks:
   `-p ringgrid` alone: `cargo test --release -p ringgrid --test
   golden_entry_points` checks it against the same snapshots, as CI does.
 
+**JPEG decoding.** The CLIs and the Python package read JPEGs through
+`zune-jpeg`, and a decoder that differs by one grey level moves detection
+results at the limit (steep tilt, rings cut by the border). The lockfiles
+therefore need `zune-jpeg` 0.5.19 or later: it decodes grey JPEGs
+bit-identically to libjpeg-turbo, 0.5.15 is one level off in 0.4 % of the
+pixels. Compare a new version with Pillow before taking it.
+
 **Maintainability guardrails** (`tools/ci/maintainability_guardrails.py`):
 `--check static` (no new `allow(dead_code)` or
 `allow(clippy::too_many_arguments)`, no new oversized functions in the hot

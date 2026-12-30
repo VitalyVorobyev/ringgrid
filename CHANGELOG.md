@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- JPEG images are decoded exactly as libjpeg-turbo decodes them, in the Python
+  wheels, the C library and `--locked` CLI builds too. Some pixels change by one
+  grey level, so results on JPEGs can move slightly.
+
 ### Fixed
 
 - Plain boards anchor when one origin dot lies beside a glare. A clearly visible

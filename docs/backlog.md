@@ -156,6 +156,15 @@ goes to `CHANGELOG.md`, and a measured negative result to
 
 ## Photometric centres
 
+- `ALGO-045` · P1 — **Joint rim fit for markers the photometric fit rejects.**
+  With `Photometric`, a marker whose fit is rejected keeps the balanced conic
+  seed; the joint rim fit runs only in the `ProjectiveCenter` mode. These few
+  markers (4–20 of about 4,500 on the distorted and pinhole boards) have
+  0.15–0.71 px RMS where the joint fit has 0.09–0.12 px on the same rings, and
+  they dominate the method's RMS. Run the joint fit on them, or on every marker
+  as the photometric start. Evidence:
+  [joint rims](studies/joint-rims.md#against-the-photometric-fit).
+
 - `ALGO-043` · P3 — **Adaptive join judges reportability before the
   photometric stage.** The anchored-candidate join in adaptive selection swaps
   markers in from other candidates by the pre-photometric checks; the

@@ -123,6 +123,10 @@ gradient, a glare blob, contrast 80 grey levels, noise σ = 2).
 | 1.5 | 0.037 / 0.055 | 0.013 / 0.022 |
 | 3.0 | 0.168 / 0.323 | 0.038 / 0.067 |
 
+Without glare the two methods have a similar RMS, and under lens distortion that
+is not modelled the default is the more accurate one: see
+[when photometric is worth it](https://vitalyvorobyev.github.io/ringgrid/book/photometric.html#when-it-is-worth-it).
+
 ![An enlarged coded and plain marker with fitted ellipses and the projective and photometric centres](book/src/assets/marker-zoom.png)
 
 ## Performance

@@ -115,7 +115,15 @@ class DetectionFrame(str, Enum):
 
 
 class CircleRefinementMethod(str, Enum):
-    """Center refinement method used after local fits."""
+    """How marker centres are corrected for perspective and blur.
+
+    - ``NONE``: no correction; centres are ellipse centres.
+    - ``PROJECTIVE_CENTER`` (default): estimated from both ellipses, then a
+      joint fit of both rims once the board homography is known.
+    - ``PHOTOMETRIC``: a fit of each marker's blurred print. The most precise
+      under blur, reports a covariance per centre, costs milliseconds per
+      marker.
+    """
 
     NONE = "none"
     PROJECTIVE_CENTER = "projective_center"

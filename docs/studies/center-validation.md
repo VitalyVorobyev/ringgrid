@@ -98,7 +98,9 @@ rows would confound estimator changes with which labels survived.
 ### Comparing the two output modes on identical markers
 
 Intersect the candidate projective and candidate photometric outputs using
-the same matcher and weighting. This asks how much accuracy the additional
+the same matcher and weighting. The projective rows stop at the seed; for the
+default detector see [joint fitting](joint-rims.md#against-the-photometric-fit).
+This asks how much accuracy the additional
 fit buys on rings that both modes return with the correct ID. The last
 column is the paired 95% interval for photometric minus projective RMS.
 

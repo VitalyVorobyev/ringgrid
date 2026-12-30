@@ -33,10 +33,11 @@ and a pair of ideal conics determines the true projected centre exactly, without
 camera intrinsics ([projective centre](math.md#projective-centre-recovery)).
 With a board homography the detector uses the plane's vanishing line to
 constrain a shared centre fitted to the brightness profiles of both rims.
-For defocused images an opt-in [photometric fit](photometric.md) of the whole
-blurred marker goes further: on blurred synthetic views it locates centres to
-0.008–0.038 px RMS at contrast 80 and blur σ 0.8–3 px, and it reports
-each centre's error covariance.
+On synthetic views with glare, at blur σ 0.8–1.5 px, it locates centres to
+0.02–0.04 px RMS. An opt-in [photometric fit](photometric.md) of the whole
+blurred marker goes further where glare or heavy blur disturb the rims
+(0.008–0.038 px on the same views up to σ 3 px, where the default reaches
+0.17 px), and it reports each centre's error covariance.
 
 **Identity without corners.** Coded rings carry one of 893 codewords (2180
 with the extended profile), readable at any in-plane rotation. Every ring,
@@ -48,7 +49,7 @@ cell is dropped rather than moved there.
 
 | | ringgrid | Checkerboard | ArUco / AprilTag |
 |---|---|---|---|
-| Centre from | ellipse fit to the whole ring, or a photometric fit | one saddle point | four contour corners |
+| Centre from | joint fit of both rims all the way round, or a photometric fit | one saddle point | four contour corners |
 | Identity | 16-sector code + lattice position | none (full board must be visible) | binary grid per marker |
 | Partial views | yes (coded and sparse targets, plain with dots) | no | yes |
 | Packing | dense hex or rect lattice | dense | white border per marker |

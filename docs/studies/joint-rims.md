@@ -102,6 +102,32 @@ supplied-camera RMS changes from .0223 to .0194. Tilt rows pool matches.
 In the supplied-camera sample, 20 rings exceed .1 px and the maximum
 is .208 px. The corresponding raw counts and maximum are 15 and .146 px.
 
+## Against the photometric fit
+
+Same images and matcher, one build, on the rings both methods return with the
+correct ID. RMS averages the three blur levels as above, the interval is
+photometric minus joint. The median covers accepted photometric fits only.
+
+| Lens | Camera | Common | Joint RMS | Photometric RMS | Δ RMS 95% interval | p95 joint / photometric | Median joint / photometric |
+|---|---|---:|---:|---:|---:|---:|---:|
+| Distorted | Raw | 4527 | .0268 | .0706 | [+.0283, +.0629] | .0451 / .0946 | .0124 / .0484 |
+| Distorted | Supplied | 4465 | .0274 | .0254 | [−.0100, +.0087] | .0438 / .0274 | .0123 / .0118 |
+| Distorted | Self | 4429 | .0266 | .0224 | [−.0077, −.0005] | .0447 / .0341 | .0125 / .0120 |
+| Pinhole | Raw | 4757 | .0281 | .0289 | [−.0122, +.0139] | .0479 / .0262 | .0127 / .0074 |
+| Pinhole | Supplied | 4635 | .0266 | .0216 | [−.0127, +.0055] | .0427 / .0241 | .0124 / .0072 |
+
+- **Rejected photometric fits dominate its RMS.** With a supplied camera on the
+  distorted set, 14 of 4,465 rings keep the balanced seed, at .242 px RMS
+  against .118 px for the joint fit on the same rings. Accepted fits alone
+  score .0171 against .0260. The photometric mode does not run the joint fit
+  (backlog `ALGO-045`).
+- **Without a lens model the photometric fit is biased by the distortion.** Its
+  RMS is .056 px already at σ 1, where the joint fit has .011.
+- Photometric detection returns more correct IDs (4,600 against 4,466 with a
+  supplied camera). No method returned a wrong ID.
+- These scenes have no glare. With a saturated glare blob the photometric fit is
+  2.5–4.4 times more accurate ([limits](#limits)).
+
 ## Runtime and real captures
 
 Apple M4 Pro, release build, fixed scale, 102 detections on
@@ -164,6 +190,8 @@ py=.venv/bin/python
 for set in lens pinhole; do
     "$py" tools/compare_center_accuracy.py "$d/$set/1" "$d/$set/2" "$d/$set/3" \
         --baseline "$base" --candidate "$fit" --methods projective-center --out "$d/$set-result"
+    "$py" tools/compare_center_accuracy.py "$d/$set/1" "$d/$set/2" "$d/$set/3" \
+        --across-methods --candidate "$fit" --out "$d/$set-methods"
 done
 "$py" tools/bench_center_methods.py "$base" "$fit" --pairs 30 --methods projective-center
 BLUR_BENCH_CONTRAST=80 cargo test --release -p ringgrid --test blur_center_accuracy -- --ignored --nocapture --test-threads 1 blur_center_benchmark

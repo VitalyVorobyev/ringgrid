@@ -7,7 +7,7 @@ board, fills in missed cells, and verifies the result against the lattice.
 Every target — coded, sparse, plain — runs the same stages; only the evidence
 that places the board differs.
 
-![The detection pipeline: proposal, outer estimate, outer fit, decode, inner fit, dedup and projective centre per marker; grid labeling, anchor and identify, completion, final homography and verify on the board; the opt-in photometric stage last](assets/pipeline-flow.svg)
+![The detection pipeline: proposal, outer estimate, outer fit, decode, inner fit, dedup and projective centre per marker; grid labeling, anchor and identify, completion, final homography and verify on the board; last the centre refinement, a joint fit of both rims by default or the opt-in photometric fit](assets/pipeline-flow.svg)
 
 ## Per-marker stages
 
@@ -44,11 +44,12 @@ duplicate decodes of one ID, are reduced to the highest-confidence one.
 
 **7. Projective centre.** The centre of the fitted outer ellipse is not the
 projected centre of the ring. From the inner and outer ellipses together the
-detector recovers the true projected centre
-([derivation](math.md#projective-centre-recovery)) and reports it as the
+detector estimates the projected centre
+([derivation](math.md#projective-centre-recovery)) and stores it as the
 marker's `center`, with `center_source.kind = "projective_center"`. A marker
 without an inner ellipse keeps the outer ellipse's centre (`outer_ellipse`).
-Each marker is corrected once.
+The board-level stages work with this estimate; stage 12 refines it once the
+board's pose is known.
 
 ## Board-level stages
 
@@ -90,12 +91,21 @@ so the check is safe on clean and distorted views alike. Completed rings are
 also held to the rings the detection labeled itself: one that lies nearer to
 another cell than to its own is removed unless those scatter as widely.
 
-**Photometric refinement (opt-in).** With
-`circle_refinement = Photometric`, a final stage fits each identified
-marker's blurred print and replaces its centre
-([Photometric Centre Refinement](photometric.md)). It runs once per detection
-call on the finished result, then the homography is refit from the refined
-centres and the verification runs on them.
+**12. Centre refinement.** The last stage runs once per detection call, on the
+finished result, and `circle_refinement` selects what it does. The homography
+is refit from the refined centres.
+
+- `ProjectiveCenter` (default): a **joint fit of both rims**. The homography
+  gives the board's vanishing line, and with it the offset between each rim's
+  ellipse centre and the marker's true centre. The detector moves one common
+  centre until the image brightness on opposite sides of both rims agrees
+  ([joint fit](math.md#projective-centre-recovery)). It adds about
+  half a millisecond for 100 markers. A marker whose fit lacks support keeps its estimate
+  from stage 7, and so does every marker of a result without a homography.
+- `Photometric` (opt-in): fits a model of each identified marker's blurred
+  print ([Photometric Centre Refinement](photometric.md)). The verification
+  then runs on the refined centres.
+- `None`: no correction in stage 7 or here; centres are ellipse centres.
 
 ## When there is no labelled board
 

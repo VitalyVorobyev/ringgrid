@@ -11,6 +11,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Detection is faster, above all on large images and with a lens model. On an
+  Apple M4 Pro with 12 threads, 0.20.4 against this version:
+
+  | | 0.20.4 | now |
+  |---|---:|---:|
+  | 720×540, single pass | 27.6 ms | 13.4 ms |
+  | 720×540, adaptive | 40 ms | 30 ms |
+  | 4096×3000, single pass | 330 ms | 124 ms |
+  | 4096×3000, adaptive | 5.8 s | 1.4 s |
+  | camera model, 720×540 | 84 ms | 30 ms |
+  | self-undistort, 720×540 | 159 ms | 30 ms |
+
+  Proposals are fitted in parallel (cargo feature `parallel`), and radsym 0.9
+  votes large images in cache-sized tiles. On synthetic views the counts of wrong
+  IDs, positions and centres are unchanged; single weak rings can appear or
+  disappear.
+- Adaptive detection of a 12-megapixel image needs about 2.0 GB of memory at its
+  peak instead of 1.3 GB.
+- `DivisionModel::distort_point` computes the exact inverse. The previous
+  iteration could be more than 10 px off under strong distortion.
 - JPEG images are decoded exactly as libjpeg-turbo decodes them, in the Python
   wheels, the C library and `--locked` CLI builds too. Some pixels change by one
   grey level, so results on JPEGs can move slightly.

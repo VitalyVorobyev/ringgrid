@@ -48,72 +48,71 @@ pub(crate) fn apply_projective_centers(
         .max_correction_shift_px
         .unwrap_or(f64::from(config.marker_scale().nominal_diameter_px()));
 
-    let mut n_missing_conics = 0usize;
-    let mut n_solver_failed = 0usize;
-    let mut n_rejected_shift = 0usize;
-    let mut n_rejected_residual = 0usize;
-    let mut n_rejected_eig_sep = 0usize;
-    let mut n_applied = 0usize;
-
     let sampler = crate::ring::edge_sample::DistortionAwareSampler::new(gray, mapper);
-    for m in markers.iter_mut() {
+    let corrected = crate::parallel::map_ordered(markers, |m| {
         let (Some(inner), Some(outer)) = (m.ellipse_inner.as_ref(), m.ellipse_outer.as_ref())
         else {
-            n_missing_conics += 1;
-            continue;
+            return Err(Rejected::MissingConics);
         };
-
-        let center_before = m.center;
         let (inner, outer, blend) =
             crate::ring::rim_balance::refine(sampler, inner, outer, m.fit.outer_edge_width_px)
                 .unwrap_or((*inner, *outer, 0.0));
         let q_inner = Conic2D::from_ellipse(&inner).mat;
         let q_outer = Conic2D::from_ellipse(&outer).mat;
-        let Ok(res) = ring_center_projective_with_debug(&q_inner, &q_outer, opts) else {
-            n_solver_failed += 1;
-            continue;
-        };
+        let res = ring_center_projective_with_debug(&q_inner, &q_outer, opts)
+            .map_err(|_| Rejected::Solver)?;
 
-        if let Some(max_residual) = config.advanced.projective_center.max_selected_residual
+        let gates = &config.advanced.projective_center;
+        if let Some(max_residual) = gates.max_selected_residual
             && (!res.debug.selected_residual.is_finite()
                 || res.debug.selected_residual > max_residual)
         {
-            n_rejected_residual += 1;
-            continue;
+            return Err(Rejected::Residual);
         }
-
-        if let Some(min_sep) = config.advanced.projective_center.min_eig_separation
+        if let Some(min_sep) = gates.min_eig_separation
             && (!res.debug.selected_eig_separation.is_finite()
                 || res.debug.selected_eig_separation < min_sep)
         {
-            n_rejected_eig_sep += 1;
-            continue;
+            return Err(Rejected::EigSeparation);
         }
 
-        let center_projective = [
+        let center = [
             res.center.x + blend * (0.5 * (inner.cx + outer.cx) - res.center.x),
             res.center.y + blend * (0.5 * (inner.cy + outer.cy) - res.center.y),
         ];
-        let dx = center_projective[0] - center_before[0];
-        let dy = center_projective[1] - center_before[1];
-        let center_shift = (dx * dx + dy * dy).sqrt();
-        if !center_shift.is_finite() || center_shift > max_shift_px {
-            n_rejected_shift += 1;
-            continue;
+        let dx = center[0] - m.center[0];
+        let dy = center[1] - m.center[1];
+        let shift = (dx * dx + dy * dy).sqrt();
+        if !shift.is_finite() || shift > max_shift_px {
+            return Err(Rejected::Shift);
         }
+        Ok(center)
+    });
 
-        m.center = center_projective;
-        m.center_source = crate::detector::CenterSource::ProjectiveCenter;
-        n_applied += 1;
-    }
-
+    let count = |reason| corrected.iter().filter(|c| **c == Err(reason)).count();
     tracing::debug!(
-        applied = n_applied,
-        missing_conics = n_missing_conics,
-        solver_failed = n_solver_failed,
-        rejected_shift = n_rejected_shift,
-        rejected_residual = n_rejected_residual,
-        rejected_eig_sep = n_rejected_eig_sep,
+        applied = corrected.iter().filter(|c| c.is_ok()).count(),
+        missing_conics = count(Rejected::MissingConics),
+        solver_failed = count(Rejected::Solver),
+        rejected_shift = count(Rejected::Shift),
+        rejected_residual = count(Rejected::Residual),
+        rejected_eig_sep = count(Rejected::EigSeparation),
         "projective-center application summary",
     );
+    for (m, center) in markers.iter_mut().zip(corrected) {
+        if let Ok(center) = center {
+            m.center = center;
+            m.center_source = crate::detector::CenterSource::ProjectiveCenter;
+        }
+    }
+}
+
+/// Why a marker keeps its centre.
+#[derive(Clone, Copy, PartialEq)]
+enum Rejected {
+    MissingConics,
+    Solver,
+    Residual,
+    EigSeparation,
+    Shift,
 }

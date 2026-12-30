@@ -150,6 +150,12 @@ harness = false
 name = "detect_fixture"
 harness = false
 
+# Renders its scenes with the test support code.
+[[bench]]
+name = "detect_scenes"
+harness = false
+required-features = ["fs"]
+
 # Per-fit cost of the photometric centre fit on synthetic markers.
 [[bench]]
 name = "photometric_fit"

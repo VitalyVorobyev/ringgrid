@@ -31,6 +31,16 @@ struct CandidateProcessContext<'a> {
     source: DetectionSource,
 }
 
+/// What one proposal's fit led to, and the time its steps took (`None`: not
+/// attempted).
+struct CandidateOutcome {
+    result: Result<MarkerRecord, CandidateRejectReason>,
+    outer_fit: Option<Duration>,
+    inner_fit: Option<Duration>,
+    total: Duration,
+}
+
+/// Work summed over the candidates.
 #[derive(Default)]
 struct CandidateTimingStats {
     n_candidates: usize,
@@ -39,6 +49,17 @@ struct CandidateTimingStats {
     outer_fit: Duration,
     inner_fit: Duration,
     candidate_total: Duration,
+}
+
+impl CandidateTimingStats {
+    fn add(&mut self, outcome: &CandidateOutcome) {
+        self.n_candidates += 1;
+        self.n_outer_fit_attempted += usize::from(outcome.outer_fit.is_some());
+        self.n_inner_fit_attempted += usize::from(outcome.inner_fit.is_some());
+        self.outer_fit += outcome.outer_fit.unwrap_or_default();
+        self.inner_fit += outcome.inner_fit.unwrap_or_default();
+        self.candidate_total += outcome.total;
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -80,44 +101,54 @@ fn select_proposals_for_fit(
     proposals
 }
 
-fn process_candidate(
-    proposal: Proposal,
-    ctx: &CandidateProcessContext<'_>,
-    timing: &mut CandidateTimingStats,
-) -> Result<MarkerRecord, CandidateRejectReason> {
-    let Some(center_prior) = ctx.sampler.image_to_working_xy([proposal.x, proposal.y]) else {
-        return Err(CandidateRejectReason::ProposalUnmappable);
-    };
+fn process_candidate(proposal: &Proposal, ctx: &CandidateProcessContext<'_>) -> CandidateOutcome {
+    let start = Instant::now();
+    let mut outer_fit = None;
+    let mut inner_fit = None;
+    let result = fit_candidate(proposal, ctx, &mut outer_fit, &mut inner_fit);
+    CandidateOutcome {
+        result,
+        outer_fit,
+        inner_fit,
+        total: start.elapsed(),
+    }
+}
 
-    timing.n_outer_fit_attempted += 1;
+fn fit_candidate(
+    proposal: &Proposal,
+    ctx: &CandidateProcessContext<'_>,
+    outer_fit: &mut Option<Duration>,
+    inner_fit: &mut Option<Duration>,
+) -> Result<MarkerRecord, CandidateRejectReason> {
+    let center_prior = ctx
+        .sampler
+        .image_to_working_xy([proposal.x, proposal.y])
+        .ok_or(CandidateRejectReason::ProposalUnmappable)?;
+
     let outer_fit_start = Instant::now();
-    let fit = match fit_outer_candidate_from_prior(
+    let fit = fit_outer_candidate_from_prior(
         ctx.gray,
         center_prior,
         ctx.config.marker_scale().nominal_outer_radius_px(),
         ctx.config,
         ctx.mapper,
-    ) {
-        Ok(v) => v,
-        Err(reject) => {
-            timing.outer_fit += outer_fit_start.elapsed();
-            tracing::trace!(
-                "outer fit rejected at proposal ({:.1},{:.1}): reason={} context={:?}",
-                proposal.x,
-                proposal.y,
-                reject.reason,
-                reject.context
-            );
-            return Err(CandidateRejectReason::OuterFit(reject.reason));
-        }
-    };
-    timing.outer_fit += outer_fit_start.elapsed();
+    );
+    *outer_fit = Some(outer_fit_start.elapsed());
+    let fit = fit.map_err(|reject| {
+        tracing::trace!(
+            "outer fit rejected at proposal ({:.1},{:.1}): reason={} context={:?}",
+            proposal.x,
+            proposal.y,
+            reject.reason,
+            reject.context
+        );
+        CandidateRejectReason::OuterFit(reject.reason)
+    })?;
 
     // Inner fit + metrics + confidence + record assembly.
-    timing.n_inner_fit_attempted += 1;
     let inner_fit_start = Instant::now();
     let marker = marker_from_outer_fit(ctx.gray, fit, ctx.config, ctx.mapper);
-    timing.inner_fit += inner_fit_start.elapsed();
+    *inner_fit = Some(inner_fit_start.elapsed());
     if ctx.config.advanced.inner_fit.require_inner_fit && marker.ellipse_inner.is_none() {
         return Err(CandidateRejectReason::InnerFitRequired);
     }
@@ -163,14 +194,12 @@ pub(super) fn run(
     let mut markers: Vec<MarkerRecord> = Vec::new();
     let mut reject_reasons: HashMap<CandidateRejectReason, usize> = HashMap::new();
     let mut timing = CandidateTimingStats::default();
-    for proposal in proposals {
-        timing.n_candidates += 1;
-        let candidate_start = Instant::now();
-        match process_candidate(proposal, &ctx, &mut timing) {
+    for outcome in crate::parallel::map_ordered(&proposals, |p| process_candidate(p, &ctx)) {
+        timing.add(&outcome);
+        match outcome.result {
             Ok(marker) => markers.push(marker),
             Err(reason) => *reject_reasons.entry(reason).or_insert(0) += 1,
         }
-        timing.candidate_total += candidate_start.elapsed();
     }
     if !reject_reasons.is_empty() {
         let mut summary: Vec<(CandidateRejectReason, usize)> = reject_reasons.into_iter().collect();

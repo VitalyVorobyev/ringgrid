@@ -24,7 +24,9 @@ pub(crate) fn median_neighbor_outer_radius_px(
     exclude_idx: Option<usize>,
     min_neighbors: usize,
 ) -> Option<f64> {
-    let mut candidates: Vec<(f64, f64)> = Vec::new();
+    let k = k.max(1);
+    // The `k` nearest so far, nearest first; equidistant ones in marker order.
+    let mut nearest: Vec<(f64, f64)> = Vec::with_capacity(k.min(markers.len()) + 1);
     for (j, m) in markers.iter().enumerate() {
         if Some(j) == exclude_idx {
             continue;
@@ -35,18 +37,18 @@ pub(crate) fn median_neighbor_outer_radius_px(
         let dx = m.center[0] - center[0];
         let dy = m.center[1] - center[1];
         let d2 = dx * dx + dy * dy;
-        if d2.is_finite() {
-            candidates.push((d2, e.mean_axis()));
+        if !d2.is_finite() || (nearest.len() == k && d2 >= nearest[k - 1].0) {
+            continue;
         }
+        let at = nearest.partition_point(|n| n.0 <= d2);
+        nearest.insert(at, (d2, e.mean_axis()));
+        nearest.truncate(k);
     }
-    // Stable sort keeps equidistant candidates in marker order (deterministic).
-    candidates.sort_by(|a, b| a.0.total_cmp(&b.0));
-    candidates.truncate(k.max(1));
-    if candidates.len() < min_neighbors.max(1) {
+    if nearest.len() < min_neighbors.max(1) {
         return None;
     }
 
-    let mut radii: Vec<f64> = candidates.into_iter().map(|(_, r)| r).collect();
+    let mut radii: Vec<f64> = nearest.into_iter().map(|(_, r)| r).collect();
     radii.sort_by(|a, b| a.total_cmp(b));
     let mid = radii.len() / 2;
     Some(if radii.len().is_multiple_of(2) {
@@ -88,6 +90,23 @@ mod tests {
         let med = median_neighbor_outer_radius_px([0.0, 0.0], &markers, 4, Some(0), 1)
             .expect("median exists");
         assert!((med - 13.0).abs() < 1e-12, "median {med}");
+    }
+
+    /// Equidistant markers beyond the `k`-th are left out in marker order.
+    #[test]
+    fn ties_are_broken_by_marker_order() {
+        let markers = vec![
+            marker_at(0.0, 3.0, 40.0),
+            marker_at(2.0, 0.0, 10.0),
+            marker_at(0.0, 2.0, 20.0),
+            marker_at(-2.0, 0.0, 30.0),
+            marker_at(1.0, 0.0, 11.0),
+        ];
+        let median = |k| median_neighbor_outer_radius_px([0.0, 0.0], &markers, k, None, 1);
+        assert_eq!(median(1), Some(11.0));
+        assert_eq!(median(3), Some(11.0));
+        assert_eq!(median(4), Some(15.5));
+        assert_eq!(median(9), Some(20.0));
     }
 
     #[test]

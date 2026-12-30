@@ -450,11 +450,31 @@ fn target_schema_rejects_invalid_documents() {
             }),
         ),
         (
+            "misspelled coding key",
+            mutate(&|d| d["coding"]["code_perod"] = json!(2)),
+        ),
+        (
+            "coded key on a plain coding",
+            mutate(&|d| d["coding"] = json!({ "kind": "plain", "code_period": 2 })),
+        ),
+        (
+            "ring width under marker",
+            mutate(&|d| d["marker"]["ring_width_mm"] = json!(1.0)),
+        ),
+        (
+            "more rows than a target may have cells",
+            mutate(&|d| d["lattice"]["rows"] = json!(1_000_000)),
+        ),
+        (
             "fiducials with stored dots",
             mutate(&|d| d["fiducials"] = json!({ "dot_radius_mm": 1.0, "dots_mm": [[0.0, 0.0]] })),
         ),
     ] {
         assert_invalid(&v, &doc, what);
+        assert!(
+            TargetLayout::from_json_str(&doc.to_string()).is_err(),
+            "the library must reject it too: {what}"
+        );
     }
 }
 
@@ -513,6 +533,11 @@ fn render_options_schema_rejects_invalid_documents() {
     let v = render_validator();
     for (what, doc) in [
         ("unknown field", json!({ "dpi": 300 })),
+        ("misspelled margin", json!({ "page": { "margin": 10 } })),
+        (
+            "dimensions on a named size",
+            json!({ "page": { "size": { "kind": "a4", "width_mm": 300.0 } } }),
+        ),
         ("zero dpi", json!({ "png_dpi": 0 })),
         ("negative dpi", json!({ "png_dpi": -300.0 })),
         ("negative margin", json!({ "page": { "margin_mm": -1.0 } })),

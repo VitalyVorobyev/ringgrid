@@ -4,15 +4,22 @@ use projective_grid::{Coord, LatticeKind};
 
 use super::error::TargetValidationError;
 
+/// Most cells a target may have, checked before any cell is generated: the
+/// dimensions come from files, and every cell costs memory, rendering time and
+/// a share of the quadratic symmetry checks. 128 × 128, several times the
+/// largest boards in use.
+pub(crate) const MAX_TARGET_CELLS: usize = 16_384;
+
 /// Hex-lattice geometry: axial rows alternating between long and short rows.
 #[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
 #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
 pub struct HexGeometry {
-    /// Number of marker rows (at least 1).
-    #[cfg_attr(feature = "schemars", schemars(range(min = 1)))]
+    /// Number of marker rows (at least 1). A target has at most 16 384 cells.
+    #[cfg_attr(feature = "schemars", schemars(range(min = 1, max = MAX_TARGET_CELLS)))]
     pub rows: usize,
     /// Number of columns in the longest (even-offset) rows; at least 1, and at least 2 when `rows` > 1.
-    #[cfg_attr(feature = "schemars", schemars(range(min = 1)))]
+    #[cfg_attr(feature = "schemars", schemars(range(min = 1, max = MAX_TARGET_CELLS)))]
     pub long_row_cols: usize,
     /// Axial lattice pitch in millimeters, greater than 0. The nearest-neighbor center distance is `pitch_mm * sqrt(3)`.
     #[cfg_attr(feature = "schemars", schemars(extend("exclusiveMinimum" = 0, "x-unit" = "mm")))]
@@ -22,12 +29,13 @@ pub struct HexGeometry {
 /// Rectangular (square-lattice) geometry: `rows × cols` cells at uniform pitch.
 #[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
 #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
 pub struct RectGeometry {
-    /// Number of marker rows (at least 1).
-    #[cfg_attr(feature = "schemars", schemars(range(min = 1)))]
+    /// Number of marker rows (at least 1). A target has at most 16 384 cells.
+    #[cfg_attr(feature = "schemars", schemars(range(min = 1, max = MAX_TARGET_CELLS)))]
     pub rows: usize,
     /// Number of marker columns (at least 1).
-    #[cfg_attr(feature = "schemars", schemars(range(min = 1)))]
+    #[cfg_attr(feature = "schemars", schemars(range(min = 1, max = MAX_TARGET_CELLS)))]
     pub cols: usize,
     /// Center-to-center spacing between adjacent markers in millimeters, greater than 0.
     #[cfg_attr(feature = "schemars", schemars(extend("exclusiveMinimum" = 0, "x-unit" = "mm")))]
@@ -37,7 +45,7 @@ pub struct RectGeometry {
 /// Lattice arrangement of marker cells.
 #[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
 #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
-#[serde(tag = "kind", rename_all = "snake_case")]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 #[non_exhaustive]
 pub enum LatticeGeometry {
     /// Hexagonal lattice (axial rows with alternating long/short rows).
@@ -136,10 +144,44 @@ impl LatticeGeometry {
                 }
             }
         }
+        if self.n_cells().is_none_or(|n| n > MAX_TARGET_CELLS) {
+            let [rows, cols] = self.dimensions();
+            return Err(TargetValidationError::TooManyCells {
+                rows,
+                cols,
+                max_cells: MAX_TARGET_CELLS,
+            });
+        }
         Ok(())
     }
 
-    /// Generate cell coordinates and positions in generation order.
+    /// `[rows, columns]`, columns counted along the longest row.
+    pub(crate) fn dimensions(&self) -> [usize; 2] {
+        match *self {
+            Self::Hex(h) => [h.rows, h.long_row_cols],
+            Self::Rect(r) => [r.rows, r.cols],
+        }
+    }
+
+    /// Number of cells [`generate_cells`](Self::generate_cells) produces,
+    /// computed without generating them; `None` when it overflows `usize`.
+    pub(crate) fn n_cells(&self) -> Option<usize> {
+        let [rows, cols] = self.dimensions();
+        let slots = rows.checked_mul(cols)?;
+        match self {
+            Self::Hex(_) if rows > 1 && cols > 0 => {
+                // Every other row is one cell short. With an odd row count one
+                // row is left unpaired, short when the first row is.
+                let first_is_short = (cols - 1) % 2 != (rows / 2) % 2;
+                Some(slots - rows / 2 - usize::from(rows % 2 == 1 && first_is_short))
+            }
+            _ => Some(slots),
+        }
+    }
+
+    /// Generate cell coordinates and positions in generation order. The
+    /// geometry must have passed [`validate`](Self::validate), which bounds
+    /// the cell count.
     ///
     /// The first generated cell is normalized to `[0, 0]` mm; downstream
     /// consumers (homography, ID assignment) rely on this anchoring.
@@ -346,6 +388,69 @@ pub(crate) fn point_set_invariant_under(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn n_cells_matches_the_generated_cells() {
+        for rows in 1..=9 {
+            for cols in 1..=9 {
+                let hex = LatticeGeometry::Hex(HexGeometry {
+                    rows,
+                    long_row_cols: cols,
+                    pitch_mm: 8.0,
+                });
+                let rect = LatticeGeometry::Rect(RectGeometry {
+                    rows,
+                    cols,
+                    pitch_mm: 8.0,
+                });
+                for lattice in [hex, rect] {
+                    if lattice.validate().is_ok() {
+                        let cells = lattice.generate_cells().expect("valid geometry");
+                        assert_eq!(lattice.n_cells(), Some(cells.len()), "{lattice:?}");
+                    }
+                }
+            }
+        }
+    }
+
+    /// Oversized dimensions are a typed error, before anything is allocated
+    /// and without overflowing.
+    #[test]
+    fn oversized_boards_are_rejected_before_generation() {
+        for (rows, cols) in [
+            (130, 128),
+            (1, MAX_TARGET_CELLS + 1),
+            (1_000_000, 1_000_000),
+            (usize::MAX, usize::MAX),
+            (usize::MAX, 2),
+        ] {
+            let hex = LatticeGeometry::Hex(HexGeometry {
+                rows,
+                long_row_cols: cols,
+                pitch_mm: 8.0,
+            });
+            let rect = LatticeGeometry::Rect(RectGeometry {
+                rows,
+                cols,
+                pitch_mm: 8.0,
+            });
+            for lattice in [hex, rect] {
+                assert!(
+                    matches!(
+                        lattice.validate(),
+                        Err(TargetValidationError::TooManyCells { .. })
+                    ),
+                    "{lattice:?}"
+                );
+            }
+        }
+        let largest = LatticeGeometry::Rect(RectGeometry {
+            rows: 128,
+            cols: 128,
+            pitch_mm: 8.0,
+        });
+        assert!(largest.validate().is_ok());
+    }
 
     #[test]
     fn cell_distance_counts_lattice_steps() {

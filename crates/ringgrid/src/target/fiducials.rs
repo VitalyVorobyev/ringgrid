@@ -4,6 +4,7 @@ use projective_grid::Coord;
 
 use super::error::TargetValidationError;
 use super::lattice::{LatticeGeometry, point_set_invariant_under, rotational_symmetries};
+use super::layout::validate_marker_spacing;
 use super::ring::{MarkerCoding, RingGeometry};
 
 /// Filled circular dots that define the target's origin and orientation.
@@ -12,9 +13,7 @@ use super::ring::{MarkerCoding, RingGeometry};
 /// lattice around cell `(0, 0)`. **Only the dot size is stored** — the
 /// positions are derived from the lattice and read back via
 /// [`TargetLayout::fiducial_dots_mm`](crate::TargetLayout::fiducial_dots_mm),
-/// so they cannot go stale when the target's dimensions change. (Before schema
-/// v6 this type carried absolute `dots_mm` coordinates, which silently
-/// remained "valid" when copied onto a board they no longer fit.)
+/// so they cannot go stale when the target's dimensions change.
 ///
 /// The derived pattern breaks every rotational symmetry of the cell lattice, so
 /// a detector can resolve board orientation uniquely. Reflections need not be
@@ -46,14 +45,21 @@ impl OriginFiducials {
     ///
     /// # Errors
     ///
-    /// Returns [`TargetValidationError::AutoFiducialsDoNotFit`] when the markers
-    /// are packed too tightly to admit a dot in the gaps, or propagates a
-    /// placement failure for a board too small to hold the triad.
+    /// Every geometry error [`TargetLayout::new`](crate::TargetLayout::new)
+    /// reports for the lattice and the marker, then
+    /// [`TargetValidationError::OriginDotsOutsideBoard`] for a board too small
+    /// to hold the triad. Markers that pass always leave room for a dot.
     pub fn auto(
         lattice: &LatticeGeometry,
         marker: RingGeometry,
         coding: &MarkerCoding,
     ) -> Result<Self, TargetValidationError> {
+        // Place dots on a valid geometry only, so a bad one reports its own
+        // error rather than a placement failure derived from it.
+        lattice.validate()?;
+        marker.validate()?;
+        validate_marker_spacing(lattice, &marker, coding)?;
+
         let raw = lattice.generate_cells()?;
         let positions: Vec<[f32; 2]> = raw.iter().map(|(_, xy)| *xy).collect();
         let outer_draw = coding.outer_draw_radius_mm(&marker);
@@ -67,15 +73,12 @@ impl OriginFiducials {
             .map(|&d| nearest_cell_distance([f64::from(d[0]), f64::from(d[1])], &positions))
             .fold(f64::INFINITY, f64::min);
 
-        // Largest dot that still clears every marker, with a small safety margin.
+        // Largest dot that still clears every marker, with a small safety
+        // margin. Always positive: the gaps are `pitch/√2` (rect) or `pitch`
+        // (hex) from the nearest cells, and markers that do not touch reach
+        // less than `pitch/2` or `pitch·√3/2`.
         let margin = 0.02 * pitch;
         let max_fit = clearance - f64::from(outer_draw) - margin;
-        if max_fit <= 0.0 {
-            return Err(TargetValidationError::AutoFiducialsDoNotFit {
-                pitch_mm: lattice.pitch_mm(),
-                max_dot_radius_mm: max_fit as f32,
-            });
-        }
         // Prefer a legible dot (~0.1 pitch), never exceeding the gap.
         let dot_radius_mm = (0.1 * pitch).min(0.6 * max_fit) as f32;
 
@@ -355,19 +358,28 @@ mod tests {
     }
 
     #[test]
-    fn auto_rejects_markers_too_large_for_gaps() {
-        // Outer radius near the packing limit leaves no room for a dot.
-        let lattice = LatticeGeometry::Rect(RectGeometry {
-            rows: 4,
-            cols: 4,
-            pitch_mm: 10.0,
+    fn auto_fits_a_dot_between_nearly_touching_markers() {
+        let pitch_mm = 10.0;
+        let rect = LatticeGeometry::Rect(RectGeometry {
+            rows: 5,
+            cols: 5,
+            pitch_mm,
         });
-        // pitch/√2 ≈ 7.07 gap clearance; a 6.9 mm outer radius overruns it.
-        let (marker, coding) = plain(6.9, 2.0);
-        assert!(matches!(
-            OriginFiducials::auto(&lattice, marker, &coding),
-            Err(TargetValidationError::AutoFiducialsDoNotFit { .. })
-        ));
+        let hex = LatticeGeometry::Hex(HexGeometry {
+            rows: 5,
+            long_row_cols: 5,
+            pitch_mm,
+        });
+        for lattice in [rect, hex] {
+            let (marker, coding) = plain(0.4999 * lattice.min_center_spacing_mm(), 2.0);
+            assert_auto_breaks_symmetry(lattice, marker, coding);
+            // Touching markers are reported as such.
+            let (marker, coding) = plain(0.5 * lattice.min_center_spacing_mm(), 2.0);
+            assert!(matches!(
+                OriginFiducials::auto(&lattice, marker, &coding),
+                Err(TargetValidationError::OuterDiameterExceedsMinCenterSpacing { .. })
+            ));
+        }
     }
 
     /// A board too small to hold the triad fails loudly rather than placing

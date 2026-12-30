@@ -15,96 +15,76 @@
         }
       ]
     },
-    "CodedRingSpec": {
-      "description": "Parameters of the 16-sector coded ring style; build one with\n`new` and the `with_*` setters.",
-      "properties": {
-        "code_period": {
-          "description": "Code period `k`, at least 1: which cells carry a code.\n\nA cell is coded when both of its lattice coordinates differ from the\nfirst generated cell's by a multiple of `k` (axial `(q, r)` on hex,\n`(col, row)` on rect). The coded cells form the same lattice scaled by\n`k` — `1/k²` of the cells — so every lattice symmetry about a coded cell\nmaps coded cells to coded cells. Every other cell is a plain ring with\nthe coded marker's footprint: the gap between the two rings, code band\nincluded, is inked in, so all markers share one hole edge and one outer\nedge.\n\n`1` (the default) codes every cell. Omitted from serialized specs when\nit is `1`, so targets written before this field existed keep their\nexact JSON.",
-          "minimum": 1,
-          "type": "integer"
-        },
-        "codebook_profile": {
-          "$ref": "#/$defs/CodebookProfile",
-          "description": "Embedded codeword table these markers are drawn from.\n\nA property of the printed target, not of a rendering or a detector run:\na target printed from one profile can only be decoded against the same\none. Detection derives its profile from here, so the two cannot drift.\n\nDefaults to `CodebookProfile::Base`, the 893-word table, which is what\nevery target predating this field used. Omitted from serialized specs\nwhen it is `Base`, so targets written before this field existed keep\ntheir exact JSON."
-        },
-        "id_assignment": {
-          "description": "Optional optimized codebook-ID assignment. When present,\n`id_assignment[i]` is the codebook ID of the i-th **coded** cell in\ngeneration order (with the default `code_period` of 1, every cell).\nWhen absent, IDs are assigned sequentially (0, 1, 2, ...) in the same\norder.",
-          "items": {
-            "minimum": 0,
-            "type": "integer"
-          },
-          "type": [
-            "array",
-            "null"
-          ]
-        },
-        "ring_width_mm": {
-          "description": "Stroke width of the inner and outer rings in millimeters, greater than 0.",
-          "exclusiveMinimum": 0,
-          "type": "number",
-          "x-unit": "mm"
-        }
-      },
-      "required": [
-        "ring_width_mm"
-      ],
-      "type": "object"
-    },
-    "HexGeometry": {
-      "description": "Hex-lattice geometry: axial rows alternating between long and short rows.",
-      "properties": {
-        "long_row_cols": {
-          "description": "Number of columns in the longest (even-offset) rows; at least 1, and at least 2 when `rows` > 1.",
-          "minimum": 1,
-          "type": "integer"
-        },
-        "pitch_mm": {
-          "description": "Axial lattice pitch in millimeters, greater than 0. The nearest-neighbor center distance is `pitch_mm * sqrt(3)`.",
-          "exclusiveMinimum": 0,
-          "type": "number",
-          "x-unit": "mm"
-        },
-        "rows": {
-          "description": "Number of marker rows (at least 1).",
-          "minimum": 1,
-          "type": "integer"
-        }
-      },
-      "required": [
-        "rows",
-        "long_row_cols",
-        "pitch_mm"
-      ],
-      "type": "object"
-    },
     "LatticeGeometry": {
       "description": "Lattice arrangement of marker cells.",
       "oneOf": [
         {
-          "$ref": "#/$defs/HexGeometry",
+          "additionalProperties": false,
           "description": "Hexagonal lattice (axial rows with alternating long/short rows).",
           "properties": {
             "kind": {
               "const": "hex",
               "type": "string"
+            },
+            "long_row_cols": {
+              "description": "Number of columns in the longest (even-offset) rows; at least 1, and at least 2 when `rows` > 1.",
+              "maximum": 16384,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "pitch_mm": {
+              "description": "Axial lattice pitch in millimeters, greater than 0. The nearest-neighbor center distance is `pitch_mm * sqrt(3)`.",
+              "exclusiveMinimum": 0,
+              "type": "number",
+              "x-unit": "mm"
+            },
+            "rows": {
+              "description": "Number of marker rows (at least 1). A target has at most 16 384 cells.",
+              "maximum": 16384,
+              "minimum": 1,
+              "type": "integer"
             }
           },
           "required": [
-            "kind"
+            "kind",
+            "rows",
+            "long_row_cols",
+            "pitch_mm"
           ],
           "type": "object"
         },
         {
-          "$ref": "#/$defs/RectGeometry",
+          "additionalProperties": false,
           "description": "Rectangular lattice (`rows × cols` grid).",
           "properties": {
+            "cols": {
+              "description": "Number of marker columns (at least 1).",
+              "maximum": 16384,
+              "minimum": 1,
+              "type": "integer"
+            },
             "kind": {
               "const": "rect",
               "type": "string"
+            },
+            "pitch_mm": {
+              "description": "Center-to-center spacing between adjacent markers in millimeters, greater than 0.",
+              "exclusiveMinimum": 0,
+              "type": "number",
+              "x-unit": "mm"
+            },
+            "rows": {
+              "description": "Number of marker rows (at least 1). A target has at most 16 384 cells.",
+              "maximum": 16384,
+              "minimum": 1,
+              "type": "integer"
             }
           },
           "required": [
-            "kind"
+            "kind",
+            "rows",
+            "cols",
+            "pitch_mm"
           ],
           "type": "object"
         }
@@ -114,20 +94,48 @@
       "description": "Marker coding style: how (and whether) markers encode their identity.",
       "oneOf": [
         {
-          "$ref": "#/$defs/CodedRingSpec",
+          "additionalProperties": false,
           "description": "Two stroked rings with a 16-sector code band between them, on every\ncell or — with `CodedRingSpec::code_period` above 1 — on a periodic\nsublattice, the remaining cells being plain rings of the same footprint.",
           "properties": {
+            "code_period": {
+              "description": "Code period `k`, at least 1: which cells carry a code.\n\nA cell is coded when both of its lattice coordinates differ from the\nfirst generated cell's by a multiple of `k` (axial `(q, r)` on hex,\n`(col, row)` on rect). The coded cells form the same lattice scaled by\n`k` — `1/k²` of the cells — so every lattice symmetry about a coded cell\nmaps coded cells to coded cells. Every other cell is a plain ring with\nthe coded marker's footprint: the gap between the two rings, code band\nincluded, is inked in, so all markers share one hole edge and one outer\nedge.\n\n`1` (the default) codes every cell, and is omitted from serialized\nspecs.",
+              "minimum": 1,
+              "type": "integer"
+            },
+            "codebook_profile": {
+              "$ref": "#/$defs/CodebookProfile",
+              "description": "Embedded codeword table these markers are drawn from.\n\nA property of the printed target, not of a rendering or a detector run:\na target printed from one profile can only be decoded against the same\none. Detection derives its profile from here, so the two cannot drift.\n\nDefaults to `CodebookProfile::Base`, the 893-word table, and is\nomitted from serialized specs when it is `Base`."
+            },
+            "id_assignment": {
+              "description": "Optional optimized codebook-ID assignment. When present,\n`id_assignment[i]` is the codebook ID of the i-th **coded** cell in\ngeneration order (with the default `code_period` of 1, every cell).\nWhen absent, IDs are assigned sequentially (0, 1, 2, ...) in the same\norder.",
+              "items": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "type": [
+                "array",
+                "null"
+              ]
+            },
             "kind": {
               "const": "coded16",
               "type": "string"
+            },
+            "ring_width_mm": {
+              "description": "Stroke width of the inner and outer rings in millimeters, greater than 0.",
+              "exclusiveMinimum": 0,
+              "type": "number",
+              "x-unit": "mm"
             }
           },
           "required": [
-            "kind"
+            "kind",
+            "ring_width_mm"
           ],
           "type": "object"
         },
         {
+          "additionalProperties": false,
           "description": "A plain filled annulus between the inner and outer radii; markers\ncarry no identity and are labeled by lattice position instead.",
           "properties": {
             "kind": {
@@ -144,7 +152,7 @@
     },
     "OriginFiducials": {
       "additionalProperties": false,
-      "description": "Filled circular dots that define the target's origin and orientation.\n\nDots are printed dark on the white background, in the gaps of the marker\nlattice around cell `(0, 0)`. **Only the dot size is stored** — the\npositions are derived from the lattice and read back via\n`TargetLayout::fiducial_dots_mm`,\nso they cannot go stale when the target's dimensions change. (Before schema\nv6 this type carried absolute `dots_mm` coordinates, which silently\nremained \"valid\" when copied onto a board they no longer fit.)\n\nThe derived pattern breaks every rotational symmetry of the cell lattice, so\na detector can resolve board orientation uniquely. Reflections need not be\nbroken: an opaque planar target always maps to the image through an\norientation-preserving homography.",
+      "description": "Filled circular dots that define the target's origin and orientation.\n\nDots are printed dark on the white background, in the gaps of the marker\nlattice around cell `(0, 0)`. **Only the dot size is stored** — the\npositions are derived from the lattice and read back via\n`TargetLayout::fiducial_dots_mm`,\nso they cannot go stale when the target's dimensions change.\n\nThe derived pattern breaks every rotational symmetry of the cell lattice, so\na detector can resolve board orientation uniquely. Reflections need not be\nbroken: an opaque planar target always maps to the image through an\norientation-preserving homography.",
       "properties": {
         "dot_radius_mm": {
           "description": "Dot radius in millimeters, greater than 0.",
@@ -158,34 +166,8 @@
       ],
       "type": "object"
     },
-    "RectGeometry": {
-      "description": "Rectangular (square-lattice) geometry: `rows × cols` cells at uniform pitch.",
-      "properties": {
-        "cols": {
-          "description": "Number of marker columns (at least 1).",
-          "minimum": 1,
-          "type": "integer"
-        },
-        "pitch_mm": {
-          "description": "Center-to-center spacing between adjacent markers in millimeters, greater than 0.",
-          "exclusiveMinimum": 0,
-          "type": "number",
-          "x-unit": "mm"
-        },
-        "rows": {
-          "description": "Number of marker rows (at least 1).",
-          "minimum": 1,
-          "type": "integer"
-        }
-      },
-      "required": [
-        "rows",
-        "cols",
-        "pitch_mm"
-      ],
-      "type": "object"
-    },
     "RingGeometry": {
+      "additionalProperties": false,
       "description": "Ring radii shared by every marker on the target, in millimeters.\n\nFor `MarkerCoding::Coded16` markers these are the *centerline* radii of\nthe stroked outer and inner rings; for `MarkerCoding::Plain` markers they\nbound the filled annulus directly.",
       "properties": {
         "inner_radius_mm": {

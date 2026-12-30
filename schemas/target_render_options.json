@@ -19,6 +19,7 @@
       "description": "Physical page size for a printed target.",
       "oneOf": [
         {
+          "additionalProperties": false,
           "description": "A square page sized to the drawn content plus the margin.\n\nThe default, and the only size whose extent depends on the target: the\ncontent is fitted into a square box so a printed sheet can be rotated\nwithout changing which markers fit. `PageOrientation` does not apply.",
           "properties": {
             "kind": {
@@ -32,6 +33,7 @@
           "type": "object"
         },
         {
+          "additionalProperties": false,
           "description": "ISO A4: 210 × 297 mm in portrait.",
           "properties": {
             "kind": {
@@ -45,6 +47,7 @@
           "type": "object"
         },
         {
+          "additionalProperties": false,
           "description": "US Letter: 8.5 × 11 inches in portrait.",
           "properties": {
             "kind": {
@@ -58,6 +61,7 @@
           "type": "object"
         },
         {
+          "additionalProperties": false,
           "description": "An explicit size in millimeters, given in portrait.",
           "properties": {
             "height_mm": {
@@ -87,6 +91,7 @@
       ]
     },
     "PageSpec": {
+      "additionalProperties": false,
       "description": "Page size, orientation, and margin for a printed target.\n\nThe default is `PageSize::FitContent` with a zero margin — a square page\nsized exactly to the target.",
       "properties": {
         "margin_mm": {
@@ -134,7 +139,7 @@
     },
     "png_dpi": {
       "default": 300.0,
-      "description": "Raster density (dots per inch, greater than 0) used to convert millimeters into PNG pixels.\n\nAlso embedded in the encoded PNG as physical pixel dimensions (`pHYs`)\nso the file retains its intended print scale.",
+      "description": "Raster density (dots per inch, greater than 0) used to convert millimeters into PNG pixels.\n\nThe page may have at most 600 million pixels at this density, enough\nfor an A0 sheet at 600 dpi.\n\nAlso embedded in the encoded PNG as physical pixel dimensions (`pHYs`)\nso the file retains its intended print scale.",
       "exclusiveMinimum": 0,
       "type": "number",
       "x-unit": "dpi"

@@ -369,4 +369,31 @@ mod tests {
             assert_eq!(ids, reloaded_ids, "{path}: ids survive a round-trip");
         }
     }
+
+    /// A misspelled or misplaced key fails to load in every section, unit
+    /// codings included; it is never dropped.
+    #[test]
+    fn rejects_unknown_fields_in_every_section() {
+        let coded: serde_json::Value =
+            serde_json::from_str(&TargetLayout::default_hex().to_json_string()).expect("json");
+        let plain: serde_json::Value =
+            serde_json::from_str(&TargetLayout::rect_24x24().to_json_string()).expect("json");
+        for (base, section, key) in [
+            (&coded, "lattice", "cols"),
+            (&coded, "marker", "ring_width_mm"),
+            (&coded, "coding", "code_perod"),
+            (&plain, "lattice", "long_row_cols"),
+            (&plain, "coding", "code_period"),
+            (&plain, "fiducials", "dots_mm"),
+        ] {
+            assert!(TargetLayout::from_json_str(&base.to_string()).is_ok());
+            let mut doc = base.clone();
+            doc[section][key] = serde_json::json!(3);
+            let err = TargetLayout::from_json_str(&doc.to_string())
+                .err()
+                .unwrap_or_else(|| panic!("{section}.{key} must be rejected"))
+                .to_string();
+            assert!(err.contains(key), "names the key {section}.{key}: {err}");
+        }
+    }
 }

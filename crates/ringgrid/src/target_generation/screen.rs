@@ -3,15 +3,16 @@
 use super::{
     Codebook, board_bounds_mm, codeword_of, render_geometry, sector_is_white, target_codebook,
 };
+use crate::target::MAX_TARGET_CELLS;
 use crate::{HexGeometry, LatticeGeometry, MarkerCoding, RectGeometry, RingGeometry, TargetLayout};
 use image::GrayImage;
 use png::{BitDepth, ColorType, Encoder};
 use serde::{Deserialize, Serialize};
 use std::ops::Range;
 
-// Keep resource use bounded on native and WASM callers.
+// Keep resource use bounded on native and WASM callers; `MAX_TARGET_CELLS`
+// bounds the cells.
 const MAX_SCREEN_PIXELS: u64 = 32 * 1024 * 1024;
-const MAX_CELLS: usize = 16_384;
 const SAMPLES: i32 = 8;
 const WHITE: u8 = (SAMPLES * SAMPLES) as u8;
 
@@ -39,6 +40,7 @@ pub struct ScreenTargetOptions {
 
 impl ScreenTargetOptions {
     /// Set the native resolution, physical pixel pitch, and drawn diameter.
+    #[must_use]
     pub fn new(
         width_px: u32,
         height_px: u32,
@@ -252,6 +254,11 @@ impl TargetLayout {
     /// cell count at the requested drawn diameter. A screen pixel center is
     /// at its integer index. Board millimeters map to screen pixels by dividing
     /// by the physical pitch and adding `metadata.board_origin_px`.
+    ///
+    /// # Errors
+    ///
+    /// A [`ScreenTargetError`] naming the unusable option, a geometry of which
+    /// no two-dimensional grid fits, or a PNG encoding failure.
     pub fn render_fitted_screen_target(
         &self,
         options: &ScreenTargetOptions,
@@ -301,13 +308,6 @@ struct Fit {
     cols: usize,
 }
 
-fn dimensions(lattice: &LatticeGeometry) -> (usize, usize) {
-    match lattice {
-        LatticeGeometry::Hex(h) => (h.rows, h.long_row_cols),
-        LatticeGeometry::Rect(r) => (r.rows, r.cols),
-    }
-}
-
 struct FitGeometry {
     pitch: f32,
     ring: RingGeometry,
@@ -338,7 +338,7 @@ impl FitGeometry {
             });
         }
         let mut coding = template.coding().clone();
-        let mut cell_limit = MAX_CELLS;
+        let mut cell_limit = MAX_TARGET_CELLS;
         if let MarkerCoding::Coded16(spec) = &mut coding {
             spec.ring_width_mm = scaled(spec.ring_width_mm);
             if !spec.ring_width_mm.is_finite() || spec.ring_width_mm <= 0.0 {
@@ -381,16 +381,6 @@ impl FitGeometry {
                 cols,
                 pitch_mm: self.pitch,
             })
-        }
-    }
-
-    fn count(&self, rows: usize, cols: usize) -> usize {
-        // At most one unpaired row. Its length follows the canonical hex row parity.
-        if self.hex {
-            let first_is_short = (cols - 1) % 2 != (rows / 2) % 2;
-            rows * cols - rows / 2 - usize::from(rows % 2 == 1 && first_is_short)
-        } else {
-            rows * cols
         }
     }
 
@@ -450,10 +440,13 @@ fn fit(template: &TargetLayout, options: &ScreenTargetOptions) -> Result<Fit, Sc
             if !within_axis(cols, available[0], dx) {
                 continue;
             }
-            let count = geometry.count(rows, cols);
-            if count > geometry.cell_limit {
+            let Some(count) = geometry
+                .lattice(rows, cols)
+                .n_cells()
+                .filter(|&n| n <= geometry.cell_limit)
+            else {
                 continue;
-            }
+            };
             if best
                 .as_ref()
                 .is_some_and(|old| count < old.target.n_cells())
@@ -479,10 +472,10 @@ fn fit(template: &TargetLayout, options: &ScreenTargetOptions) -> Result<Fit, Sc
     if let MarkerCoding::Coded16(original) = template.coding()
         && original.id_assignment.is_some()
     {
-        let template_grid = dimensions(template.lattice());
-        if (best.rows, best.cols) != template_grid {
+        let template_grid = template.lattice().dimensions();
+        if [best.rows, best.cols] != template_grid {
             return Err(ScreenTargetError::ExplicitIds {
-                template_grid: [template_grid.0, template_grid.1],
+                template_grid,
                 fitted_grid: [best.rows, best.cols],
             });
         }

@@ -14,6 +14,7 @@ use std::ops::{Add, Sub};
 /// bound the filled annulus directly.
 #[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
 #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
 pub struct RingGeometry {
     /// Outer ring radius in millimeters, greater than 0 (centerline radius for coded markers).
     #[cfg_attr(feature = "schemars", schemars(extend("exclusiveMinimum" = 0, "x-unit" = "mm")))]
@@ -49,6 +50,7 @@ impl RingGeometry {
 /// [`new`](Self::new) and the `with_*` setters.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
 #[non_exhaustive]
 pub struct CodedRingSpec {
     /// Stroke width of the inner and outer rings in millimeters, greater than 0.
@@ -60,10 +62,8 @@ pub struct CodedRingSpec {
     /// a target printed from one profile can only be decoded against the same
     /// one. Detection derives its profile from here, so the two cannot drift.
     ///
-    /// Defaults to [`CodebookProfile::Base`], the 893-word table, which is what
-    /// every target predating this field used. Omitted from serialized specs
-    /// when it is `Base`, so targets written before this field existed keep
-    /// their exact JSON.
+    /// Defaults to [`CodebookProfile::Base`], the 893-word table, and is
+    /// omitted from serialized specs when it is `Base`.
     #[serde(default, skip_serializing_if = "is_base_profile")]
     pub codebook_profile: CodebookProfile,
     /// Code period `k`, at least 1: which cells carry a code.
@@ -77,9 +77,8 @@ pub struct CodedRingSpec {
     /// included, is inked in, so all markers share one hole edge and one outer
     /// edge.
     ///
-    /// `1` (the default) codes every cell. Omitted from serialized specs when
-    /// it is `1`, so targets written before this field existed keep their
-    /// exact JSON.
+    /// `1` (the default) codes every cell, and is omitted from serialized
+    /// specs.
     #[serde(
         default = "default_code_period",
         skip_serializing_if = "is_default_code_period"
@@ -110,6 +109,7 @@ impl CodedRingSpec {
     /// assert_eq!(spec.code_period.get(), 3);
     /// assert!(spec.id_assignment.is_none());
     /// ```
+    #[must_use]
     pub fn new(ring_width_mm: f32) -> Self {
         Self {
             ring_width_mm,
@@ -121,6 +121,7 @@ impl CodedRingSpec {
 
     /// Set the [`code_period`](Self::code_period) `k`: code every `k`-th cell
     /// along both lattice axes.
+    #[must_use]
     pub fn with_code_period(mut self, code_period: NonZeroU32) -> Self {
         self.code_period = code_period;
         self
@@ -128,6 +129,7 @@ impl CodedRingSpec {
 
     /// Set the [`codebook_profile`](Self::codebook_profile) the codes are
     /// drawn from.
+    #[must_use]
     pub fn with_codebook_profile(mut self, codebook_profile: CodebookProfile) -> Self {
         self.codebook_profile = codebook_profile;
         self
@@ -135,6 +137,7 @@ impl CodedRingSpec {
 
     /// Set the [`id_assignment`](Self::id_assignment): `ids[i]` is the
     /// codebook ID of the i-th coded cell in generation order.
+    #[must_use]
     pub fn with_id_assignment(mut self, ids: Vec<usize>) -> Self {
         self.id_assignment = Some(ids);
         self
@@ -167,7 +170,7 @@ pub(crate) fn is_default_code_period(period: &NonZeroU32) -> bool {
 /// Marker coding style: how (and whether) markers encode their identity.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
-#[serde(tag = "kind", rename_all = "snake_case")]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 #[non_exhaustive]
 pub enum MarkerCoding {
     /// Two stroked rings with a 16-sector code band between them, on every
@@ -176,6 +179,7 @@ pub enum MarkerCoding {
     Coded16(CodedRingSpec),
     /// A plain filled annulus between the inner and outer radii; markers
     /// carry no identity and are labeled by lattice position instead.
+    #[serde(deserialize_with = "super::deserialize_no_fields")]
     Plain,
 }
 

@@ -370,7 +370,7 @@ impl CliGenPresetArgs {
 
 #[derive(Debug, Clone, Args)]
 struct CliGenFromSpecArgs {
-    /// Path to a target spec JSON file (v6, or legacy v5/v4).
+    /// Path to a target spec JSON file (`ringgrid.target.v6`).
     #[arg(long)]
     spec: PathBuf,
 
@@ -892,8 +892,7 @@ impl CliDetectArgs {
 /// Apply a JSON config-file overlay onto a scale-derived base config.
 ///
 /// Delegates to [`ringgrid::DetectConfig::with_json_overlay`]: recursive merge
-/// onto the serialized base, legacy pre-0.8 key normalization, and target
-/// re-attachment with geometry/scale re-derivation.
+/// onto the serialized base, then target re-attachment with geometry/scale re-derivation.
 fn apply_config_file_overlay(
     config: ringgrid::DetectConfig,
     config_file: &DetectConfigFile,

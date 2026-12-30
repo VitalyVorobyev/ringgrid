@@ -28,7 +28,7 @@ pub enum PageOrientation {
 /// Physical page size for a printed target.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
-#[serde(tag = "kind", rename_all = "snake_case")]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 #[non_exhaustive]
 pub enum PageSize {
     /// A square page sized to the drawn content plus the margin.
@@ -37,10 +37,13 @@ pub enum PageSize {
     /// content is fitted into a square box so a printed sheet can be rotated
     /// without changing which markers fit. [`PageOrientation`] does not apply.
     #[default]
+    #[serde(deserialize_with = "super::deserialize_no_fields")]
     FitContent,
     /// ISO A4: 210 × 297 mm in portrait.
+    #[serde(deserialize_with = "super::deserialize_no_fields")]
     A4,
     /// US Letter: 8.5 × 11 inches in portrait.
+    #[serde(deserialize_with = "super::deserialize_no_fields")]
     Letter,
     /// An explicit size in millimeters, given in portrait.
     Custom {
@@ -83,6 +86,7 @@ impl PageSize {
 /// sized exactly to the target.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
+#[serde(deny_unknown_fields)]
 #[non_exhaustive]
 pub struct PageSpec {
     /// Physical page size.
@@ -219,5 +223,20 @@ mod tests {
     fn every_field_defaults_when_absent() {
         let page: PageSpec = serde_json::from_str("{}").expect("all fields default");
         assert_eq!(page, PageSpec::default());
+    }
+
+    /// An unknown key is an error at the page and in every page size.
+    #[test]
+    fn unknown_keys_are_rejected() {
+        for doc in [
+            r#"{"margin":10}"#,
+            r#"{"size":{"kind":"a4","width_mm":300.0}}"#,
+            r#"{"size":{"kind":"letter","margin_mm":1.0}}"#,
+            r#"{"size":{"kind":"fit_content","height_mm":300.0}}"#,
+            r#"{"size":{"kind":"custom","width_mm":1.0,"height_mm":1.0,"depth_mm":1.0}}"#,
+        ] {
+            let parsed = serde_json::from_str::<PageSpec>(doc);
+            assert!(parsed.is_err(), "{doc} parsed as {parsed:?}");
+        }
     }
 }

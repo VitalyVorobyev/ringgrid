@@ -634,6 +634,34 @@ The benefit of sparse
 coding is capacity; the cost is that a view must show about 3k x 3k cells to be
 placed.
 
+## The second pass with a lens model
+
+A run with a pixel mapper (or an applied self-undistort) detects twice: the rings
+of the first pass seed the second, which samples, fits and labels through the
+lens. The seeds are all the rings, not the most confident ones: a cap leaves
+holes all over the lattice, and the labeller then finds no grid or only a part of
+it. Distorted views (720 × 540, ring diameter 14–32 px, blur σ 0.8–2.2 px, tilt up
+to 40°, division model λ −0.05 to −0.25 of the half-diagonal, a glare in every
+other view), detected with the true lens, 240 per board:
+
+| board | anchored, 512 seeds | anchored, all seeds | placed rings, 512 | placed rings, all | wrong rings |
+|---|---:|---:|---:|---:|---:|
+| hex, coded | 194 | 194 | 57,963 | 57,963 | 0 |
+| hex, plain | 152 | 154 | 65,916 | 77,938 | 0 |
+| rect, coded | 191 | 196 | 66,987 | 70,446 | 0 |
+| rect, plain | 142 | 149 | 70,043 | 89,329 | 0 |
+
+```sh
+cargo test --release -p ringgrid --test mapped_views -- --ignored --nocapture
+# with MAPPED_MAX_SEEDS=512 for the capped column
+```
+
+17 views gain an anchor and 3 (hex, plain) lose it. The second pass anchors the
+board from its own readings only, so a view at the limit can lose what the first
+pass had: on a coded view with 14 px rings and σ 1.5 px, 6 of 42 decodes agree in
+the first pass and 2 of 55 in the second, where 4 are needed (backlog
+`ALGO-046`).
+
 ## Limits
 
 - **Plain targets.** One private capture (a displayed board, dark exposure,

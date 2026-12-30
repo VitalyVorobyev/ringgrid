@@ -219,7 +219,7 @@
         "seed_proposals": {
           "$ref": "#/$defs/SeedProposalConfig",
           "default": {
-            "max_seeds": 512
+            "max_seeds": null
           },
           "description": "Seed-injection controls for multi-pass proposal generation."
         },
@@ -1134,11 +1134,11 @@
     },
     "SeedProposalConfig": {
       "additionalProperties": false,
-      "description": "Seed-injection controls for proposal generation.",
+      "description": "Seeds of the second pass of a run with a lens model: the centres of the\nrings the first pass found.",
       "properties": {
         "max_seeds": {
-          "default": 512,
-          "description": "Maximum number of seeds consumed in one run; `null` means no cap.",
+          "default": null,
+          "description": "Maximum number of seeds, the most confident first; `null` (the default)\ntakes every ring of the first pass. A cap below the number of rings in\nthe image leaves holes in the lattice, and the view can lose its labels.",
           "minimum": 0,
           "type": [
             "integer",
@@ -1385,7 +1385,7 @@
           "seed": 0
         },
         "seed_proposals": {
-          "max_seeds": 512
+          "max_seeds": null
         },
         "use_global_filter": true
       },

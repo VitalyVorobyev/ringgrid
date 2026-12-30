@@ -1,22 +1,17 @@
 //! Per-stage pipeline configuration: seeding, completion, projective center,
 //! ID correction, and inner-as-outer recovery.
 
-/// Seed-injection controls for proposal generation.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+/// Seeds of the second pass of a run with a lens model: the centres of the
+/// rings the first pass found.
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
 #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
 #[serde(default, deny_unknown_fields)]
 #[non_exhaustive]
 pub struct SeedProposalConfig {
-    /// Maximum number of seeds consumed in one run; `null` means no cap.
+    /// Maximum number of seeds, the most confident first; `null` (the default)
+    /// takes every ring of the first pass. A cap below the number of rings in
+    /// the image leaves holes in the lattice, and the view can lose its labels.
     pub max_seeds: Option<usize>,
-}
-
-impl Default for SeedProposalConfig {
-    fn default() -> Self {
-        Self {
-            max_seeds: Some(512),
-        }
-    }
 }
 
 /// Configuration for homography-guided completion: attempt local fits for

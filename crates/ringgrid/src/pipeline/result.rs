@@ -558,6 +558,19 @@ mod tests {
         assert_eq!(proposals[1].score, 0.6);
     }
 
+    /// A dropped ring is a hole in the lattice the second pass has to label.
+    #[test]
+    fn by_default_every_ring_seeds_the_second_pass() {
+        let markers: Vec<MarkerRecord> = (0..2000)
+            .map(|i| marker(None, 0.5, [f64::from(i), 10.0]))
+            .collect();
+        let max_seeds = crate::DetectConfig::default()
+            .advanced
+            .seed_proposals
+            .max_seeds;
+        assert_eq!(seed_proposals(&markers, max_seeds).len(), markers.len());
+    }
+
     #[test]
     fn seed_proposals_tie_break_is_deterministic() {
         let markers = vec![

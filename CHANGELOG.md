@@ -21,6 +21,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   dot was left unread when a few percent of its surroundings were clipped, and
   the whole view then lost its board positions. Such a dot now completes a
   placement that the other two dots already show.
+- Views with many small rings keep their labels when a camera model, a pixel
+  mapper or self-undistort is used. The second pass started from at most 512
+  rings of the first pass; in a view with more, the gaps could break the grid,
+  and a fully visible board came back without IDs or positions. It now starts
+  from every ring the first pass found (`seed_proposals.max_seeds` defaults to
+  no limit).
 
 ## [0.20.4] - 2026-12-25
 

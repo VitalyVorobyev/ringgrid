@@ -1983,7 +1983,7 @@ class PhotometricConfig:
 
 @dataclass(slots=True)
 class SeedProposalConfig:
-    max_seeds: int | None = 512
+    max_seeds: int | None = None
 
     @classmethod
     def from_dict(cls, data: Mapping[str, Any]) -> "SeedProposalConfig":

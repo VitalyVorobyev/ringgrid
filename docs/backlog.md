@@ -154,6 +154,13 @@ goes to `CHANGELOG.md`, and a measured negative result to
   (edge sampling from the seed, hypothesis scoring). Evidence:
   [negative results](studies/negative-results.md#resolving-small-rings-in-a-wide-proposal-pass).
 
+- `ALGO-046` · P2 — **Keep the first pass's anchor in the second pass.** With a
+  lens model the second pass anchors the board again from its own decodes or
+  dots. A view at the limit can lose the board positions that the first pass
+  had on sufficient evidence. Hand the first pass's placement over as evidence
+  and check it against the second pass's labels. Evidence:
+  [anchoring](studies/anchoring.md#the-second-pass-with-a-lens-model).
+
 ## Photometric centres
 
 - `ALGO-045` · P1 — **Joint rim fit for markers the photometric fit rejects.**

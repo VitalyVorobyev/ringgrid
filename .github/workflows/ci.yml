@@ -252,13 +252,11 @@ jobs:
       - name: Package JSON Schemas and verify the npm tarball
         run: bash tools/ci/package_schemas.sh
 
+  # Windows only: the macOS release-test job above already builds the whole
+  # workspace and runs every test there, and macOS runners are scarce.
   cross-build:
-    name: Cross-platform Build/Test
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [windows-latest, macos-latest]
-    runs-on: ${{ matrix.os }}
+    name: Cross-platform Build/Test (windows-latest)
+    runs-on: windows-latest
     timeout-minutes: 25
     steps:
       - name: Checkout

@@ -3,7 +3,8 @@ use serde::{Deserialize, Serialize};
 use crate::pixelmap::DivisionModel;
 
 /// Result of self-undistort estimation.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[non_exhaustive]
 pub struct SelfUndistortResult {
     /// Estimated division model.
     pub model: DivisionModel,

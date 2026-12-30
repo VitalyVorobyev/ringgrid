@@ -88,6 +88,11 @@ impl TargetLayout {
     ///
     /// Any other schema tag, including the earlier `v4` / `v5`, fails with
     /// [`TargetValidationError::UnsupportedSchema`].
+    ///
+    /// # Errors
+    ///
+    /// [`TargetLoadError`] when `data` is not a valid v6 document (unknown keys
+    /// included) or describes an unusable target.
     pub fn from_json_str(data: &str) -> Result<Self, TargetLoadError> {
         // Dispatch on the tag first so an older file reports its schema, not
         // whichever field the v6 parser happens to trip over.
@@ -103,6 +108,11 @@ impl TargetLayout {
     }
 
     /// Load a target layout from a `ringgrid.target.v6` JSON file.
+    ///
+    /// # Errors
+    ///
+    /// As [`from_json_str`](Self::from_json_str), and when the file cannot be
+    /// read.
     #[cfg(feature = "fs")]
     pub fn from_json_file(path: &Path) -> Result<Self, TargetLoadError> {
         let data = std::fs::read_to_string(path)?;
@@ -116,6 +126,10 @@ impl TargetLayout {
     }
 
     /// Write the canonical `ringgrid.target.v6` JSON representation to disk.
+    ///
+    /// # Errors
+    ///
+    /// The I/O error when the file or its directory cannot be written.
     #[cfg(feature = "fs")]
     pub fn write_json_file(&self, path: &Path) -> Result<(), std::io::Error> {
         if let Some(parent) = path.parent()

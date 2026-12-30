@@ -25,7 +25,7 @@ fn outer_ransac<'de, D: serde::Deserializer<'de>>(
 }
 
 /// Configuration for robust inner ellipse fitting from outer-fit hints.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
 #[serde(default, deny_unknown_fields)]
 #[non_exhaustive]
@@ -133,7 +133,7 @@ impl InnerFitConfig {
 }
 
 /// Configuration for robust outer ellipse fitting from sampled edge points.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
 #[serde(default, deny_unknown_fields)]
 #[non_exhaustive]

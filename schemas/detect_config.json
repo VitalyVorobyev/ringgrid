@@ -273,17 +273,17 @@
       "description": "Center-correction strategy used after local fits are accepted.",
       "oneOf": [
         {
-          "const": "None",
+          "const": "none",
           "description": "Disable center correction.",
           "type": "string"
         },
         {
-          "const": "ProjectiveCenter",
+          "const": "projective_center",
           "description": "Recover the projective center from the inner and outer conics.\nWith a board homography, jointly refine their common physical center\non the retained markers. Unsupported fits keep the conic estimate.",
           "type": "string"
         },
         {
-          "const": "Photometric",
+          "const": "photometric",
           "description": "Conic recovery, then a per-marker photometric fit of the\nblurred marker pattern for every marker with a board position — a\ndecoded id on a coded target, a lattice label on a plain one — on any\nlattice, whenever the result has a board homography.\n\nThe fit explains the marker's pixels with what the target prints\naround it (the ring annulus, the code sectors of a coded marker, the\nouter edges of the neighbouring markers and any origin dots), seen\nthrough the board homography refined locally, blurred by a fitted\nGaussian PSF, over an affine background. It removes the blur- and\ncode-dependent bias of edge-based centres and reports a 2×2 centre\ncovariance per marker (`PhotometricCenter::cov`) that accounts\nfor spatially correlated fit residuals. Markers it does not refine keep\ntheir projective (or outer-ellipse) centre, see\n`DetectedMarker::center_source`; the diagnostics give every marker a\nphotometric status saying why. The result's homography and its\nRANSAC statistics are then refit from the refined centres. Tuning\nlives in\n`AdvancedDetectConfig::photometric`.\n\n`PhotometricCenter::cov`: crate::PhotometricCenter::cov\n`DetectedMarker::center_source`: crate::DetectedMarker::center_source",
           "type": "string"
         }
@@ -322,7 +322,7 @@
         },
         "min_arc_coverage": {
           "default": 0.35,
-          "description": "Minimum arc coverage (fraction of rays, 0 to 1, with both edges found) for a completion candidate to be accepted.",
+          "description": "Minimum arc coverage (fraction of rays, 0 to 1, with an outer edge found) for a completion candidate to be accepted.",
           "maximum": 1.0,
           "minimum": 0.0,
           "type": "number"
@@ -1479,8 +1479,8 @@
     },
     "circle_refinement": {
       "$ref": "#/$defs/CircleRefinementMethod",
-      "default": "ProjectiveCenter",
-      "description": "Center-correction strategy applied after local fits are accepted: `None` keeps the outer-ellipse centers; `ProjectiveCenter` (the default) recovers unbiased centers from the inner/outer conics; `Photometric` runs on top of projective-center correction and fits each marker's pixels with a model of the blurred printed pattern, which is opt-in because it costs milliseconds per marker. With `Photometric` the returned homography and its RANSAC statistics are refit from the refined centers."
+      "default": "projective_center",
+      "description": "Center-correction strategy applied after local fits are accepted: `none` keeps the outer-ellipse centers; `projective_center` (the default) recovers unbiased centers from the inner/outer conics; `photometric` runs on top of projective-center correction and fits each marker's pixels with a model of the blurred printed pattern, which is opt-in because it costs milliseconds per marker. With `photometric` the returned homography and its RANSAC statistics are refit from the refined centers."
     },
     "min_confidence": {
       "default": 0.03,

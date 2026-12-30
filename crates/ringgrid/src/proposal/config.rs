@@ -37,7 +37,7 @@ use crate::validation::ConfigError;
 ///   number of returned proposals.
 /// - [`radius_step`](Self::radius_step) — stride between voting radii; raise
 ///   it to trade accumulator sensitivity for proposal-stage speed.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
 #[serde(default, deny_unknown_fields)]
 #[non_exhaustive]

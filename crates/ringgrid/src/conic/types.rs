@@ -133,7 +133,7 @@ impl Conic2D {
 /// Each stage that runs RANSAC has its own defaults, so this type has none:
 /// in a configuration document an omitted key keeps the default of the
 /// section it is in.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
 #[cfg_attr(feature = "schemars", schemars(transform = every_key_is_optional))]
 #[serde(deny_unknown_fields)]

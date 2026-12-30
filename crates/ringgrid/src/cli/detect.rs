@@ -231,7 +231,7 @@ mod tests {
     /// without both the default, applies.
     #[test]
     fn refine_overrides_the_overlay_and_defaults_otherwise() {
-        let overlay = || Some(serde_json::json!({ "circle_refinement": "None" }));
+        let overlay = || Some(serde_json::json!({ "circle_refinement": "none" }));
         let method = |refine, overlay| {
             build_detector(TargetLayout::default_hex(), None, refine, overlay)
                 .expect("detector")

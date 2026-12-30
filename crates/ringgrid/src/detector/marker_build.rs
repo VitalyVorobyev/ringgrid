@@ -108,7 +108,7 @@ pub enum PhotometricStatus {
 }
 
 /// Photometric fit summary for one marker.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[non_exhaustive]
 pub struct PhotometricMetrics {
     /// Whether the fit produced the centre, or why not.
@@ -196,13 +196,13 @@ impl PhotometricCenter {
 /// Reports the edge sampling and ellipse fit quality. High RANSAC inlier
 /// ratios (> 0.8) and low RMS Sampson residuals (< 0.5 px) indicate a
 /// precise ellipse fit.
-#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, serde::Serialize, serde::Deserialize)]
 #[non_exhaustive]
 pub struct FitMetrics {
     /// Total number of radial rays cast.
     pub n_angles_total: usize,
-    /// Number of rays where both inner and outer ring edges were found.
-    pub n_angles_with_both_edges: usize,
+    /// Number of rays where the outer ring edge was found.
+    pub n_angles_with_outer_edge: usize,
     /// Number of outer edge points used for ellipse fit.
     pub n_points_outer: usize,
     /// Number of inner edge points used for ellipse fit.
@@ -225,8 +225,8 @@ pub struct FitMetrics {
     /// Maximum angular gap (radians) between consecutive inner edge points.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub max_angular_gap_inner: Option<f64>,
-    /// Inner fit outcome: `"ok"`, `"rejected"`, or `"failed"`. Absent when fit
-    /// succeeded without issue.
+    /// Inner fit outcome: `"ok"`, `"rejected"`, or `"failed"`. Present on
+    /// every detected marker.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub inner_fit_status: Option<InnerFitStatus>,
     /// Inner fit rejection reason code. Present only when `inner_fit_status` is
@@ -234,8 +234,10 @@ pub struct FitMetrics {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub inner_fit_reason: Option<InnerFitReason>,
     /// Ratio of this marker's outer radius to the median outer radius of its
-    /// k nearest decoded neighbors. Values well below 1.0 (< 0.75) indicate a
-    /// potential inner-as-outer substitution. Populated in the finalization stage.
+    /// nearest neighbors among the detected markers, decoded or not
+    /// ([`InnerAsOuterRecoveryConfig::k_neighbors`](crate::config::InnerAsOuterRecoveryConfig::k_neighbors)
+    /// of them). Values well below 1.0 (< 0.75) indicate that the outer fit
+    /// locked onto the inner ring. Absent for a marker without neighbors.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub neighbor_radius_ratio: Option<f32>,
     /// Theta consistency score from the inner estimate stage. Fraction of theta
@@ -319,15 +321,15 @@ pub(crate) struct MarkerRecord {
     /// Inner ellipse parameters.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub ellipse_inner: Option<Ellipse>,
-    /// Raw sub-pixel outer edge inlier points used for ellipse fitting.
+    /// Every outer edge point the ellipse fit was given (working frame).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub edge_points_outer: Option<Vec<[f64; 2]>>,
-    /// Raw sub-pixel inner edge inlier points used for ellipse fitting.
+    /// Every inner edge point sampled (working frame).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub edge_points_inner: Option<Vec<[f64; 2]>>,
     /// Fit quality metrics.
     pub fit: FitMetrics,
-    /// Decode metrics (present if decoding was attempted).
+    /// Decode metrics, when the marker's own code band decoded.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub decode: Option<DecodeMetrics>,
     /// Pipeline stage that produced this marker.
@@ -398,7 +400,7 @@ fn fit_metrics_from_outer(
     };
     FitMetrics {
         n_angles_total: edge.n_total_rays,
-        n_angles_with_both_edges: edge.n_good_rays,
+        n_angles_with_outer_edge: edge.n_good_rays,
         n_points_outer: edge.outer_points.len(),
         n_points_inner: inner_summary.n_points_inner,
         ransac_inlier_ratio_outer: outer_ransac
@@ -536,8 +538,9 @@ impl ConfidenceFactors {
 /// Per-marker confidence in `[0, 1]`: how much the marker's centre can be
 /// trusted. The product of its [`ConfidenceFactors`], each in `[0, 1]`:
 ///
-/// - **evidence** — the code distance of its decode (`1 − dist/6`), or, for
-///   an undecoded ring, its outer-edge arc coverage × RANSAC inlier ratio;
+/// - **evidence** — 1 for a decoded marker (a decode is an exact codeword
+///   match), or, for an undecoded ring, its outer-edge arc coverage × RANSAC
+///   inlier ratio;
 /// - **outer fit** — RANSAC inlier ratio × `1/(1 + rms/2)` (Sampson RMS, px);
 /// - **border** — `min(1, d / 2)`, `d` the centre's distance to the image
 ///   border in outer radii;

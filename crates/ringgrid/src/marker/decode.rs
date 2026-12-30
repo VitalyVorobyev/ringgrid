@@ -47,7 +47,7 @@ const SECTORS: usize = 16;
 /// Only exact matches against the target's codewords are accepted, so a
 /// decode carries no distance or margin: the observed word *is* the codeword
 /// of `best_id`, rotated.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[non_exhaustive]
 pub struct DecodeMetrics {
     /// 16-bit word sampled from the code band (bit `s` = sector `s` of the
@@ -64,7 +64,7 @@ pub struct DecodeMetrics {
 }
 
 /// Configuration for sector decoding.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
 #[serde(default, deny_unknown_fields)]
 #[non_exhaustive]

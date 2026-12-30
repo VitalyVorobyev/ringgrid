@@ -117,6 +117,8 @@ mod validation;
 // (`find_ellipse_centers*`, `propose_with_*`, `Proposal*`) is the public
 // `proposal` module.
 pub use api::{DetectError, Detector};
+/// The `image` crate whose types appear in this crate's signatures.
+pub use image;
 pub use validation::ConfigError;
 
 // Result types — slim, stable primary output of `Detector::detect`.
@@ -219,8 +221,7 @@ pub mod codebook {
 }
 
 // Geometry — compositional target model, loaded and saved as
-// `ringgrid.target.v6` JSON (`TargetLayout::from_json_*` / `to_json_string`);
-// the deprecated `BoardLayout`/`BoardMarker` Rust types were removed in 0.9.
+// `ringgrid.target.v6` JSON (`TargetLayout::from_json_*` / `to_json_string`).
 #[cfg(feature = "schemars")]
 pub use target::target_spec_schema;
 pub use target::{

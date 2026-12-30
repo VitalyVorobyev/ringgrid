@@ -25,6 +25,7 @@ pub enum GradPolarity {
 #[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
 #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
+#[non_exhaustive]
 pub enum AngularAggregator {
     /// Median across theta responses.
     Median,
@@ -66,7 +67,7 @@ impl AngularAggregator {
 /// the expected (inner_edge / outer_edge) ratio in *outer-normalized* units is:
 ///   r_inner_expected =
 ///       (inner_radius - ring_half_thickness) / (outer_radius + ring_half_thickness)
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
 #[serde(default, deny_unknown_fields)]
 #[non_exhaustive]
@@ -162,7 +163,7 @@ impl MarkerSpecConfig {
 
 impl MarkerSpecConfig {
     /// Return normalized radial search window around `r_inner_expected`.
-    pub fn search_window(&self) -> [f32; 2] {
+    pub(crate) fn search_window(&self) -> [f32; 2] {
         [
             self.r_inner_expected - self.inner_search_halfwidth,
             self.r_inner_expected + self.inner_search_halfwidth,

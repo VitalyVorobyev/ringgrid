@@ -1973,7 +1973,7 @@ mod tests {
         let path = write_temp_json_file(
             "flag_free_overlay",
             r#"{
-              "circle_refinement": "None",
+              "circle_refinement": "none",
               "self_undistort": { "lambda_range": [-1e-6, 2e-6], "min_markers": 9 },
               "advanced": {
                 "use_global_filter": false,

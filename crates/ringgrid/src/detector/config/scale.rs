@@ -12,6 +12,7 @@ use crate::validation::{
 // The command-line tools' `--refine` value (`none`, `projective-center`,
 // `photometric`).
 #[cfg_attr(feature = "cli", derive(clap::ValueEnum))]
+#[serde(rename_all = "snake_case")]
 #[non_exhaustive]
 pub enum CircleRefinementMethod {
     /// Disable center correction.
@@ -48,12 +49,12 @@ pub enum CircleRefinementMethod {
 
 impl CircleRefinementMethod {
     /// Returns `true` when this method includes projective-center recovery.
-    pub fn uses_projective_center(self) -> bool {
+    pub(crate) fn uses_projective_center(self) -> bool {
         matches!(self, Self::ProjectiveCenter | Self::Photometric)
     }
 
     /// Returns `true` when this method includes the photometric fit.
-    pub fn uses_photometric(self) -> bool {
+    pub(crate) fn uses_photometric(self) -> bool {
         matches!(self, Self::Photometric)
     }
 }
@@ -102,18 +103,18 @@ impl MarkerScalePrior {
     }
 
     /// Return the diameter range `[min, max]` in pixels.
-    pub fn diameter_range_px(self) -> [f32; 2] {
+    pub(crate) fn diameter_range_px(self) -> [f32; 2] {
         [self.diameter_min_px, self.diameter_max_px]
     }
 
     /// Return nominal diameter (midpoint of `[min, max]`) in pixels.
-    pub fn nominal_diameter_px(self) -> f32 {
+    pub(crate) fn nominal_diameter_px(self) -> f32 {
         let [d_min, d_max] = self.diameter_range_px();
         0.5 * (d_min + d_max)
     }
 
     /// Return nominal outer radius in pixels.
-    pub fn nominal_outer_radius_px(self) -> f32 {
+    pub(crate) fn nominal_outer_radius_px(self) -> f32 {
         self.nominal_diameter_px() * 0.5
     }
 
@@ -212,6 +213,7 @@ impl ScaleTiers {
     /// the 20–24, 50–60, and 110–130 px range are detected by two tiers.
     ///
     /// Use when marker apparent size is unknown or spans a very wide range.
+    #[must_use]
     pub fn four_tier_wide() -> Self {
         Self(vec![
             ScaleTier::new(8.0, 24.0),
@@ -228,6 +230,7 @@ impl ScaleTiers {
     /// votes in proportion to its largest radii, which merges the vote peaks
     /// of neighbouring smaller rings. Faster than
     /// [`four_tier_wide`](Self::four_tier_wide) for moderate scale variation.
+    #[must_use]
     pub fn two_tier_standard() -> Self {
         Self(vec![ScaleTier::new(12.0, 36.0), ScaleTier::new(24.0, 72.0)])
     }
@@ -236,6 +239,7 @@ impl ScaleTiers {
     ///
     /// Equivalent to single-pass detection. Use when marker scale is
     /// approximately known.
+    #[must_use]
     pub fn single(prior: MarkerScalePrior) -> Self {
         Self(vec![ScaleTier { prior }])
     }
@@ -360,6 +364,7 @@ impl Default for ScaleMode {
 
 impl ScaleMode {
     /// [`Fixed`](Self::Fixed) at one known marker outer diameter in pixels.
+    #[must_use]
     pub fn fixed_diameter_px(diameter_px: f32) -> Self {
         Self::Fixed(MarkerScalePrior::from_nominal_diameter_px(diameter_px))
     }

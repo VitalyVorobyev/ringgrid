@@ -69,7 +69,7 @@ pub(crate) fn derive_proposal_config(
 /// correction, completion). Most users never need to touch them — the
 /// [`DetectConfig`] constructors derive sensible scale-dependent values.
 /// Override individual fields for fine-grained tuning of difficult scenes.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
 #[cfg_attr(
     feature = "schemars",
@@ -268,7 +268,7 @@ impl AdvancedDetectConfig {
 /// [`DetectConfig::with_target`] to attach the real target layout and
 /// re-derive all scale- and geometry-coupled parameters. Unknown keys are
 /// rejected at every level.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
 #[cfg_attr(
     feature = "schemars",
@@ -296,7 +296,7 @@ pub struct DetectConfig {
     // parameters: read it with `scale()`, set it with `set_scale` /
     // `with_scale`.
     scale: ScaleMode,
-    /// Center-correction strategy applied after local fits are accepted: `None` keeps the outer-ellipse centers; `ProjectiveCenter` (the default) recovers unbiased centers from the inner/outer conics; `Photometric` runs on top of projective-center correction and fits each marker's pixels with a model of the blurred printed pattern, which is opt-in because it costs milliseconds per marker. With `Photometric` the returned homography and its RANSAC statistics are refit from the refined centers.
+    /// Center-correction strategy applied after local fits are accepted: `none` keeps the outer-ellipse centers; `projective_center` (the default) recovers unbiased centers from the inner/outer conics; `photometric` runs on top of projective-center correction and fits each marker's pixels with a model of the blurred printed pattern, which is opt-in because it costs milliseconds per marker. With `photometric` the returned homography and its RANSAC statistics are refit from the refined centers.
     pub circle_refinement: CircleRefinementMethod,
     /// Minimum [`DetectedMarker::confidence`](crate::DetectedMarker::confidence) (0 to 1) of a reported marker: the one knob trading recall for centre accuracy. Applied once, to the finished result (after any refinement); markers below it are not reported and the homography is refit from those kept. `0` reports every marker that passed the detector's gates. Rings below it still serve as lattice evidence (labeling, anchoring, homography support).
     #[cfg_attr(feature = "schemars", schemars(range(min = 0.0, max = 1.0)))]
@@ -332,6 +332,7 @@ impl DetectConfig {
     /// This is the recommended constructor for library users. Chain
     /// [`with_scale`](Self::with_scale) to pick another scale strategy;
     /// individual fields can be overridden as needed.
+    #[must_use]
     pub fn from_target(target: impl Into<TargetLayout>) -> Self {
         Self::default().with_target(target)
     }
@@ -352,6 +353,7 @@ impl DetectConfig {
 
     /// [`set_scale`](Self::set_scale) by value, for chaining after a
     /// constructor.
+    #[must_use]
     pub fn with_scale(mut self, scale: ScaleMode) -> Self {
         self.set_scale(scale);
         self
@@ -377,6 +379,7 @@ impl DetectConfig {
     /// then re-runs the geometry- and scale-prior derivation (proposal radii,
     /// edge search windows, validation bounds) so callers do not duplicate
     /// that logic.
+    #[must_use]
     pub fn with_target(mut self, target: impl Into<TargetLayout>) -> Self {
         self.target = target.into();
         self.rederive();
@@ -442,6 +445,11 @@ impl DetectConfig {
     ///
     /// The derived parameters are output-only: a value the overlay gives
     /// one is ignored, like any document value (see [`DetectConfig`]).
+    ///
+    /// # Errors
+    ///
+    /// When a key is unknown or a value has the wrong type. Whether the values
+    /// are usable is up to [`validate`](Self::validate).
     pub fn with_json_overlay(&self, overlay: serde_json::Value) -> Result<Self, serde_json::Error> {
         let mut merged = serde_json::to_value(self)?;
         merge_json_value(&mut merged, overlay);

@@ -53,7 +53,7 @@ impl std::error::Error for HomographyError {}
 // ── Output statistics ────────────────────────────────────────────────────
 
 /// RANSAC statistics for homography fitting.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[non_exhaustive]
 pub struct RansacStats {
     /// Number of decoded candidates fed to RANSAC.

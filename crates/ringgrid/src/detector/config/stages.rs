@@ -5,7 +5,7 @@ use crate::validation::ConfigError;
 
 /// Seeds of the second pass of a run with a lens model: the centres of the
 /// rings the first pass found.
-#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, serde::Serialize, serde::Deserialize)]
 #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
 #[serde(default, deny_unknown_fields)]
 #[non_exhaustive]
@@ -18,7 +18,7 @@ pub struct SeedProposalConfig {
 
 /// Configuration for homography-guided completion: attempt local fits for
 /// missing IDs at H-projected board locations.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
 #[serde(default, deny_unknown_fields)]
 #[non_exhaustive]
@@ -32,7 +32,7 @@ pub struct CompletionConfig {
     /// Minimum fit confidence (0 to 1) for a completion candidate to be accepted.
     #[cfg_attr(feature = "schemars", schemars(range(min = 0.0, max = 1.0)))]
     pub min_fit_confidence: f32,
-    /// Minimum arc coverage (fraction of rays, 0 to 1, with both edges found) for a completion candidate to be accepted.
+    /// Minimum arc coverage (fraction of rays, 0 to 1, with an outer edge found) for a completion candidate to be accepted.
     #[cfg_attr(feature = "schemars", schemars(range(min = 0.0, max = 1.0)))]
     pub min_arc_coverage: f32,
     /// Optional cap on how many completion fits to attempt (in ID order); `null` means no cap.
@@ -110,7 +110,7 @@ impl CompletionConfig {
 }
 
 /// Projective-only unbiased center recovery from inner/outer conics.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
 #[serde(default, deny_unknown_fields)]
 #[non_exhaustive]
@@ -170,7 +170,7 @@ impl ProjectiveCenterConfig {
 /// Photometric centre refinement, used when
 /// [`CircleRefinementMethod::Photometric`](super::CircleRefinementMethod::Photometric)
 /// is selected.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
 #[serde(default, deny_unknown_fields)]
 #[non_exhaustive]
@@ -265,7 +265,7 @@ impl PhotometricConfig {
 /// Markers that cannot be verified or corrected have their IDs cleared
 /// (`id = None`) or are removed entirely depending on `remove_unverified`.
 /// This keeps wrong IDs away from the fallback's global filter and completion.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
 #[serde(default, deny_unknown_fields)]
 #[non_exhaustive]
@@ -418,7 +418,7 @@ impl IdCorrectionConfig {
 /// contrast-relative depth gate (`edge_sample.min_ring_depth`). A post-fit size gate
 /// (`size_gate_tolerance`) prevents the relaxed estimator from re-locking onto
 /// the inner ring even under the relaxed thresholds.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
 #[serde(default, deny_unknown_fields)]
 #[non_exhaustive]

@@ -118,7 +118,9 @@ fn non_default_variants_and_overlays_validate() {
     }
     for doc in [
         json!({ "advanced": { "proposal_downscale": { "factor": 3 } } }),
-        json!({ "circle_refinement": "None" }),
+        json!({ "circle_refinement": "none" }),
+        json!({ "circle_refinement": "projective_center" }),
+        json!({ "circle_refinement": "photometric" }),
         json!({ "advanced": { "decode": { "min_decode_contrast": 0.05 } } }),
         json!({ "advanced": { "outer_estimation": { "aggregator": { "trimmed_mean": { "trim_fraction": 0.2 } }, "grad_polarity": "auto" } } }),
         json!({ "advanced": { "marker_spec": { "inner_grad_polarity": "dark_to_light" } } }),
@@ -284,7 +286,7 @@ fn detect_config_schema_rejects_invalid_documents() {
         ),
         (
             "unknown enum value",
-            json!({ "circle_refinement": "Sideways" }),
+            json!({ "circle_refinement": "ProjectiveCenter" }),
         ),
         (
             "unknown downscale",

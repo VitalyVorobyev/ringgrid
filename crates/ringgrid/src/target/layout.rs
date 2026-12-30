@@ -23,6 +23,7 @@ const DEFAULT_RING_WIDTH_MM: f32 = 1.152;
 /// One marker cell of a target: lattice coordinate, board position, and
 /// (for coded cells) the assigned codebook ID.
 #[derive(Debug, Clone, Copy, PartialEq)]
+#[non_exhaustive]
 pub struct TargetCell {
     /// Lattice coordinate (axial `(q, r)` for hex, `(col, row)` for rect;
     /// see [`GridCoord`]).
@@ -265,6 +266,12 @@ impl TargetLayout {
     /// assert_eq!(target.n_coded_cells(), 400);
     /// # Ok::<(), ringgrid::TargetValidationError>(())
     /// ```
+    ///
+    /// # Errors
+    ///
+    /// [`TargetValidationError`] when the geometry is unusable: a non-positive
+    /// or non-finite size, markers that touch or overlap, too many cells, or more
+    /// coded cells than the codebook has IDs.
     pub fn coded(
         lattice: LatticeGeometry,
         ring: RingGeometry,
@@ -291,6 +298,10 @@ impl TargetLayout {
     /// Uses a deterministic geometry-derived name so the layout round-trips through JSON without the caller
     /// supplying a name up front. [`coded`](Self::coded) takes a full
     /// [`CodedRingSpec`] (a sparse code period, for example).
+    ///
+    /// # Errors
+    ///
+    /// As [`coded`](Self::coded).
     pub fn coded_hex(
         pitch_mm: f32,
         rows: usize,
@@ -324,6 +335,10 @@ impl TargetLayout {
     /// assert_eq!(target.n_cells(), 400);
     /// # Ok::<(), ringgrid::TargetValidationError>(())
     /// ```
+    ///
+    /// # Errors
+    ///
+    /// As [`coded`](Self::coded).
     pub fn coded_rect(
         pitch_mm: f32,
         rows: usize,
@@ -360,6 +375,11 @@ impl TargetLayout {
     /// assert_eq!(target.fiducial_dots_mm().len(), 3);
     /// # Ok::<(), ringgrid::TargetValidationError>(())
     /// ```
+    ///
+    /// # Errors
+    ///
+    /// [`TargetValidationError`] when the geometry is unusable: a non-positive
+    /// or non-finite size, markers that touch or overlap, too many cells.
     pub fn plain_hex(
         pitch_mm: f32,
         rows: usize,
@@ -394,6 +414,10 @@ impl TargetLayout {
     /// assert!(target.fiducials().is_some());
     /// # Ok::<(), ringgrid::TargetValidationError>(())
     /// ```
+    ///
+    /// # Errors
+    ///
+    /// As [`plain_hex`](Self::plain_hex).
     pub fn plain_rect(
         pitch_mm: f32,
         rows: usize,
@@ -503,6 +527,7 @@ impl TargetLayout {
 
     /// The classic ringgrid target: 15-row hex lattice of 16-sector coded
     /// rings at 8 mm pitch (203 markers on a 200 mm board).
+    #[must_use]
     pub fn default_hex() -> Self {
         Self::new(
             DEFAULT_HEX_NAME,
@@ -530,6 +555,7 @@ impl TargetLayout {
     /// preset depend on these exact positions to anchor. Automatic placement reproduces it exactly (locked by
     /// `rect_24x24_derived_dots_match_the_printed_board`), so the preset is
     /// simply `plain_rect` with a stable name.
+    #[must_use]
     pub fn rect_24x24() -> Self {
         Self::plain_rect(14.0, 24, 24, 5.6, 2.8, OriginDots::Auto)
             .and_then(|target| target.with_name("rect_24x24"))

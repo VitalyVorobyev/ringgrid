@@ -53,6 +53,7 @@ pub struct Proposal {
 /// Proposals together with the vote heatmap for visualization or custom
 /// processing.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[non_exhaustive]
 pub struct ProposalResult {
     /// Image dimensions `[width, height]`.
     pub image_size: [u32; 2],

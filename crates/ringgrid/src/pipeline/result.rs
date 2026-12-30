@@ -43,7 +43,7 @@ pub enum DetectionFrame {
 /// coordinates. `board_xy_mm` provides the marker's cell position on the board
 /// in millimeters, in the absolute board frame only. Ellipses are in the
 /// working frame when a mapper is active.
-#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, serde::Serialize, serde::Deserialize)]
 #[non_exhaustive]
 pub struct DetectedMarker {
     /// Codebook ID of the marker's cell, when the cell carries one.
@@ -68,19 +68,21 @@ pub struct DetectedMarker {
     /// (plain targets whose origin was not resolved).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub grid_coord: Option<GridCoord>,
-    /// How far this marker's centre can be trusted, in [0, 1]: a product of
-    /// decode / fit evidence, rim coverage, inner-edge agreement, outer-edge
-    /// sharpness and distance to the image border (see the book's
-    /// Output Reference). Markers below
+    /// How far this marker's centre can be trusted, in [0, 1]. Markers below
     /// [`DetectConfig::min_confidence`](crate::DetectConfig::min_confidence) are not reported.
     ///
-    /// One formula for every [`DetectionSource`]: the decode score (normalised
-    /// Hamming distance, or arc coverage × RANSAC inlier ratio when no ID was
-    /// decoded) multiplied by outer angular coverage, RANSAC inlier ratio,
-    /// inner-fit quality and an RMS-residual penalty. For a
-    /// [`CenterSource::Photometric`] centre, the edge-fit factors (coverage,
-    /// inner fit, edge sharpness) are replaced by its predicted centre error,
-    /// [`center_error_cov`](Self::center_error_cov).
+    /// One formula for every [`DetectionSource`], a product of factors in
+    /// [0, 1]:
+    ///
+    /// - evidence that the ring is a marker: 1 when its own code band
+    ///   decoded, otherwise arc coverage × RANSAC inlier ratio;
+    /// - the outer fit's RANSAC inlier ratio and an RMS-residual penalty;
+    /// - distance to the image border, 1 from two outer radii on;
+    /// - for a centre from the edge fits, rim coverage (the largest angular
+    ///   gap), inner-edge agreement and outer-edge sharpness; for a
+    ///   [`CenterSource::Photometric`] centre, its predicted error
+    ///   ([`center_error_cov`](Self::center_error_cov)) instead of these
+    ///   three.
     pub confidence: f32,
     /// Marker center in raw image pixel coordinates.
     ///
@@ -138,20 +140,24 @@ impl DetectedMarker {
 ///
 /// Returned only via
 /// [`Detector::detect_with_diagnostics`](crate::Detector::detect_with_diagnostics).
-#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, serde::Serialize, serde::Deserialize)]
 #[non_exhaustive]
 pub struct MarkerDiagnostics {
     /// Fit quality metrics (edge sampling and ellipse fit).
     pub fit: FitMetrics,
-    /// Decode metrics (present if decoding was attempted).
+    /// Decode metrics, when the marker's own code band decoded.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub decode: Option<DecodeMetrics>,
     /// Pipeline stage that produced this marker.
     pub source: DetectionSource,
-    /// Raw sub-pixel outer edge inlier points used for ellipse fitting.
+    /// Every sub-pixel outer edge point the ellipse fit was given, RANSAC
+    /// outliers included. Like the ellipses, in working-frame coordinates
+    /// when a mapper is active and in image pixels otherwise.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub edge_points_outer: Option<Vec<[f64; 2]>>,
-    /// Raw sub-pixel inner edge inlier points used for ellipse fitting.
+    /// Every sub-pixel inner edge point sampled, in the same frame as
+    /// [`edge_points_outer`](Self::edge_points_outer); present (possibly
+    /// empty) also when no inner ellipse was accepted.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub edge_points_inner: Option<Vec<[f64; 2]>>,
     /// Photometric fit summary, when the photometric stage ran on this marker.
@@ -222,7 +228,7 @@ pub struct BoardFrame {
 /// Algorithm internals and RANSAC statistics are not part of this type; obtain
 /// them through the opt-in [`DetectionDiagnostics`] channel via
 /// [`Detector::detect_with_diagnostics`](crate::Detector::detect_with_diagnostics).
-#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, serde::Serialize, serde::Deserialize)]
 #[non_exhaustive]
 pub struct DetectionResult {
     /// Detected markers. Their [`center`](DetectedMarker::center) is always in
@@ -252,7 +258,7 @@ pub struct DetectionResult {
 /// Returned alongside a [`DetectionResult`] by
 /// [`Detector::detect_with_diagnostics`](crate::Detector::detect_with_diagnostics).
 /// Carries per-marker algorithm internals and homography RANSAC statistics.
-#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq, Default, serde::Serialize, serde::Deserialize)]
 #[non_exhaustive]
 pub struct DetectionDiagnostics {
     /// Per-marker algorithm internals.
@@ -311,7 +317,7 @@ pub struct DetectionDiagnostics {
 ///
 /// Timing uses a platform-portable clock and is therefore available on native
 /// and WASM targets alike.
-#[derive(Debug, Clone, Copy, Default, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Default, serde::Serialize, serde::Deserialize)]
 #[non_exhaustive]
 pub struct StageTimings {
     /// Proposal stage (center detection), in milliseconds.
@@ -342,6 +348,7 @@ impl StageTimings {
 
 impl DetectionResult {
     /// Construct an empty result for an image with the provided dimensions.
+    #[must_use]
     pub fn empty(width: u32, height: u32) -> Self {
         Self {
             detected_markers: Vec::new(),

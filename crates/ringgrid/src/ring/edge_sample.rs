@@ -6,7 +6,7 @@ use image::GrayImage;
 use crate::pixelmap::PixelMapper;
 
 /// Configuration for radial edge sampling.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
 #[serde(default, deny_unknown_fields)]
 #[non_exhaustive]

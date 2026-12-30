@@ -753,6 +753,7 @@ impl TargetLayout {
 ///
 /// Produced by [`TargetLayout::render_target_artifacts`].
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
 pub struct TargetArtifacts {
     /// The canonical target spec, serialized as JSON and newline-terminated.
     pub json_text: String,

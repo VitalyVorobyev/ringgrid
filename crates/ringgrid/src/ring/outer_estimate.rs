@@ -117,7 +117,7 @@ pub struct OuterEstimate {
 /// explicitly to `estimate_outer_from_prior_with_mapper` so the caller can
 /// synchronise it with the edge-sampling resolution without a silent override.
 /// Set [`EdgeSampleConfig::n_rays`](crate::config::EdgeSampleConfig::n_rays) to control angular density for both stages.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
 #[serde(default, deny_unknown_fields)]
 #[non_exhaustive]

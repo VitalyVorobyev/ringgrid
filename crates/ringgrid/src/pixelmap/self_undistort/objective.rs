@@ -49,8 +49,25 @@ fn trimmed_mean(values: &mut [f64], trim_fraction: f64) -> Option<f64> {
     Some(slice.iter().sum::<f64>() / slice.len() as f64)
 }
 
+/// Largest `|λ|` whose model maps every point of the markers: centres and edge
+/// points must be inside the division model's domain, `|λ|·r² < 1`. Beyond it
+/// a candidate has no objective value to compare.
+pub(super) fn max_feasible_lambda_abs(markers: &[MarkerRecord], image_center: [f64; 2]) -> f64 {
+    let max_r2 = markers
+        .iter()
+        .flat_map(|m| {
+            std::iter::once(&m.center)
+                .chain(m.edge_points_outer.iter().flatten())
+                .chain(m.edge_points_inner.iter().flatten())
+        })
+        .map(|p| (p[0] - image_center[0]).powi(2) + (p[1] - image_center[1]).powi(2))
+        .fold(0.0, f64::max);
+    1.0 / max_r2
+}
+
 /// Compute a robust projective-conic objective across markers when edge points
-/// are undistorted with the given lambda.
+/// are undistorted with the given lambda; `f64::MAX` when the model does not
+/// map every one of them.
 pub(super) fn conic_consistency_objective(
     lambda: f64,
     marker_edge_data: &[MarkerEdgeData],
@@ -61,8 +78,14 @@ pub(super) fn conic_consistency_objective(
     let mut marker_objective = Vec::with_capacity(marker_edge_data.len());
 
     for (outer_pts, inner_pts) in marker_edge_data {
-        let outer_ud = model.undistort_points(outer_pts);
-        let inner_ud = model.undistort_points(inner_pts);
+        // An unmappable point rules the candidate out. Dropping its marker
+        // instead would reward a lambda for the markers it cannot explain.
+        let (Some(outer_ud), Some(inner_ud)) = (
+            model.undistort_points(outer_pts),
+            model.undistort_points(inner_pts),
+        ) else {
+            return f64::MAX;
+        };
 
         let Some(outer_ellipse) = fit_ellipse_direct(&outer_ud) else {
             continue;

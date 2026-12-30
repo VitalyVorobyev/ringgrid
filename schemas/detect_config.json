@@ -1162,7 +1162,7 @@
             -8e-7,
             8e-7
           ],
-          "description": "Search range `[lambda_min, lambda_max]` for the division-model parameter lambda (units 1/px^2, with radius measured in pixels from the distortion center).",
+          "description": "Search range `[lambda_min, lambda_max]` for the division-model parameter lambda (units 1/px^2, with radius measured in pixels from the distortion center).\n\nOnly values whose model maps every observed ring point are searched:\n`|lambda| < 1 / r^2` for the point farthest from the image center.",
           "items": {
             "type": "number"
           },

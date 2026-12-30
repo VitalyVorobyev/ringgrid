@@ -11,6 +11,9 @@ use serde::{Deserialize, Serialize};
 #[non_exhaustive]
 pub struct SelfUndistortConfig {
     /// Search range `[lambda_min, lambda_max]` for the division-model parameter lambda (units 1/px^2, with radius measured in pixels from the distortion center).
+    ///
+    /// Only values whose model maps every observed ring point are searched:
+    /// `|lambda| < 1 / r^2` for the point farthest from the image center.
     #[cfg_attr(feature = "schemars", schemars(extend("x-unit" = "1/px^2")))]
     pub lambda_range: [f64; 2],
     /// Maximum objective evaluations of the 1D lambda optimizer.

@@ -171,9 +171,9 @@ result.plot(image="photo.png")                                  # with ringgrid[
 ## C and C++
 
 `crates/ringgrid-c` builds a shared and a static library with a C header
-(`ringgrid.h`) and a header-only C++ wrapper (`ringgrid.hpp`). Everything
-crosses the boundary as JSON strings: targets, config overlays, mappers and
-results.
+(`ringgrid.h`) and a header-only C++ wrapper (`ringgrid.hpp`). Targets,
+config overlays, lens models and results cross the boundary as JSON strings,
+images as a view of your pixels.
 
 ```bash
 cmake -S crates/ringgrid-c -B build -DCMAKE_INSTALL_PREFIX=/your/prefix
@@ -191,27 +191,37 @@ target_link_libraries(app PRIVATE ringgrid::ringgrid)
 ```cpp
 #include "ringgrid.hpp"
 
-ringgrid::Detector detector(target_json);                     // throws ringgrid::Error
-std::string result = detector.detect(pixels, width, height);  // 8-bit grayscale
+ringgrid::Detector detector(target_json);                    // throws ringgrid::Error
+std::string result = detector.detect({pixels, width, height});       // 8-bit gray
+std::string color = detector.detect(
+    {rgb, width, height, ringgrid::PixelFormat::Rgb, bytes_per_row});  // padded rows
 ringgrid::Detector adaptive = ringgrid::Detector::with_config(
     target_json, R"({"scale": {"mode": "adaptive"}})");
-std::string both = adaptive.detect_with_diagnostics(pixels, width, height);
+std::string both = adaptive.detect_with_diagnostics({pixels, width, height});
 // {"result": ..., "diagnostics": ...}
 ```
 
-The C API (`RINGGRID_ABI_VERSION` 2): `ringgrid_detector_new`,
-`ringgrid_detector_with_config`, `ringgrid_detector_update_config`,
-`ringgrid_detector_config_json`, `ringgrid_detector_free`; `ringgrid_detect`,
-`ringgrid_detect_with_mapper`, `ringgrid_detect_with_diagnostics` (each with
-an `_rgba` variant); `ringgrid_propose_with_heatmap` and the
-`ringgrid_heatmap_*` accessors; `ringgrid_default_target_json`,
-`ringgrid_rect_24x24_target_json`, `ringgrid_default_config_json`, the scale
-tier presets; `ringgrid_string_free`, `ringgrid_status_str`,
-`ringgrid_version`, `ringgrid_abi_version`. Every call returns a
-`RinggridStatus`; returned strings are owned by the caller and freed with
-`ringgrid_string_free`. Mappers are
-`{"kind": "camera", ...}` or `{"kind": "division", ...}`
-([Detection Modes](detection-modes.md#known-camera-model)).
+The C API (`RINGGRID_ABI_VERSION` 3):
+
+- Detector: `ringgrid_detector_new`, `ringgrid_detector_with_config`,
+  `ringgrid_detector_update_config`, `ringgrid_detector_config_json`,
+  `ringgrid_detector_free`.
+- Detection: `ringgrid_detect`, `ringgrid_detect_with_mapper`,
+  `ringgrid_detect_with_diagnostics`, `ringgrid_propose_with_heatmap` and the
+  `ringgrid_heatmap_*` accessors. Each takes a `RinggridImage`: data, width,
+  height, bytes per row (0 for packed rows) and pixel format (gray, RGB or
+  RGBA).
+- Errors: a call that can fail returns a `RinggridStatus`;
+  `ringgrid_last_error_message` then says what was wrong, and
+  `ringgrid_status_str` names the status. An unusable config value is reported
+  when the detector is created or updated.
+- Data: `ringgrid_default_target_json`, `ringgrid_rect_24x24_target_json`,
+  `ringgrid_default_config_json`, the scale tier presets, `ringgrid_version`,
+  `ringgrid_abi_version`. Returned strings are owned by the caller and freed
+  with `ringgrid_string_free`, except the two error strings.
+
+Lens models are described in
+[Detection Modes](detection-modes.md#known-camera-model).
 
 ## WebAssembly
 
@@ -220,11 +230,11 @@ npm install @vitavision/ringgrid
 ```
 
 ```js
-import init, { RinggridDetector, default_board_json } from "@vitavision/ringgrid";
+import init, { RinggridDetector, default_target_json } from "@vitavision/ringgrid";
 
 await init();
 const detector = RinggridDetector.with_config(
-  default_board_json(),
+  default_target_json(),
   JSON.stringify({ scale: { mode: "adaptive" } }),   // partial config
 );
 const imageData = ctx.getImageData(0, 0, width, height);
@@ -234,19 +244,23 @@ const result = JSON.parse(detector.detect_rgba(imageData.data, width, height));
 - Detector: `new RinggridDetector(target_json)`,
   `RinggridDetector.with_config(target_json, config_json)`, `update_config`,
   `config_json`, `detect` (grayscale) / `detect_rgba`,
-  `detect_with_diagnostics` / `_rgba` (`{"result", "diagnostics"}`),
+  `detect_with_mapper` / `_rgba` with a
+  [lens model](detection-modes.md#known-camera-model),
+  `detect_with_diagnostics` / `_rgba` (`{"result", "diagnostics"}`, with an
+  optional lens model),
   `propose_with_heatmap` / `_rgba` with `heatmap_f32`, `heatmap_width`,
   `heatmap_height`.
-- Targets: `default_board_json`, `rect_24x24_target_json`,
-  `target_preset_json`, `coded_hex_target_json`, `coded_rect_target_json`
+- Targets: `default_target_json`, `rect_24x24_target_json`,
+  `coded_hex_target_json`, `coded_rect_target_json`
   (with an optional code period), `plain_hex_target_json`,
   `plain_rect_target_json`, `canonical_target_spec_json`,
-  `target_fiducial_dots_mm`, `render_target_bundle_json` (all four formats),
-  `target_page_size_mm`, `render_fitted_screen_target_json`.
+  `target_fiducial_dots_mm`, `render_target_bundle` (all four formats),
+  `target_page_size_mm`, `render_fitted_screen_target`.
 - Config: `default_config_json(target_json)`,
   `scale_tiers_four_tier_wide_json`, `scale_tiers_two_tier_standard_json`.
 
-The build has no file system and no threads, and takes no lens mapper. The
+Every failure throws an `Error` whose `message` names the problem. The build
+has no file system and no threads. The
 JSON Schemas for configs, targets and render options ship in the package's
 `schemas/` directory.
 

@@ -30,11 +30,19 @@ with a mapper and self-undistort together, `detect*` returns
 
 `CameraModel` is the pinhole intrinsics plus Brown–Conrady radial-tangential
 distortion (`k1`, `k2`, `k3`, `p1`, `p2`). Python takes
-`detector.detect_with_mapper(image, ringgrid.CameraModel(...))`; the C API
-takes a JSON mapper,
-`{"kind": "camera", "intrinsics": {"fx", "fy", "cx", "cy"}, "distortion": {"k1", "k2", "p1", "p2", "k3"}}`
-or `{"kind": "division", "lambda", "cx", "cy"}`. The CLI and the WebAssembly
-package take no mapper.
+`detector.detect_with_mapper(image, ringgrid.CameraModel(...))`. The C and
+WebAssembly APIs take the lens model as JSON, which Rust reads into a
+`LensModel`:
+
+```json
+{ "kind": "camera",
+  "intrinsics": { "fx": 900.0, "fy": 900.0, "cx": 640.0, "cy": 480.0 },
+  "distortion": { "k1": -0.15, "k2": 0.05 } }
+{ "kind": "division", "lambda": -2.9e-7, "cx": 360.0, "cy": 270.0 }
+```
+
+Omitted distortion coefficients are zero; an unknown one (`k4`) is an error.
+The CLI takes no lens model.
 
 ### Custom mapper
 

@@ -237,6 +237,10 @@ jobs:
       - name: Test WASM crate (native)
         run: cargo test --manifest-path crates/ringgrid-wasm/Cargo.toml
 
+      # Thrown errors exist only in a JavaScript host.
+      - name: Test WASM crate (Node)
+        run: wasm-pack test --node --release crates/ringgrid-wasm
+
       - name: Build WASM package
         run: wasm-pack build crates/ringgrid-wasm --target web --release
 
@@ -321,19 +325,26 @@ jobs:
       - name: Test (unit + marshalling parity)
         run: cargo test --manifest-path crates/ringgrid-c/Cargo.toml --release
 
-      - name: CMake package + find_package consumer (C and C++)
+      # The package is moved after it is installed: nothing in it may depend on
+      # where it was built.
+      - name: CMake package, moved, + find_package consumer (C and C++)
         run: |
-          cmake -S crates/ringgrid-c -B "${RUNNER_TEMP}/rgc-build" \
-                -DCMAKE_INSTALL_PREFIX="${RUNNER_TEMP}/rgc-prefix" \
-                -DCMAKE_INSTALL_LIBDIR=lib -DCMAKE_BUILD_TYPE=Release
-          cmake --build "${RUNNER_TEMP}/rgc-build"
-          cmake --install "${RUNNER_TEMP}/rgc-build"
-          cmake -S crates/ringgrid-c/examples/consumer -B "${RUNNER_TEMP}/rgc-consumer" \
-                -Dringgrid_DIR="${RUNNER_TEMP}/rgc-prefix/lib/cmake/ringgrid" \
-                -DCMAKE_BUILD_TYPE=Release
-          cmake --build "${RUNNER_TEMP}/rgc-consumer"
-          "${RUNNER_TEMP}/rgc-consumer/consumer_c"
-          "${RUNNER_TEMP}/rgc-consumer/consumer_cpp"
+          for shared in OFF ON; do
+            root="${RUNNER_TEMP}/rgc-${shared}"
+            cmake -S crates/ringgrid-c -B "${root}/build" \
+                  -DCMAKE_INSTALL_PREFIX="${root}/prefix" -DRINGGRID_BUILD_SHARED=${shared} \
+                  -DCMAKE_INSTALL_LIBDIR=lib -DCMAKE_BUILD_TYPE=Release
+            cmake --build "${root}/build"
+            cmake --install "${root}/build"
+            mv "${root}/prefix" "${root}/moved"
+            rm -rf "${root}/build"
+            cmake -S crates/ringgrid-c/examples/consumer -B "${root}/consumer" \
+                  -Dringgrid_DIR="${root}/moved/lib/cmake/ringgrid" \
+                  -DCMAKE_BUILD_TYPE=Release
+            cmake --build "${root}/consumer"
+            "${root}/consumer/consumer_c"
+            "${root}/consumer/consumer_cpp"
+          done
 
       - name: vcpkg overlay install (local source)
         if: runner.os == 'Linux'

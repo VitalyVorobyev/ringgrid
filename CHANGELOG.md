@@ -20,6 +20,8 @@ Breaking release: see the
   made an image look empty.
 - `LensModel`, a camera or division model read from JSON, and `ringgrid::gray`,
   the one conversion of colour images and raw pixel buffers.
+- C: `ringgrid_last_error_message`, RGB images and padded rows.
+- WebAssembly: detection with a lens model.
 
 ### Changed
 
@@ -33,6 +35,11 @@ Breaking release: see the
 - A target holds at most 16 384 cells and a PNG at most 600 million pixels,
   checked before memory is used.
 - `ringgrid batch` exits with an error when an image failed.
+- C ABI 3: image functions take one `RinggridImage`, which replaces the `_rgba`
+  variants, and an unusable config value is reported when the detector is
+  created.
+- WebAssembly: failures throw an `Error` instead of a string, and
+  `default_board_json` is `default_target_json`.
 
 - Detection is faster, above all on large images and with a lens model. On an
   Apple M4 Pro with 12 threads, 0.20.4 against this version:
@@ -76,6 +83,8 @@ Breaking release: see the
   used.
 - `ringgrid batch` no longer overwrites a result when two images share a name
   without extension, or when an image is called `summary`.
+- The C library can be moved after installation on macOS and Linux, and CMake
+  rebuilds it when its Rust sources change.
 - Colour image files give the same detections as the same image in an array.
 - A known marker size on a widely spaced target finds its markers. The search
   radii came out reversed, and nothing was proposed.

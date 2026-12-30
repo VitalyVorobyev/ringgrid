@@ -28,7 +28,8 @@ use ringgrid::{
     BoardFrameKind, DetectConfig, DetectionResult, Detector, OriginDots, ScaleMode, TargetLayout,
 };
 use support::blur_scene::{
-    BlurForm, BoardRaster, DisplayRaster, DisplaySpec, Psf, Scene, SceneSpec, render,
+    BlurForm, BoardRaster, DisplayRaster, DisplaySpec, Glare, Psf, Scene, SceneSpec, apply_h,
+    render, scene_homography,
 };
 
 /// A 59 × 40 plain rect board at 3.39 mm pitch with automatic origin dots
@@ -140,6 +141,49 @@ struct ViewSpec {
     blur: Blur,
     placement: Placement,
     seed: u64,
+    lamp: Lamp,
+}
+
+/// Where the glare blob of a view sits.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Lamp {
+    /// Every other view, at a fixed image position.
+    Fixed,
+    /// Every view, up to eight spacings from an origin dot in view (or anywhere
+    /// in an image without one), with a random size and strength: beside the
+    /// dots, and beside the sites where a wrong placement expects one.
+    NearDots,
+}
+
+/// The [`Lamp::NearDots`] glare of a view, and the print contrast.
+fn lamp_near_dots(rng: &mut impl RngExt, spec: &SceneSpec, target: &TargetLayout) -> (Glare, f64) {
+    let h = scene_homography(spec, board_mid_mm(target));
+    let spacing_px = f64::from(target.min_center_spacing_mm()) * spec.px_per_mm;
+    let size = IMAGE.map(f64::from);
+    let dots: Vec<[f64; 2]> = target
+        .fiducial_dots_mm()
+        .iter()
+        .map(|d| apply_h(&h, [f64::from(d[0]), f64::from(d[1])]))
+        .filter(|p| (0..2).all(|i| p[i] >= 0.0 && p[i] < size[i]))
+        .collect();
+    let center_px = if dots.is_empty() {
+        size.map(|n| rng.random_range(0.0..n))
+    } else {
+        let dot = dots[rng.random_range(0..dots.len())];
+        // Half of the views within two spacings of the dot.
+        let reach = if rng.random_bool(0.5) { 2.0 } else { 8.0 };
+        let (r, a) = (
+            spacing_px * rng.random_range(0.0..reach),
+            rng.random_range(0.0..std::f64::consts::TAU),
+        );
+        [dot[0] + r * a.cos(), dot[1] + r * a.sin()]
+    };
+    let glare = Glare {
+        center_px,
+        sigma_px: spacing_px * rng.random_range(0.15..1.2),
+        peak: rng.random_range(100.0..900.0),
+    };
+    (glare, [60.0, 100.0, 150.0][rng.random_range(0..3)])
 }
 
 #[derive(Debug, Clone, Copy, Default)]
@@ -226,6 +270,18 @@ fn scene(v: &ViewSpec) -> Scene {
                 None
             },
             ..SceneSpec::with_contrast(1.0, 0.0, v.seed, 60.0)
+        };
+        let spec = match v.lamp {
+            Lamp::Fixed => spec,
+            Lamp::NearDots => {
+                let (glare, contrast) = lamp_near_dots(&mut rng, &spec, target);
+                SceneSpec {
+                    glare: Some(glare),
+                    contrast,
+                    white: 70.0 + contrast,
+                    ..spec
+                }
+            }
         };
         let s = render(board, &spec);
         let n_in = dots_in_view(target, &s, 0.0);
@@ -316,6 +372,7 @@ fn plain_views_anchor_under_blur_and_never_wrongly() {
             blur,
             placement: Placement::InView,
             seed,
+            lamp: Lamp::Fixed,
         };
         let o = run(&v);
         assert!(o.anchored && !o.wrong, "{v:?}: {o:?}");
@@ -327,12 +384,31 @@ fn plain_views_anchor_under_blur_and_never_wrongly() {
             blur: Blur::Gaussian(1.5),
             placement,
             seed,
+            lamp: Lamp::Fixed,
         };
         let o = run(&v);
         assert!(!o.wrong, "{v:?}: {o:?}");
         if placement == Placement::OutOfView {
             assert!(!o.anchored, "{v:?}: anchored without dots in view");
         }
+    }
+    // A dot beside a glare, clearly visible but clipped unlike its reference
+    // sites, completes a placement its other two dots show.
+    for (kind, ring_diameter_px, sigma, seed) in [
+        (Kind::Rect, 28.0, 1.0, 100_193),
+        (Kind::RectDisplayed, 28.0, 1.5, 100_642),
+        (Kind::Hex, 20.0, 1.0, 100_961),
+    ] {
+        let v = ViewSpec {
+            kind,
+            ring_diameter_px,
+            blur: Blur::Gaussian(sigma),
+            placement: Placement::InView,
+            seed,
+            lamp: Lamp::NearDots,
+        };
+        let o = run(&v);
+        assert!(o.anchored && !o.wrong, "{v:?}: {o:?}");
     }
     // Views the sweep once anchored wrongly: a glare halo's flank reading as
     // a false triad (hex) and two false presents next to an unmeasured site
@@ -348,6 +424,7 @@ fn plain_views_anchor_under_blur_and_never_wrongly() {
             blur: Blur::Gaussian(if kind == Kind::Hex { 0.6 } else { 1.5 }),
             placement,
             seed,
+            lamp: Lamp::Fixed,
         };
         let o = run(&v);
         assert!(!o.anchored, "{v:?}: {o:?}");
@@ -360,6 +437,7 @@ fn plain_views_anchor_under_blur_and_never_wrongly() {
         blur: Blur::Gaussian(3.0),
         placement: Placement::NearBorder,
         seed: 3295,
+        lamp: Lamp::Fixed,
     };
     let o = run(&v);
     assert!(o.labeled && !o.wrong, "{v:?}: {o:?}");
@@ -371,6 +449,7 @@ fn plain_views_anchor_under_blur_and_never_wrongly() {
         blur: Blur::Gaussian(1.5),
         placement: Placement::InView,
         seed: 1035,
+        lamp: Lamp::Fixed,
     };
     let o = run(&v);
     assert!(o.anchored && !o.wrong, "{v:?}: {o:?}");
@@ -381,6 +460,29 @@ fn env_usize(key: &str, default: usize) -> usize {
         .ok()
         .and_then(|s| s.parse().ok())
         .unwrap_or(default)
+}
+
+/// Run every view, `ANCHOR_THREADS` at a time.
+fn run_all(views: &[ViewSpec]) -> Vec<(ViewSpec, Outcome)> {
+    let threads = env_usize(
+        "ANCHOR_THREADS",
+        std::thread::available_parallelism().map_or(4, |n| n.get()),
+    );
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let outcomes: Mutex<Vec<(ViewSpec, Outcome)>> = Mutex::new(Vec::new());
+    std::thread::scope(|scope| {
+        for _ in 0..threads {
+            scope.spawn(|| {
+                loop {
+                    let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    let Some(v) = views.get(i) else { break };
+                    let o = run(v);
+                    outcomes.lock().expect("lock").push((*v, o));
+                }
+            });
+        }
+    });
+    outcomes.into_inner().expect("lock")
 }
 
 #[test]
@@ -422,31 +524,14 @@ fn plain_anchor_blur_sweep() {
                             blur,
                             placement,
                             seed,
+                            lamp: Lamp::Fixed,
                         });
                     }
                 }
             }
         }
     }
-    let threads = env_usize(
-        "ANCHOR_THREADS",
-        std::thread::available_parallelism().map_or(4, |n| n.get()),
-    );
-    let next = std::sync::atomic::AtomicUsize::new(0);
-    let outcomes: Mutex<Vec<(ViewSpec, Outcome)>> = Mutex::new(Vec::new());
-    std::thread::scope(|scope| {
-        for _ in 0..threads {
-            scope.spawn(|| {
-                loop {
-                    let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                    let Some(v) = views.get(i) else { break };
-                    let o = run(v);
-                    outcomes.lock().expect("lock").push((*v, o));
-                }
-            });
-        }
-    });
-    let outcomes = outcomes.into_inner().expect("lock");
+    let outcomes = run_all(&views);
 
     // (kind, placement, diameter, blur label) → (views, labeled, anchored,
     // wrong).
@@ -498,4 +583,54 @@ fn plain_anchor_blur_sweep() {
     println!("wrong anchors: {n_wrong}");
     assert_eq!(n_wrong, 0, "wrong anchors");
     assert_eq!(n_out_anchored, 0, "anchored without dots in view");
+}
+
+/// Glare beside the dots and beside the sites a wrong placement would read.
+#[test]
+#[ignore = "sweep; run in release with --ignored --nocapture"]
+fn plain_anchor_glare_sweep() {
+    let n_views = env_usize("ANCHOR_VIEWS", 40);
+    let mut views = Vec::new();
+    let mut seed = env_usize("ANCHOR_SEED", 100_000) as u64;
+    for kind in [Kind::Rect, Kind::RectDisplayed, Kind::Hex] {
+        for d in [20.0, 28.0, 40.0] {
+            for placement in [
+                Placement::InView,
+                Placement::NearBorder,
+                Placement::CutByBorder,
+                Placement::OutOfView,
+            ] {
+                for _ in 0..n_views {
+                    seed += 1;
+                    views.push(ViewSpec {
+                        kind,
+                        ring_diameter_px: d,
+                        blur: Blur::Gaussian([0.6, 1.0, 1.5, 2.0][(seed % 4) as usize]),
+                        placement,
+                        seed,
+                        lamp: Lamp::NearDots,
+                    });
+                }
+            }
+        }
+    }
+    let mut outcomes = run_all(&views);
+    outcomes.sort_by_key(|(v, _)| v.seed);
+    let mut cells: BTreeMap<(Kind, Placement), [usize; 4]> = BTreeMap::new();
+    for (v, o) in &outcomes {
+        let c = cells.entry((v.kind, v.placement)).or_default();
+        c[0] += 1;
+        c[1] += usize::from(o.labeled);
+        c[2] += usize::from(o.anchored);
+        c[3] += usize::from(o.wrong);
+        if o.wrong {
+            println!("wrong: {v:?}");
+        }
+    }
+    println!("board, triad: views labeled anchored wrong");
+    for (key, c) in &cells {
+        println!("{key:?}: {c:?}");
+    }
+    let n_wrong = outcomes.iter().filter(|(_, o)| o.wrong).count();
+    assert_eq!(n_wrong, 0, "wrong anchors");
 }

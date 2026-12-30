@@ -25,7 +25,8 @@
 //! capture of a plain rect board the blur-matched template separated dots from
 //! empty sites worse than the sharp one). A site is compared only with sites
 //! clipped alike ([`MAX_SATURATION_MISMATCH`], [`CLIPPING_RADIUS_SPACINGS`]):
-//! a glare's halo lifts a band of empty sites together.
+//! a glare's halo lifts a band of empty sites together. A site clipped unlike
+//! its equivalents ([`Site::beside_glare`]) is no evidence of its own.
 //!
 //! **Deciding** ([`resolve_by_dots`]). A site reads *present* (`z ≥`
 //! [`Z_PRESENT`]), *absent* (`z ≤` [`Z_ABSENT`]) or undecided; present and
@@ -35,9 +36,10 @@
 //! admissible placement — those with no measured dot (triad out of view)
 //! included — must leave the best one an error probability of at most
 //! [`MAX_ANCHOR_ERROR`], with at least two of its dots present and all of
-//! them measured; otherwise the origin stays unresolved. Two dots alone single
-//! out a placement only when the alternatives they leave open are refuted by
-//! an absent reading.
+//! them measured; otherwise the origin stays unresolved. A dot beside a glare
+//! counts as measured when it is as dark as the present ones ([`confirms`]).
+//! Two dots alone single out a placement only when the alternatives they leave
+//! open are refuted by an absent reading.
 
 use std::collections::HashMap;
 
@@ -123,7 +125,8 @@ const SITE_KEY_SCALE: f64 = 1024.0;
 const SATURATED: f64 = 254.5 / 255.0;
 /// Largest excess of a site's clipped background fraction over the median of
 /// its reference sites'. Clipping changes what the amplitude measures, so a
-/// site clipped more than its references is not compared with them: paper
+/// site clipped more than its references is no evidence of its own
+/// ([`Site::beside_glare`]): paper
 /// clipped everywhere is fine, a glare blob is not (on a synthetic plain
 /// board one read as three present sites, a full false triad). The test is
 /// one-sided because a site's own dot lowers its fraction: on clipped white
@@ -137,9 +140,16 @@ const MAX_SATURATION_MISMATCH: f64 = 0.05;
 /// `z ≈ 4–6`, three of them a full false triad, with clipped pixels within
 /// one spacing of each. Where a site's neighbourhood clips by more than
 /// [`MAX_SATURATION_MISMATCH`] and its reference sites' (median) do not, the
-/// clipping is local and the site is not compared with them; paper clipped
+/// clipping is local and the site is beside a glare; paper clipped
 /// across the image (a clean render) clips every reference alike.
 const CLIPPING_RADIUS_SPACINGS: f64 = 1.0;
+/// Smallest amplitude, relative to the weakest present dot of a placement, of
+/// a dot beside a glare that confirms the placement ([`Site::beside_glare`]).
+/// All dots of a board are printed alike; a halo's flank is not a dot's
+/// darkness. On rendered views of a plain board under point lights the dots
+/// beside a glare keep 0.72 to 1.0 of the others' amplitude, and no empty site
+/// exceeds 0.05 of it.
+const MIN_CONFIRMING_AMPLITUDE: f64 = 0.5;
 /// Samples per radius of the neighbourhood's clipped fraction.
 const CLIPPING_GRID: f64 = 12.0;
 /// Quantization noise of an 8-bit image, normalized intensity: the floor of a
@@ -165,6 +175,29 @@ struct Site {
     measurement: Option<Measurement>,
     /// Normalized amplitude against equivalent sites, when it has a reference.
     z: Option<f64>,
+    /// The site has a reference but is clipped unlike it: its `z` is no
+    /// evidence of its own, and can only confirm what the placement's other
+    /// dots say ([`confirms`]).
+    beside_glare: bool,
+}
+
+impl Site {
+    /// What the site says on its own; `None` when it is not measured or
+    /// beside a glare.
+    fn reading(&self) -> Option<Reading> {
+        self.z.filter(|_| !self.beside_glare).map(Reading::of)
+    }
+}
+
+/// Whether a dot site beside a glare looks like the placement's present dots:
+/// it stands out of its equivalent sites and is about as dark as the weakest of
+/// them.
+fn confirms(site: &Site, weakest_present: f64) -> bool {
+    site.beside_glare
+        && site.z.is_some_and(|z| z >= Z_PRESENT)
+        && site
+            .measurement
+            .is_some_and(|m| m.amplitude >= MIN_CONFIRMING_AMPLITUDE * weakest_present)
 }
 
 #[derive(Clone, Copy)]
@@ -214,6 +247,8 @@ struct Scored {
     map: CoordMap,
     log_lr: f64,
     n_present: usize,
+    /// Dots with a reading of their own, and those beside a glare that confirm
+    /// the present ones ([`confirms`]).
     n_measured: usize,
 }
 
@@ -262,7 +297,8 @@ fn lattice_steps_covering(basis: [[f64; 2]; 2], radius_mm: f64) -> i32 {
 /// neighbours' (a glare halo's flank, the edge of the labeled patch). Two
 /// adjacent false presents next to an unmeasurable site anchored a synthetic
 /// view whose triad was out of view, so an unmeasured dot is not left to the
-/// prior: every dot of the accepted placement must have been measured.
+/// prior: every dot of the accepted placement must have been measured, or
+/// confirm the others from beside a glare ([`confirms`]).
 pub(super) fn resolve_by_dots(
     entries: &[(Coord, [f64; 2])],
     target: &TargetLayout,
@@ -318,11 +354,9 @@ pub(super) fn resolve_by_dots(
         .sum::<f64>()
         + n_quiet as f64 * (-best.log_lr).exp();
     let p_error = others / (1.0 + others);
-    let n_measured_sites = sites.values().filter(|s| s.z.is_some()).count();
-    let n_present_sites = sites
-        .values()
-        .filter(|s| s.z.is_some_and(|z| z >= Z_PRESENT))
-        .count();
+    let readings = || sites.values().filter_map(Site::reading);
+    let n_measured_sites = readings().count();
+    let n_present_sites = readings().filter(|r| *r == Reading::Present).count();
     let n_dots = symmetries.first().map_or(0, |(_, offsets)| offsets.len());
     let accepted = p_error <= MAX_ANCHOR_ERROR
         && best.n_present >= MIN_PRESENT_DOTS
@@ -449,6 +483,7 @@ fn measure_sites(
                         pos,
                         measurement: None,
                         z: None,
+                        beside_glare: false,
                     });
             }
         }
@@ -475,9 +510,6 @@ fn score_placements(
 ) -> Option<(Vec<Scored>, usize)> {
     let (board_min, board_max) =
         coord_bbox(target.cells().iter().map(|cell| cell.coord.lattice()))?;
-    let reading = |pos: [f64; 2]| -> Option<Reading> {
-        sites.get(&site_key(pos)).and_then(|s| s.z).map(Reading::of)
-    };
     let mut scored: Vec<Scored> = Vec::new();
     let mut n_admissible = 0usize;
     for (g, offsets) in symmetries {
@@ -503,12 +535,24 @@ fn score_placements(
             }
             let mut log_lr = 0.0;
             let (mut n_measured, mut n_present) = (0usize, 0usize);
-            for o in offsets {
-                if let Some(r) = reading([f64::from(au) + o[0], f64::from(av) + o[1]]) {
+            let mut weakest_present = f64::INFINITY;
+            let dots = offsets
+                .iter()
+                .filter_map(|o| sites.get(&site_key([f64::from(au) + o[0], f64::from(av) + o[1]])));
+            for site in dots.clone() {
+                if let Some(r) = site.reading() {
                     n_measured += 1;
-                    n_present += usize::from(r == Reading::Present);
                     log_lr += r.log_lr();
+                    if let (Reading::Present, Some(m)) = (r, site.measurement) {
+                        n_present += 1;
+                        weakest_present = weakest_present.min(m.amplitude);
+                    }
                 }
+            }
+            // A dot beside a glare adds no likelihood; it only completes a
+            // placement its other dots already show.
+            if n_present >= MIN_PRESENT_DOTS {
+                n_measured += dots.filter(|s| confirms(s, weakest_present)).count();
             }
             if n_measured > 0 {
                 scored.push(Scored {
@@ -888,8 +932,8 @@ fn clipped_fraction(
 /// a reference of at least [`MIN_NULL_SITES`], two-sided along both axes, keep
 /// `z = None`; a side is excused only where the image ends (every equivalent
 /// site one step that way is off the image), never at the edge of the labeled
-/// patch. A site clipped
-/// unlike its reference ([`MAX_SATURATION_MISMATCH`]) keeps `z = None` too.
+/// patch. A site clipped unlike its reference ([`MAX_SATURATION_MISMATCH`]) is
+/// marked [`Site::beside_glare`].
 fn normalize_sites(
     sites: &mut HashMap<SiteKey, Site>,
     geo: &SiteGeometry<'_>,
@@ -899,7 +943,7 @@ fn normalize_sites(
     let radius_mm = NULL_RADIUS_SPACINGS * geo.spacing_mm;
     let steps = lattice_steps_covering(patch.basis, radius_mm);
     let step = SITE_KEY_SCALE as i64;
-    let mut z_of: Vec<(SiteKey, f64)> = Vec::new();
+    let mut z_of: Vec<(SiteKey, f64, bool)> = Vec::new();
     let mut reference: Vec<([f64; 2], f64)> = Vec::new();
     let mut residuals: Vec<f64> = Vec::new();
     let mut reference_saturated: Vec<f64> = Vec::new();
@@ -954,20 +998,19 @@ fn normalize_sites(
                 })
         };
         let two_sided = (0..4).all(|side| sides[side] >= MIN_NULL_PER_SIDE || side_off_image(side));
-        if reference.len() < MIN_NULL_SITES
-            || !two_sided
-            || m.saturated - median(&mut reference_saturated) > MAX_SATURATION_MISMATCH
-            || locally_clipped(m.clipped_nearby, median(&mut reference_clipped))
-        {
+        if reference.len() < MIN_NULL_SITES || !two_sided {
             continue;
         }
+        let beside_glare = m.saturated - median(&mut reference_saturated) > MAX_SATURATION_MISMATCH
+            || locally_clipped(m.clipped_nearby, median(&mut reference_clipped));
         if let Some(z) = null_z(m.amplitude, m.std_error, &reference, &mut residuals) {
-            z_of.push((*key, z));
+            z_of.push((*key, z, beside_glare));
         }
     }
-    for (key, z) in z_of {
+    for (key, z, beside_glare) in z_of {
         if let Some(site) = sites.get_mut(&key) {
             site.z = Some(z);
+            site.beside_glare = beside_glare;
         }
     }
 }

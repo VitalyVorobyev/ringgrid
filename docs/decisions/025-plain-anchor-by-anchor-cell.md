@@ -33,7 +33,7 @@ view.
 3. **Acceptance by dot evidence.** Each dot site is read present, absent or
    undecided from a normalized darkness statistic, and the best placement must
    be wrong with posterior probability ≤ 1e-3, with at least two dots present
-   and every dot measured
+   and every dot measured, or confirming the others from beside a glare
    ([anchoring](../studies/anchoring.md#the-decision-rule)).
 4. **Re-anchor after relative completion.** The labeller returns one connected
    component, which can stop short of the dots. An unresolved plain view is

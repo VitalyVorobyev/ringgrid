@@ -1084,30 +1084,26 @@
     },
     "RansacConfig": {
       "additionalProperties": false,
-      "description": "Configuration for RANSAC fitting (ellipse and homography).",
+      "description": "Configuration for RANSAC fitting (ellipse and homography).\n\nEach stage that runs RANSAC has its own defaults, so this type has none:\nin a configuration document an omitted key keeps the default of the\nsection it is in.",
       "properties": {
         "inlier_threshold": {
-          "default": 1.0,
           "description": "Inlier distance threshold in pixels (Sampson distance for ellipse fits, reprojection error for homography fits).",
           "minimum": 0.0,
           "type": "number",
           "x-unit": "px"
         },
         "max_iters": {
-          "default": 500,
           "description": "Maximum number of RANSAC iterations.",
           "maximum": 100000,
           "minimum": 1,
           "type": "integer"
         },
         "min_inliers": {
-          "default": 10,
           "description": "Minimum number of inliers for a model to be accepted.",
           "minimum": 0,
           "type": "integer"
         },
         "seed": {
-          "default": 42,
           "description": "RNG seed; the same seed reproduces the same fit.",
           "minimum": 0,
           "type": "integer"

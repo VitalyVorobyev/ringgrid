@@ -1,5 +1,6 @@
 //! Inner and outer ellipse fitting configuration.
 
+use crate::conic::RansacConfig;
 use crate::validation::ConfigError;
 
 /// Shared default for the maximum angular gap (radians) between consecutive
@@ -7,6 +8,20 @@ use crate::validation::ConfigError;
 /// ring may be unobserved.
 fn default_max_angular_gap_rad() -> f64 {
     std::f64::consts::FRAC_PI_2
+}
+
+/// Reads a section's `ransac` onto the section's own defaults.
+fn inner_ransac<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<RansacConfig, D::Error> {
+    RansacConfig::deserialize_onto(deserializer, InnerFitConfig::default().ransac)
+}
+
+/// Reads a section's `ransac` onto the section's own defaults.
+fn outer_ransac<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<RansacConfig, D::Error> {
+    RansacConfig::deserialize_onto(deserializer, OuterFitConfig::default().ransac)
 }
 
 /// Configuration for robust inner ellipse fitting from outer-fit hints.
@@ -35,7 +50,8 @@ pub struct InnerFitConfig {
     #[cfg_attr(feature = "schemars", schemars(range(min = 0, max = crate::validation::MAX_SAMPLES)))]
     pub local_peak_halfwidth_idx: usize,
     /// RANSAC configuration for robust inner ellipse fitting.
-    pub ransac: crate::conic::RansacConfig,
+    #[serde(deserialize_with = "inner_ransac")]
+    pub ransac: RansacConfig,
     /// Confidence multiplier applied when inner ellipse fit fails or is absent.
     ///
     /// Inner fit failure is a reliable signal of poor image quality (heavy blur,
@@ -81,7 +97,7 @@ impl Default for InnerFitConfig {
             max_center_shift_px: 12.0,
             max_ratio_abs_error: 0.15,
             local_peak_halfwidth_idx: 3,
-            ransac: crate::conic::RansacConfig {
+            ransac: RansacConfig {
                 max_iters: 200,
                 inlier_threshold: 1.5,
                 min_inliers: 8,
@@ -128,7 +144,8 @@ pub struct OuterFitConfig {
     /// Minimum number of sampled edge points for a RANSAC fit; with fewer, the direct fit is used. A value below `min_direct_fit_points` means `min_direct_fit_points`.
     pub min_ransac_points: usize,
     /// RANSAC configuration for robust outer ellipse fitting.
-    pub ransac: crate::conic::RansacConfig,
+    #[serde(deserialize_with = "outer_ransac")]
+    pub ransac: RansacConfig,
     /// Relative weight of size agreement in outer-hypothesis scoring.
     ///
     /// The score combines decode quality, fit support, size agreement, and
@@ -160,7 +177,7 @@ impl Default for OuterFitConfig {
         Self {
             min_direct_fit_points: 6,
             min_ransac_points: 8,
-            ransac: crate::conic::RansacConfig {
+            ransac: RansacConfig {
                 max_iters: 200,
                 inlier_threshold: 1.5,
                 min_inliers: 6,

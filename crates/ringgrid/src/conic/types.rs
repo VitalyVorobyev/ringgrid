@@ -129,9 +129,14 @@ impl Conic2D {
 }
 
 /// Configuration for RANSAC fitting (ellipse and homography).
-#[derive(Debug, Clone, Serialize, Deserialize)]
+///
+/// Each stage that runs RANSAC has its own defaults, so this type has none:
+/// in a configuration document an omitted key keeps the default of the
+/// section it is in.
+#[derive(Debug, Clone, Serialize)]
 #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
-#[serde(default, deny_unknown_fields)]
+#[cfg_attr(feature = "schemars", schemars(transform = every_key_is_optional))]
+#[serde(deny_unknown_fields)]
 #[non_exhaustive]
 pub struct RansacConfig {
     /// Maximum number of RANSAC iterations.
@@ -147,14 +152,50 @@ pub struct RansacConfig {
     pub seed: u64,
 }
 
-impl Default for RansacConfig {
-    fn default() -> Self {
-        Self {
-            max_iters: 500,
-            inlier_threshold: 1.0, // Sampson distance in pixels
-            min_inliers: 10,
-            seed: 42,
+#[cfg(feature = "schemars")]
+fn every_key_is_optional(schema: &mut schemars::Schema) {
+    schema.remove("required");
+}
+
+impl RansacConfig {
+    /// Deserialize a possibly partial document; omitted keys take the value
+    /// in `defaults`. Each config section that holds a `RansacConfig` reads
+    /// it through this, with its own defaults.
+    pub(crate) fn deserialize_onto<'de, D: serde::Deserializer<'de>>(
+        deserializer: D,
+        defaults: Self,
+    ) -> Result<Self, D::Error> {
+        /// Reads a key that is present; `null` is not a value.
+        fn present<'de, D, T>(deserializer: D) -> Result<Option<T>, D::Error>
+        where
+            D: serde::Deserializer<'de>,
+            T: Deserialize<'de>,
+        {
+            T::deserialize(deserializer).map(Some)
         }
+
+        #[derive(Default, Deserialize)]
+        #[serde(default, deny_unknown_fields)]
+        struct Partial {
+            #[serde(deserialize_with = "present")]
+            max_iters: Option<usize>,
+            #[serde(deserialize_with = "present")]
+            inlier_threshold: Option<f64>,
+            #[serde(deserialize_with = "present")]
+            min_inliers: Option<usize>,
+            #[serde(deserialize_with = "present")]
+            seed: Option<u64>,
+        }
+
+        let partial = Partial::deserialize(deserializer)?;
+        Ok(Self {
+            max_iters: partial.max_iters.unwrap_or(defaults.max_iters),
+            inlier_threshold: partial
+                .inlier_threshold
+                .unwrap_or(defaults.inlier_threshold),
+            min_inliers: partial.min_inliers.unwrap_or(defaults.min_inliers),
+            seed: partial.seed.unwrap_or(defaults.seed),
+        })
     }
 }
 

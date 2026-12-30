@@ -137,6 +137,7 @@ pub struct AdvancedDetectConfig {
     /// filtering. Default: `true`.
     pub geometric_verify: bool,
     /// RANSAC homography configuration.
+    #[serde(deserialize_with = "homography_ransac")]
     pub ransac_homography: RansacConfig,
     /// Structural ID verification and correction using hex neighborhood
     /// consensus; runs only in the decode-anchored fallback (no grid labeled
@@ -151,6 +152,16 @@ pub struct AdvancedDetectConfig {
     /// faster while proposal coordinates are approximate anyway (downstream
     /// stages refine at full resolution). Default: `Off`.
     pub proposal_downscale: ProposalDownscale,
+}
+
+/// Reads `ransac_homography` onto the section's own defaults.
+fn homography_ransac<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<RansacConfig, D::Error> {
+    RansacConfig::deserialize_onto(
+        deserializer,
+        AdvancedDetectConfig::default().ransac_homography,
+    )
 }
 
 impl Default for AdvancedDetectConfig {
@@ -656,6 +667,37 @@ mod tests {
             base.advanced.completion.reproj_gate_px
         );
         assert_eq!(merged.target.n_cells(), base.target.n_cells());
+    }
+
+    /// A document that sets one key of a nested section keeps that section's
+    /// own defaults for the others, whichever way it is loaded.
+    #[test]
+    fn partial_nested_sections_keep_their_own_defaults() {
+        let doc = serde_json::json!({ "advanced": {
+            "inner_fit": { "ransac": { "max_iters": 77 } },
+            "outer_fit": { "ransac": { "max_iters": 77 } },
+            "ransac_homography": { "max_iters": 77 },
+        } });
+        let loaded: DetectConfig = serde_json::from_value(doc.clone()).unwrap();
+        let overlaid = DetectConfig::default().with_json_overlay(doc).unwrap();
+        let mut expected = DetectConfig::default();
+        expected.advanced.inner_fit.ransac.max_iters = 77;
+        expected.advanced.outer_fit.ransac.max_iters = 77;
+        expected.advanced.ransac_homography.max_iters = 77;
+        let json = |config: &DetectConfig| serde_json::to_value(config).unwrap();
+        assert_eq!(json(&loaded), json(&expected));
+        assert_eq!(json(&overlaid), json(&expected));
+
+        for bad in [
+            serde_json::json!({ "max_iter": 77 }),
+            serde_json::json!({ "max_iters": null }),
+        ] {
+            let doc = serde_json::json!({ "advanced": { "ransac_homography": bad } });
+            assert!(
+                serde_json::from_value::<DetectConfig>(doc.clone()).is_err(),
+                "{doc}"
+            );
+        }
     }
 
     /// The pre-0.8 `projective_center.max_center_shift_px` spelling is no

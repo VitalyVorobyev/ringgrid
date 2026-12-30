@@ -20,6 +20,7 @@ Examples:
 from __future__ import annotations
 
 import argparse
+import dataclasses
 import json
 import math
 from pathlib import Path
@@ -70,20 +71,6 @@ def render_json_panel(title: str, payload: dict) -> None:
             border_style="blue",
         )
     )
-
-
-def proposal_config_dict(config: ringgrid.ProposalConfig) -> dict:
-    return {
-        "r_min": float(config.r_min),
-        "r_max": float(config.r_max),
-        "grad_threshold": float(config.grad_threshold),
-        "min_distance": float(config.min_distance),
-        "min_vote_frac": float(config.min_vote_frac),
-        "radius_step": int(getattr(config, "radius_step", 1)),
-        "max_candidates": (
-            None if getattr(config, "max_candidates", None) is None else int(config.max_candidates)
-        ),
-    }
 
 
 def load_proposal_config(path: Path | None) -> ringgrid.ProposalConfig | None:
@@ -140,21 +127,12 @@ def heatmap_out_path(path: Path | None) -> Path | None:
 def build_config(args: argparse.Namespace) -> ringgrid.ProposalConfig:
     """Build ProposalConfig from --config JSON and/or CLI overrides."""
     config = load_proposal_config(args.config) or ringgrid.ProposalConfig()
-    if args.r_min is not None:
-        config.r_min = args.r_min
-    if args.r_max is not None:
-        config.r_max = args.r_max
-    if args.min_distance is not None:
-        config.min_distance = args.min_distance
-    if args.grad_threshold is not None:
-        config.grad_threshold = args.grad_threshold
-    if args.min_vote_frac is not None:
-        config.min_vote_frac = args.min_vote_frac
-    if args.radius_step is not None:
-        config.radius_step = args.radius_step
-    if args.max_candidates is not None:
-        config.max_candidates = args.max_candidates
-    return config
+    overrides = {
+        f.name: getattr(args, f.name)
+        for f in dataclasses.fields(config)
+        if getattr(args, f.name) is not None
+    }
+    return dataclasses.replace(config, **overrides)
 
 
 def main() -> int:
@@ -203,7 +181,7 @@ def main() -> int:
 
     config_payload = {
         "source": "default ProposalConfig()" if args.config is None else str(args.config),
-        "proposal": proposal_config_dict(proposal_config),
+        "proposal": proposal_config.to_dict(),
     }
 
     # Run the standalone proposal API.

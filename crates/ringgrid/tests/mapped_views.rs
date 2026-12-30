@@ -105,8 +105,9 @@ fn detect_view(board: &BoardRaster, seed: u64, max_seeds: Option<usize>) -> Outc
     }
 }
 
-/// The first pass finds more than 512 rings in these views. A second pass that
-/// starts from 512 of them finds no grid.
+/// The first pass finds more than 512 rings in these views. From the 512 most
+/// confident ones the second pass found no grid on macOS; which rings those are
+/// depends on the platform's last bits, so the capped run is not asserted.
 #[test]
 fn every_ring_of_the_first_pass_seeds_the_second() {
     // Large views, slow in a debug build; the release test runs cover them.
@@ -120,8 +121,6 @@ fn every_ring_of_the_first_pass_seeds_the_second() {
         let o = detect_view(&board, seed, None);
         assert!(o.anchored && o.wrong == 0, "{name}: {o:?}");
         assert!(o.placed >= 400, "{name}: {o:?}");
-        let capped = detect_view(&board, seed, Some(512));
-        assert!(!capped.anchored, "{name}: the view needs all seeds");
     }
 }
 

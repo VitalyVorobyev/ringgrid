@@ -218,20 +218,15 @@ goes to `CHANGELOG.md`, and a measured negative result to
 
 ## Performance
 
-- `PERF-007` · P2 — **Profile, then parallelise, the single-pass fit/decode.**
-  Fit/decode is ~37 % of a single pass and runs sequentially; per-proposal
-  fits are independent. Profile first, then fan out with the ordered map the
-  adaptive path uses (bit-identical output). Needs `PixelMapper: Sync`.
-  Evidence: [performance](performance.md#bottlenecks-and-levers).
+- `PERF-010` · P3 — **Memory of adaptive detection on large images.** A
+  4096×3000 image peaks at 2.0 GB: eleven response maps of 47 MB, the voting
+  and blur scratch. Voting large radii on a downscaled image would cut both
+  memory and time, and changes the numerics (needs a precision sweep and
+  rtv3d). Evidence: [performance](performance.md#bottlenecks-and-levers).
 
-- `PERF-008` · P2 — **Vote each radius once across adaptive tiers.** An
-  adaptive call votes 1052 radii whose union is 141; a cumulative accumulator
-  would cut voting from ~210 ms to ~31 ms per call but changes the numerics
-  (needs a radsym API and a regression run). Evidence:
-  [performance](performance.md#bottlenecks-and-levers).
-
-- `PERF-009` · P3 — **A first finalize profile.** Finalize is ~24 % of a
-  single pass and has never been profiled. Evidence:
+- `PERF-011` · P3 — **Finalize runs mostly on one thread.** On a 4096×3000
+  single pass completion takes 38 % of it and is sequential by design: each
+  fitted ring moves the predictions of the next. Evidence:
   [performance](performance.md#bottlenecks-and-levers).
 
 ## Infrastructure

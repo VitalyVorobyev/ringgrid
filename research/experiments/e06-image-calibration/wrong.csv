@@ -1,0 +1,337 @@
+lens,cond,rep,arm,visible,reported,no_id,used,wrong_id,wrong_position,fallback,duplicate,max_error
+mild,sharp,0,a outer ellipse,8183,5788,0,5788,0,0,0,0,0.68182
+mild,sharp,0,b two ellipses,8183,5788,0,5788,0,0,0,0,0.50702
+mild,sharp,0,c projective,8183,5788,0,5788,0,0,0,0,0.019687
+mild,sharp,0,d projective + lens,8183,6411,0,6411,0,0,0,0,0.019472
+mild,sharp,0,e photometric,8183,5826,0,5826,0,0,0,0,0.08445
+mild,sharp,0,f photometric + lens,8183,6656,0,6656,0,0,0,0,0.02382
+mild,sharp,0,g white noise,8183,5788,0,5788,0,0,0,0,0.019687
+mild,sharp,1,a outer ellipse,7350,5910,0,5910,0,0,0,0,0.86008
+mild,sharp,1,b two ellipses,7350,5910,0,5910,0,0,0,0,0.69347
+mild,sharp,1,c projective,7350,5910,0,5910,0,0,0,0,0.019428
+mild,sharp,1,d projective + lens,7350,6399,0,6399,0,0,0,0,0.017523
+mild,sharp,1,e photometric,7350,5937,0,5937,0,0,0,0,0.080719
+mild,sharp,1,f photometric + lens,7350,6623,0,6623,0,0,0,0,0.020437
+mild,sharp,1,g white noise,7350,5910,0,5910,0,0,0,0,0.019428
+mild,sharp,2,a outer ellipse,7931,5362,0,5362,0,0,0,0,0.61593
+mild,sharp,2,b two ellipses,7931,5362,0,5362,0,0,0,0,0.49478
+mild,sharp,2,c projective,7931,5362,0,5362,0,0,0,0,0.019752
+mild,sharp,2,d projective + lens,7931,6020,0,6020,0,0,0,0,0.019773
+mild,sharp,2,e photometric,7931,5370,0,5370,0,0,0,0,0.080847
+mild,sharp,2,f photometric + lens,7931,6212,0,6212,0,0,0,0,0.02094
+mild,sharp,2,g white noise,7931,5362,0,5362,0,0,0,0,0.019752
+mild,sharp,3,a outer ellipse,7804,5572,0,5572,0,0,0,0,0.68925
+mild,sharp,3,b two ellipses,7804,5572,0,5572,0,0,0,0,0.45874
+mild,sharp,3,c projective,7804,5572,0,5572,0,0,0,0,0.024972
+mild,sharp,3,d projective + lens,7804,6134,0,6134,0,0,0,0,0.019506
+mild,sharp,3,e photometric,7804,5588,0,5588,0,0,0,0,0.076211
+mild,sharp,3,f photometric + lens,7804,6316,0,6316,0,0,0,0,0.027303
+mild,sharp,3,g white noise,7804,5572,0,5572,0,0,0,0,0.024972
+mild,sharp,4,a outer ellipse,6632,5740,0,5740,0,0,0,0,0.66411
+mild,sharp,4,b two ellipses,6632,5740,0,5740,0,0,0,0,0.37228
+mild,sharp,4,c projective,6632,5740,0,5740,0,0,0,0,0.019999
+mild,sharp,4,d projective + lens,6632,6067,0,6067,0,0,0,0,0.018483
+mild,sharp,4,e photometric,6632,5768,0,5768,0,0,0,0,0.081943
+mild,sharp,4,f photometric + lens,6632,6297,0,6297,0,0,0,0,0.020517
+mild,sharp,4,g white noise,6632,5740,0,5740,0,0,0,0,0.019999
+mild,sharp,5,a outer ellipse,8119,5848,0,5848,0,0,0,0,0.6751
+mild,sharp,5,b two ellipses,8119,5848,0,5848,0,0,0,0,0.48349
+mild,sharp,5,c projective,8119,5848,0,5848,0,0,0,0,0.021634
+mild,sharp,5,d projective + lens,8119,6405,0,6405,0,0,0,0,0.019881
+mild,sharp,5,e photometric,8119,5870,0,5870,0,0,0,0,0.082341
+mild,sharp,5,f photometric + lens,8119,6623,0,6623,0,0,0,0,0.016739
+mild,sharp,5,g white noise,8119,5848,0,5848,0,0,0,0,0.021634
+mild,sharp,6,a outer ellipse,7679,5718,0,5718,0,0,0,0,0.62504
+mild,sharp,6,b two ellipses,7679,5718,0,5718,0,0,0,0,0.44199
+mild,sharp,6,c projective,7679,5718,0,5718,0,0,0,0,0.022048
+mild,sharp,6,d projective + lens,7679,6266,0,6266,0,0,0,0,0.01807
+mild,sharp,6,e photometric,7679,5751,0,5751,0,0,0,0,0.08694
+mild,sharp,6,f photometric + lens,7679,6503,0,6503,0,0,0,0,0.01963
+mild,sharp,6,g white noise,7679,5718,0,5718,0,0,0,0,0.022048
+mild,sharp,7,a outer ellipse,6958,5615,0,5615,0,0,0,0,0.65705
+mild,sharp,7,b two ellipses,6958,5615,0,5615,0,0,0,0,0.42893
+mild,sharp,7,c projective,6958,5615,0,5615,0,0,0,0,0.22445
+mild,sharp,7,d projective + lens,6958,6058,0,6058,0,0,0,0,0.33232
+mild,sharp,7,e photometric,6958,5635,0,5635,0,0,0,0,0.12048
+mild,sharp,7,f photometric + lens,6958,6275,0,6275,0,0,0,0,0.020766
+mild,sharp,7,g white noise,6958,5615,0,5615,0,0,0,0,0.22445
+mild,sharp,8,a outer ellipse,8254,6176,0,6176,0,0,0,0,0.67407
+mild,sharp,8,b two ellipses,8254,6176,0,6176,0,0,0,0,0.47012
+mild,sharp,8,c projective,8254,6176,0,6176,0,0,0,0,0.017795
+mild,sharp,8,d projective + lens,8254,6810,0,6810,0,0,0,0,0.018503
+mild,sharp,8,e photometric,8254,6205,0,6205,0,0,0,0,0.074802
+mild,sharp,8,f photometric + lens,8254,7000,0,7000,0,0,0,0,0.025396
+mild,sharp,8,g white noise,8254,6176,0,6176,0,0,0,0,0.017795
+mild,sharp,9,a outer ellipse,7845,6141,0,6141,0,1,0,0,2.0315
+mild,sharp,9,b two ellipses,7845,6141,0,6141,0,1,0,0,1.9388
+mild,sharp,9,c projective,7845,6141,0,6141,0,0,0,0,0.022622
+mild,sharp,9,d projective + lens,7845,6675,0,6675,0,0,0,0,0.020372
+mild,sharp,9,e photometric,7845,6207,0,6207,0,0,0,0,0.095055
+mild,sharp,9,f photometric + lens,7845,6907,0,6907,0,0,0,0,0.024975
+mild,sharp,9,g white noise,7845,6141,0,6141,0,0,0,0,0.022622
+mild,sharp,10,a outer ellipse,8318,5841,0,5841,0,0,0,0,0.66492
+mild,sharp,10,b two ellipses,8318,5841,0,5841,0,0,0,0,0.43947
+mild,sharp,10,c projective,8318,5841,0,5841,0,0,0,0,0.21418
+mild,sharp,10,d projective + lens,8318,6486,0,6486,0,0,0,0,0.023251
+mild,sharp,10,e photometric,8318,5879,0,5879,0,0,0,0,0.087039
+mild,sharp,10,f photometric + lens,8318,6729,0,6729,0,0,0,0,0.022207
+mild,sharp,10,g white noise,8318,5841,0,5841,0,0,0,0,0.21418
+mild,sharp,11,a outer ellipse,7370,5592,0,5592,0,0,0,0,0.61137
+mild,sharp,11,b two ellipses,7370,5592,0,5592,0,0,0,0,0.38536
+mild,sharp,11,c projective,7370,5592,0,5592,0,0,0,0,0.027036
+mild,sharp,11,d projective + lens,7370,6135,0,6135,0,0,0,0,0.018909
+mild,sharp,11,e photometric,7370,5616,0,5616,0,0,0,0,0.094601
+mild,sharp,11,f photometric + lens,7370,6318,0,6318,0,0,0,0,0.023254
+mild,sharp,11,g white noise,7370,5592,0,5592,0,0,0,0,0.027036
+mild,defocus,0,a outer ellipse,8183,5943,0,5943,0,0,0,0,0.90665
+mild,defocus,0,b two ellipses,8183,5943,0,5943,0,0,0,0,0.85373
+mild,defocus,0,c projective,8183,5943,0,5943,0,0,0,0,0.04429
+mild,defocus,0,d projective + lens,8183,6482,0,6482,0,0,0,0,0.041875
+mild,defocus,0,e photometric,8183,5960,0,5960,0,0,0,0,0.07717
+mild,defocus,0,f photometric + lens,8183,6691,0,6691,0,0,0,0,0.029367
+mild,defocus,0,g white noise,8183,5943,0,5943,0,0,0,0,0.04429
+mild,defocus,1,a outer ellipse,7350,6000,0,6000,0,0,0,0,0.84942
+mild,defocus,1,b two ellipses,7350,6000,0,6000,0,0,0,0,0.6941
+mild,defocus,1,c projective,7350,6000,0,6000,0,0,0,0,0.055163
+mild,defocus,1,d projective + lens,7350,6492,0,6492,0,0,0,0,0.052239
+mild,defocus,1,e photometric,7350,6028,0,6028,0,0,0,0,0.085389
+mild,defocus,1,f photometric + lens,7350,6745,0,6745,0,0,0,0,0.041709
+mild,defocus,1,g white noise,7350,6000,0,6000,0,0,0,0,0.055163
+mild,defocus,2,a outer ellipse,7931,5488,0,5488,0,0,0,0,0.93782
+mild,defocus,2,b two ellipses,7931,5488,0,5488,0,0,0,0,0.85289
+mild,defocus,2,c projective,7931,5488,0,5488,0,0,0,0,0.043401
+mild,defocus,2,d projective + lens,7931,6083,0,6083,0,0,0,0,0.037304
+mild,defocus,2,e photometric,7931,5528,0,5528,0,0,0,0,0.097859
+mild,defocus,2,f photometric + lens,7931,6306,0,6306,0,0,0,0,0.028203
+mild,defocus,2,g white noise,7931,5488,0,5488,0,0,0,0,0.043401
+mild,defocus,3,a outer ellipse,7804,5582,0,5582,0,0,0,0,0.89009
+mild,defocus,3,b two ellipses,7804,5582,0,5582,0,0,0,0,0.65248
+mild,defocus,3,c projective,7804,5582,0,5582,0,0,0,0,0.034401
+mild,defocus,3,d projective + lens,7804,6154,0,6154,0,0,0,0,0.031044
+mild,defocus,3,e photometric,7804,5613,0,5613,0,0,0,0,0.086997
+mild,defocus,3,f photometric + lens,7804,6346,0,6346,0,0,0,0,0.023481
+mild,defocus,3,g white noise,7804,5582,0,5582,0,0,0,0,0.034401
+mild,defocus,4,a outer ellipse,6632,5762,0,5762,0,1,0,0,1.0803
+mild,defocus,4,b two ellipses,6632,5762,0,5762,0,0,0,0,0.98893
+mild,defocus,4,c projective,6632,5762,0,5762,0,0,0,0,0.046765
+mild,defocus,4,d projective + lens,6632,6118,0,6118,0,0,0,0,0.045077
+mild,defocus,4,e photometric,6632,5783,0,5783,0,0,0,0,0.081701
+mild,defocus,4,f photometric + lens,6632,6355,0,6355,0,0,0,0,0.025332
+mild,defocus,4,g white noise,6632,5762,0,5762,0,0,0,0,0.046765
+mild,defocus,5,a outer ellipse,8119,6021,0,6021,0,0,0,0,0.91736
+mild,defocus,5,b two ellipses,8119,6021,0,6021,0,0,0,0,0.82812
+mild,defocus,5,c projective,8119,6021,0,6021,0,0,0,0,0.041644
+mild,defocus,5,d projective + lens,8119,6488,0,6488,0,0,0,0,0.03836
+mild,defocus,5,e photometric,8119,6079,0,6079,0,0,0,0,0.077357
+mild,defocus,5,f photometric + lens,8119,6748,0,6748,0,0,0,0,0.02989
+mild,defocus,5,g white noise,8119,6021,0,6021,0,0,0,0,0.041644
+mild,defocus,6,a outer ellipse,7679,5888,0,5888,0,1,0,0,1.0659
+mild,defocus,6,b two ellipses,7679,5888,0,5888,0,0,0,0,0.95582
+mild,defocus,6,c projective,7679,5888,0,5888,0,0,0,0,0.043897
+mild,defocus,6,d projective + lens,7679,6351,0,6351,0,0,0,0,0.047347
+mild,defocus,6,e photometric,7679,5908,0,5908,0,0,0,0,0.086416
+mild,defocus,6,f photometric + lens,7679,6594,0,6594,0,0,0,0,0.02727
+mild,defocus,6,g white noise,7679,5888,0,5888,0,0,0,0,0.043897
+mild,defocus,7,a outer ellipse,6958,5655,0,5655,0,2,0,0,1.1502
+mild,defocus,7,b two ellipses,6958,5655,0,5655,0,0,0,0,0.98616
+mild,defocus,7,c projective,6958,5655,0,5655,0,0,0,0,0.043031
+mild,defocus,7,d projective + lens,6958,6050,0,6050,0,0,0,0,0.037438
+mild,defocus,7,e photometric,6958,5679,0,5679,0,0,0,0,0.076148
+mild,defocus,7,f photometric + lens,6958,6278,0,6278,0,0,0,0,0.026152
+mild,defocus,7,g white noise,6958,5655,0,5655,0,0,0,0,0.043031
+mild,defocus,8,a outer ellipse,8254,6380,0,6380,0,2,0,0,1.4222
+mild,defocus,8,b two ellipses,8254,6380,0,6380,0,2,0,0,1.2872
+mild,defocus,8,c projective,8254,6380,0,6380,0,0,0,0,0.065868
+mild,defocus,8,d projective + lens,8254,6884,0,6884,0,0,0,0,0.064117
+mild,defocus,8,e photometric,8254,6430,0,6430,0,0,0,0,0.086719
+mild,defocus,8,f photometric + lens,8254,7127,0,7127,0,0,0,0,0.032639
+mild,defocus,8,g white noise,8254,6380,0,6380,0,0,0,0,0.065868
+mild,defocus,9,a outer ellipse,7845,6237,0,6237,0,0,0,0,0.80936
+mild,defocus,9,b two ellipses,7845,6237,0,6237,0,0,0,0,0.73181
+mild,defocus,9,c projective,7845,6237,0,6237,0,0,0,0,0.042703
+mild,defocus,9,d projective + lens,7845,6735,0,6735,0,0,0,0,0.038073
+mild,defocus,9,e photometric,7845,6274,0,6274,0,0,0,0,0.094373
+mild,defocus,9,f photometric + lens,7845,6957,0,6957,0,0,0,0,0.031386
+mild,defocus,9,g white noise,7845,6237,0,6237,0,0,0,0,0.042703
+mild,defocus,10,a outer ellipse,8318,5986,0,5986,0,0,0,0,0.66876
+mild,defocus,10,b two ellipses,8318,5986,0,5986,0,0,0,0,0.68159
+mild,defocus,10,c projective,8318,5986,0,5986,0,0,0,0,0.040989
+mild,defocus,10,d projective + lens,8318,6595,0,6595,0,0,0,0,0.04389
+mild,defocus,10,e photometric,8318,6072,0,6072,0,0,0,0,0.091244
+mild,defocus,10,f photometric + lens,8318,6839,0,6839,0,0,0,0,0.026606
+mild,defocus,10,g white noise,8318,5986,0,5986,0,0,0,0,0.040989
+mild,defocus,11,a outer ellipse,7370,5685,0,5685,0,0,0,0,0.76988
+mild,defocus,11,b two ellipses,7370,5685,0,5685,0,0,0,0,0.65429
+mild,defocus,11,c projective,7370,5685,0,5685,0,0,0,0,0.041683
+mild,defocus,11,d projective + lens,7370,6172,0,6172,0,0,0,0,0.040758
+mild,defocus,11,e photometric,7370,5702,0,5702,0,0,0,0,0.081366
+mild,defocus,11,f photometric + lens,7370,6404,0,6404,0,0,0,0,0.027332
+mild,defocus,11,g white noise,7370,5685,0,5685,0,0,0,0,0.041683
+strong,sharp,0,a outer ellipse,9042,5299,0,5299,0,0,0,0,0.54706
+strong,sharp,0,b two ellipses,9042,5299,0,5299,0,0,0,0,0.41349
+strong,sharp,0,c projective,9042,5299,0,5299,0,0,0,0,0.032369
+strong,sharp,0,d projective + lens,9042,6131,0,6131,0,0,0,0,0.020157
+strong,sharp,0,e photometric,9042,5332,0,5332,0,0,0,0,0.24063
+strong,sharp,0,f photometric + lens,9042,6838,0,6838,0,0,0,0,0.047464
+strong,sharp,0,g white noise,9042,5299,0,5299,0,0,0,0,0.032369
+strong,sharp,1,a outer ellipse,8343,5472,0,5472,0,1,0,0,2.3558
+strong,sharp,1,b two ellipses,8343,5472,0,5472,0,1,0,0,2.318
+strong,sharp,1,c projective,8343,5472,0,5472,0,1,0,0,2.3202
+strong,sharp,1,d projective + lens,8343,6182,0,6182,0,0,0,0,0.018153
+strong,sharp,1,e photometric,8343,5505,0,5505,0,0,0,0,0.263
+strong,sharp,1,f photometric + lens,8343,6771,0,6771,0,0,0,0,0.047189
+strong,sharp,1,g white noise,8343,5472,0,5472,0,1,0,0,2.3202
+strong,sharp,2,a outer ellipse,8924,4917,0,4917,0,2,0,0,3.1273
+strong,sharp,2,b two ellipses,8924,4917,0,4917,0,2,0,0,3.0454
+strong,sharp,2,c projective,8924,4917,0,4917,0,2,0,0,3.0521
+strong,sharp,2,d projective + lens,8924,5690,0,5690,0,0,0,0,0.019096
+strong,sharp,2,e photometric,8924,4952,0,4952,0,0,0,0,0.31212
+strong,sharp,2,f photometric + lens,8924,6329,0,6329,0,0,0,0,0.056168
+strong,sharp,2,g white noise,8924,4917,0,4917,0,2,0,0,3.0521
+strong,sharp,3,a outer ellipse,8753,5100,0,5100,0,1,0,0,1.794
+strong,sharp,3,b two ellipses,8753,5100,0,5100,0,1,0,0,1.6867
+strong,sharp,3,c projective,8753,5100,0,5100,0,0,0,0,0.034704
+strong,sharp,3,d projective + lens,8753,5851,0,5851,0,0,0,0,0.019201
+strong,sharp,3,e photometric,8753,5119,0,5119,0,0,0,0,0.2572
+strong,sharp,3,f photometric + lens,8753,6427,0,6427,0,0,0,0,0.054063
+strong,sharp,3,g white noise,8753,5100,0,5100,0,0,0,0,0.034704
+strong,sharp,4,a outer ellipse,7570,5513,0,5513,0,0,0,0,0.60691
+strong,sharp,4,b two ellipses,7570,5513,0,5513,0,0,0,0,0.4533
+strong,sharp,4,c projective,7570,5513,0,5513,0,0,0,0,0.031931
+strong,sharp,4,d projective + lens,7570,6050,0,6050,0,0,0,0,0.021968
+strong,sharp,4,e photometric,7570,5535,0,5535,0,0,0,0,0.2643
+strong,sharp,4,f photometric + lens,7570,6646,0,6646,0,0,0,0,0.056268
+strong,sharp,4,g white noise,7570,5513,0,5513,0,0,0,0,0.031931
+strong,sharp,5,a outer ellipse,9073,5406,0,5406,0,1,0,0,2.3206
+strong,sharp,5,b two ellipses,9073,5406,0,5406,0,1,0,0,2.2677
+strong,sharp,5,c projective,9073,5406,0,5406,0,1,0,0,2.2717
+strong,sharp,5,d projective + lens,9073,6185,0,6185,0,0,0,0,0.019654
+strong,sharp,5,e photometric,9073,5429,0,5429,0,0,0,0,0.29193
+strong,sharp,5,f photometric + lens,9073,6820,0,6820,0,0,0,0,0.04974
+strong,sharp,5,g white noise,9073,5406,0,5406,0,1,0,0,2.2717
+strong,sharp,6,a outer ellipse,8605,5262,0,5262,0,0,0,0,0.5546
+strong,sharp,6,b two ellipses,8605,5262,0,5262,0,0,0,0,0.40071
+strong,sharp,6,c projective,8605,5262,0,5262,0,0,0,0,0.029241
+strong,sharp,6,d projective + lens,8605,6043,0,6043,0,0,0,0,0.020046
+strong,sharp,6,e photometric,8605,5326,0,5326,0,0,0,0,0.32454
+strong,sharp,6,f photometric + lens,8605,6643,0,6643,0,0,0,0,0.068309
+strong,sharp,6,g white noise,8605,5262,0,5262,0,0,0,0,0.029241
+strong,sharp,7,a outer ellipse,7910,5234,0,5234,0,2,0,0,3.0727
+strong,sharp,7,b two ellipses,7910,5234,0,5234,0,2,0,0,3.0201
+strong,sharp,7,c projective,7910,5234,0,5234,0,1,0,0,3.0244
+strong,sharp,7,d projective + lens,7910,5884,0,5884,0,0,0,0,0.019142
+strong,sharp,7,e photometric,7910,5265,0,5265,0,0,0,0,0.2655
+strong,sharp,7,f photometric + lens,7910,6445,0,6445,0,0,0,0,0.074261
+strong,sharp,7,g white noise,7910,5234,0,5234,0,1,0,0,3.0244
+strong,sharp,8,a outer ellipse,9237,5643,0,5643,0,1,0,0,2.8362
+strong,sharp,8,b two ellipses,9237,5643,0,5643,0,1,0,0,2.7585
+strong,sharp,8,c projective,9237,5643,0,5643,0,1,0,0,2.7636
+strong,sharp,8,d projective + lens,9237,6515,0,6515,0,0,0,0,0.021315
+strong,sharp,8,e photometric,9237,5676,0,5676,0,0,0,0,0.25951
+strong,sharp,8,f photometric + lens,9237,7141,0,7141,0,0,0,0,0.049274
+strong,sharp,8,g white noise,9237,5643,0,5643,0,1,0,0,2.7636
+strong,sharp,9,a outer ellipse,8777,5485,0,5485,0,1,0,0,2.4847
+strong,sharp,9,b two ellipses,8777,5485,0,5485,0,1,0,0,2.4241
+strong,sharp,9,c projective,8777,5485,0,5485,0,1,0,0,2.4277
+strong,sharp,9,d projective + lens,8777,6333,0,6333,0,0,0,0,0.024539
+strong,sharp,9,e photometric,8777,5537,0,5537,0,0,0,0,0.30005
+strong,sharp,9,f photometric + lens,8777,6960,0,6960,0,0,0,0,0.049431
+strong,sharp,9,g white noise,8777,5485,0,5485,0,1,0,0,2.4277
+strong,sharp,10,a outer ellipse,9336,5323,0,5323,0,0,0,0,0.79267
+strong,sharp,10,b two ellipses,9336,5323,0,5323,0,0,0,0,0.68538
+strong,sharp,10,c projective,9336,5323,0,5323,0,0,0,0,0.034131
+strong,sharp,10,d projective + lens,9336,6204,0,6204,0,0,0,0,0.022433
+strong,sharp,10,e photometric,9336,5358,0,5358,0,0,0,0,0.25485
+strong,sharp,10,f photometric + lens,9336,6853,0,6853,0,0,0,0,0.068131
+strong,sharp,10,g white noise,9336,5323,0,5323,0,0,0,0,0.034131
+strong,sharp,11,a outer ellipse,8329,5013,0,5013,0,1,0,0,2.8854
+strong,sharp,11,b two ellipses,8329,5013,0,5013,0,1,0,0,2.8315
+strong,sharp,11,c projective,8329,5013,0,5013,0,1,0,0,2.8353
+strong,sharp,11,d projective + lens,8329,5779,0,5779,0,0,0,0,0.019827
+strong,sharp,11,e photometric,8329,5028,0,5028,0,0,0,0,0.3791
+strong,sharp,11,f photometric + lens,8329,6443,0,6443,0,0,0,0,0.054527
+strong,sharp,11,g white noise,8329,5013,0,5013,0,1,0,0,2.8353
+strong,defocus,0,a outer ellipse,9042,5459,0,5459,0,0,0,0,0.60405
+strong,defocus,0,b two ellipses,9042,5459,0,5459,0,0,0,0,0.52647
+strong,defocus,0,c projective,9042,5459,0,5459,0,0,0,0,0.047285
+strong,defocus,0,d projective + lens,9042,6263,0,6263,0,0,0,0,0.03574
+strong,defocus,0,e photometric,9042,5507,0,5507,0,0,0,0,0.25082
+strong,defocus,0,f photometric + lens,9042,6961,0,6961,0,0,0,0,0.058317
+strong,defocus,0,g white noise,9042,5459,0,5459,0,0,0,0,0.047285
+strong,defocus,1,a outer ellipse,8343,5476,0,5476,0,0,0,0,0.81699
+strong,defocus,1,b two ellipses,8343,5476,0,5476,0,0,0,0,0.70496
+strong,defocus,1,c projective,8343,5476,0,5476,0,0,0,0,0.049821
+strong,defocus,1,d projective + lens,8343,6230,0,6230,0,0,0,0,0.041166
+strong,defocus,1,e photometric,8343,5502,0,5502,0,0,0,0,0.30326
+strong,defocus,1,f photometric + lens,8343,6896,0,6896,0,0,0,0,0.058414
+strong,defocus,1,g white noise,8343,5476,0,5476,0,0,0,0,0.049821
+strong,defocus,2,a outer ellipse,8924,4973,0,4973,0,0,0,0,0.7161
+strong,defocus,2,b two ellipses,8924,4973,0,4973,0,0,0,0,0.64099
+strong,defocus,2,c projective,8924,4973,0,4973,0,0,0,0,0.043628
+strong,defocus,2,d projective + lens,8924,5779,0,5779,0,0,0,0,0.042818
+strong,defocus,2,e photometric,8924,5002,0,5002,0,0,0,0,0.39031
+strong,defocus,2,f photometric + lens,8924,6436,0,6436,0,0,0,0,0.051373
+strong,defocus,2,g white noise,8924,4973,0,4973,0,0,0,0,0.043628
+strong,defocus,3,a outer ellipse,8753,5233,0,5233,0,2,0,0,2.6122
+strong,defocus,3,b two ellipses,8753,5233,0,5233,0,2,0,0,2.5622
+strong,defocus,3,c projective,8753,5233,0,5233,0,1,0,0,2.5662
+strong,defocus,3,d projective + lens,8753,5946,0,5946,0,0,0,0,0.029893
+strong,defocus,3,e photometric,8753,5271,0,5271,0,0,0,0,0.27563
+strong,defocus,3,f photometric + lens,8753,6475,0,6475,0,0,0,0,0.064234
+strong,defocus,3,g white noise,8753,5233,0,5233,0,1,0,0,2.5662
+strong,defocus,4,a outer ellipse,7570,5616,0,5616,0,0,0,0,0.60687
+strong,defocus,4,b two ellipses,7570,5616,0,5616,0,0,0,0,0.54167
+strong,defocus,4,c projective,7570,5616,0,5616,0,0,0,0,0.041676
+strong,defocus,4,d projective + lens,7570,6123,0,6123,0,0,0,0,0.033955
+strong,defocus,4,e photometric,7570,5645,0,5645,0,0,0,0,0.34369
+strong,defocus,4,f photometric + lens,7570,6696,0,6696,0,0,0,0,0.061524
+strong,defocus,4,g white noise,7570,5616,0,5616,0,0,0,0,0.041676
+strong,defocus,5,a outer ellipse,9073,5442,0,5442,0,0,0,0,0.81567
+strong,defocus,5,b two ellipses,9073,5442,0,5442,0,0,0,0,0.74658
+strong,defocus,5,c projective,9073,5442,0,5442,0,0,0,0,0.045827
+strong,defocus,5,d projective + lens,9073,6288,0,6288,0,0,0,0,0.041038
+strong,defocus,5,e photometric,9073,5517,0,5517,0,0,0,0,0.41836
+strong,defocus,5,f photometric + lens,9073,7004,0,7004,0,0,0,0,0.053048
+strong,defocus,5,g white noise,9073,5442,0,5442,0,0,0,0,0.045827
+strong,defocus,6,a outer ellipse,8605,5357,0,5357,0,2,0,0,2.1652
+strong,defocus,6,b two ellipses,8605,5357,0,5357,0,2,0,0,2.0922
+strong,defocus,6,c projective,8605,5357,0,5357,0,0,0,0,0.039369
+strong,defocus,6,d projective + lens,8605,6130,0,6130,0,0,0,0,0.035319
+strong,defocus,6,e photometric,8605,5389,0,5389,0,0,0,0,0.35329
+strong,defocus,6,f photometric + lens,8605,6717,0,6717,0,0,0,0,0.054371
+strong,defocus,6,g white noise,8605,5357,0,5357,0,0,0,0,0.039369
+strong,defocus,7,a outer ellipse,7910,5158,0,5158,0,3,0,0,2.8377
+strong,defocus,7,b two ellipses,7910,5158,0,5158,0,3,0,0,2.7584
+strong,defocus,7,c projective,7910,5158,0,5158,0,2,0,0,2.7647
+strong,defocus,7,d projective + lens,7910,5851,0,5851,0,0,0,0,0.031934
+strong,defocus,7,e photometric,7910,5191,0,5191,0,0,0,0,0.27115
+strong,defocus,7,f photometric + lens,7910,6469,0,6469,0,0,0,0,0.052174
+strong,defocus,7,g white noise,7910,5158,0,5158,0,2,0,0,2.7647
+strong,defocus,8,a outer ellipse,9237,5794,0,5794,0,0,0,0,0.90856
+strong,defocus,8,b two ellipses,9237,5794,0,5794,0,0,0,0,0.77489
+strong,defocus,8,c projective,9237,5794,0,5794,0,0,0,0,0.043835
+strong,defocus,8,d projective + lens,9237,6645,0,6645,0,0,0,0,0.048709
+strong,defocus,8,e photometric,9237,5839,0,5839,0,0,0,0,0.29966
+strong,defocus,8,f photometric + lens,9237,7302,0,7302,0,0,0,0,0.060062
+strong,defocus,8,g white noise,9237,5794,0,5794,0,0,0,0,0.043835
+strong,defocus,9,a outer ellipse,8777,5601,0,5601,0,1,0,0,3.1267
+strong,defocus,9,b two ellipses,8777,5601,0,5601,0,1,0,0,3.0098
+strong,defocus,9,c projective,8777,5601,0,5601,0,1,0,0,3.0188
+strong,defocus,9,d projective + lens,8777,6405,0,6405,0,0,0,0,0.041165
+strong,defocus,9,e photometric,8777,5632,0,5632,0,0,0,0,0.38483
+strong,defocus,9,f photometric + lens,8777,7017,0,7017,0,0,0,0,0.052408
+strong,defocus,9,g white noise,8777,5601,0,5601,0,1,0,0,3.0188
+strong,defocus,10,a outer ellipse,9336,5308,0,5308,0,1,0,0,3.0746
+strong,defocus,10,b two ellipses,9336,5308,0,5308,0,1,0,0,3.022
+strong,defocus,10,c projective,9336,5308,0,5308,0,1,0,0,3.0262
+strong,defocus,10,d projective + lens,9336,6294,0,6294,0,0,0,0,0.042233
+strong,defocus,10,e photometric,9336,5368,0,5368,0,0,0,0,0.31565
+strong,defocus,10,f photometric + lens,9336,6995,0,6995,0,0,0,0,0.054107
+strong,defocus,10,g white noise,9336,5308,0,5308,0,1,0,0,3.0262
+strong,defocus,11,a outer ellipse,8329,5168,0,5168,0,0,0,0,0.77463
+strong,defocus,11,b two ellipses,8329,5168,0,5168,0,0,0,0,0.61772
+strong,defocus,11,c projective,8329,5168,0,5168,0,0,0,0,0.043262
+strong,defocus,11,d projective + lens,8329,5931,0,5931,0,0,0,0,0.045198
+strong,defocus,11,e photometric,8329,5199,0,5199,0,0,0,0,0.35174
+strong,defocus,11,f photometric + lens,8329,6557,0,6557,0,0,0,0,0.059639
+strong,defocus,11,g white noise,8329,5168,0,5168,0,0,0,0,0.043262

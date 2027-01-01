@@ -50,6 +50,7 @@ run_rust() {
 run_docs() {
   step user-docs python3 tools/ci/maintainability_guardrails.py --check-user-docs
   step doc-links python3 tools/ci/maintainability_guardrails.py --check-doc-links
+  step research python3 research/check.py
   step rustdoc env RUSTDOCFLAGS="-D warnings" cargo doc --workspace --all-features --no-deps
   step doctests cargo test --doc --workspace
   step book mdbook build book

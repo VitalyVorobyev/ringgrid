@@ -1,0 +1,22 @@
+topic	query	result
+a	systematic control point errors absorbed by camera calibration parameters, low reprojection error	Hagemann 2021, Ricolfe-Viala 2024
+a	target eccentricity error absorbed by exterior orientation and principal distance, self-calibration, bundle adjustment	Otepka and Fraser 2004, Liebold and Maas 2024, Luhmann 2014
+a	first-order parameter bias from systematic measurement error, external reliability	search extracts only
+a	external reliability, effect of undetected errors, bundle adjustment	search extracts only
+a	low reprojection error misleading, biased circle grid, 2025 2026	nothing closer
+b	Mallon and Whelan, which pattern, biasing aspects	full text at doras.dcu.ie
+b	circle centre shift under distortion compensated by focal length	Song 2024, nothing on absorption
+b	Lenz and Fritsch, accuracy of videometry, circular target distortion bias	full text of the 1988 paper at isprs.org
+b	concentric circles, two radii, extrapolated centre, lens distortion	He 2013, Shen 2018, Bu 2021
+c	defocus, circular target centre, tilted sensor, Scheimpflug	Steger 2017, nothing on blur
+c	blur varying across a tilted marker, centre shift, calibration	nothing
+c	ellipse fitting under non-uniform defocus, calibration target	nothing
+c	edge localization bias under a blur gradient	nothing
+c	thin lens, tilted plane, blur linear in image coordinates	Langer, lecture notes
+d	PuzzleBoard soft decoding, likelihood	paper uses hard bits
+d	joint maximum likelihood decoding of a marker board	nothing for boards
+d	marker field, de Bruijn torus, probabilistic decoding	Uniform Marker Fields, hash lookup
+d	position-coding dot pattern, probability decoding	Anoto patents
+e	ellipse estimation without contour points, dual conic, gradient	Ouellet and Hebert 2009, Chojnacki and Szpak 2018
+e	dual conic fit for two concentric rings	nothing
+citations	works citing Mallon 2007, Song 2024, Lenz 1990, He 2013, Hagemann 2021 (OpenAlex, first 100, titles)	Yang and Fang 2014, Abbasbhay 2026, Shi 2026

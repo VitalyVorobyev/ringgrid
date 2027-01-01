@@ -1,0 +1,129 @@
+id	query	result_urls_seen
+1	摄影测量 编码标志点 "外环" "内环" 编码带 同心圆环 圆环形 编码标志	12
+2	site:patents.google.com 编码标志点 内圆环 外圆环 编码环 视觉测量 摄影测量	11
+3	"编码同心圆环" 相机标定 识别 环形编码 标定板 2008	11
+4	"Detection of coded concentric rings for camera calibration" ICSP doi PDF authors rings number	9
+5	photogrammetry coded target "outer ring" "inner ring" code band target close range coded ring target literature	5
+6	site:patents.google.com "coded target" photogrammetry "outer ring" coded ring retroreflective target sectors	7
+7	circular fiducial "between two" black rings code rings encoding concentric markers binary ID robot	15
+8	"inner and outer" "rings" circular fiducial markers black rings code data ring visual tag identification encodes bits	14
+9	"two black rings" marker code circular fiducial data ring concentric black bands binary WhyCode	7
+10	"circular coded targets" photogrammetry industrial Schneider Ahn Ganci 1990s ring RAD research survey coded markers	15
+11	"concentric ring" coded targets detection calibration 2008 ring CTs Fig 1 CCD coding circular target concentric ring markers	10
+12	"编码带" "内外" 同心圆环 标定板 编码圆环 圆心 摄影测量 环形标志点 双环	10
+13	site:patents.google.com 编码区 内定位环 外定位环 环形码 同心圆 定位圆环 机器人 圆形标记	11
+14	"coded targets" "rings" close range photogrammetry MicMac CERN metrology coded targets detection CCT circular barcodes Australis	17
+15	"Fiducial detection system" "two data rings" "eye" fiducials Intersense circular barcode single ring	3
+16	"BullsEye" two black rings data ring fiducial "ring" coded marker ID	13
+17	"data ring" "black" "white eye" circular barcode fiducial TRIP Intersense one data ring photogrammetry	8
+18	"between" "black rings" circular marker code annulus circular barcode inner outer black rings "fiducial" robotics AR ARToolKit TopCode	9
+19	"circular" "data ring" "outer ring" fiducial marker localization barcode black ring sector single data ring robot ringcode	9
+20	"Circular Data Matrix" fiducial system 2002 one data ring single ring intersense doi PDF bird	7
+21	"16 sectors" circular fiducial marker "ring" localization robot coded tag marker black white sectors -ringgrid	7
+22	"16 sectors" circular coded target photogrammetry "ring" target camera calibration binary coded targets -ringgrid	7
+23	"16 segments" "ring" photogrammetry coded target marker binary 16 bit coded target Schneider circular 16 bits vision measurement	4
+24	"内外圆环" "编码" 视觉定位 编码标记 环形码 黑色圆环 定位标志 编码区	5
+25	"内环" "外环" "编码环" 摄影测量 编码标靶 中间环 圆环形 标记 视觉 标定	5
+26	"кольцевые кодированные марки" фотограмметрия внешнее кольцо кодовые марки концентрические кольца калибровки	6
+27	"codierte" Zielmarken Photogrammetrie Ringcode Schneider Kreismarken ringförmige Messmarken Ahn GOM TRITOP Kodierung	18
+28	"Peng" "circular coded ring" Zeng ring calibration position center coding circles Huang coded landmark Shanghai target	7
+29	"编码圆环" 上海大学 彭涛 黄臻臻 环形编码靶标 同心圆环 圆心 模式靶标 测量 定位	9
+30	"编码圆环" "标定" 同心圆 环形编码标定板 中心提取 径向 编码标志 视觉 中国知网	9
+31	"编码圆环" "圆心" 同心环 标定板 相机标定 结构光 河北工业大学 编码带 圆环编码标靶	6
+32	"编码标志" "16位" 摄影测量 编码标志点 16 等分 编码环 识别 环形编码 图案	7
+33	"coded targets" "Schneider" photogrammetry 1991 1992 coded targets automated triangulation industrial Ahn Hattori Ganci circular code original pdf	10
+34	site:agisoft.com coded targets 12 14 16 20 bit site:agisoft.com	9
+35	site:geodetic.com V-STARS coded targets uncoded targets auto coded industrial photogrammetry CODE target	11
+36	"coded target" concentric circular ring "coding dots" inner and outer circle center photogrammetry "annulus" feature ring marker target annular dot Peng	2
+37	"circular coded ring" "centre" "coding" ring Peng Huang calibration gradient centroid concentric target PDF 00584	1
+38	"coded targets" "Schneider" photogrammetry coded targets 1991 1992 1993 industrial automatic point identification concentric ring Hattori Ahn pdf GOM	16
+39	"Automatic camera calibration based on coded marker" 2015 696 702 编码标志 相机自动标定	6
+40	"Schneider" "编码标志" 圆环形 编码标志点 设计 综述 解码 检测 近景摄影测量 site:cn	5
+41	工业摄影测量 "编码标志" "同心圆环" 标定 相机自动标定 编码带 论文 site:cnki.com.cn OR site:wanfangdata.com.cn OR site:cnki.net	0
+42	"标定板" "圆环编码" "编码环" 编码同心圆 标记点 标定方法 编码区 内外环 site:patents.google.com	3
+43	"环形编码" "同心圆" 标定 相机 "编码同心圆" 标定板 相机标定 论文 同心圆编码 标定板标定	13
+44	"一种用于视觉测量的圆环标志" 圆环 编解码 渤海大学 编码带	2
+45	"圆环标志" "编码" 高精度 渤海大学 圆环编码标志点 靶标 相机 视觉测量 同心	5
+46	Zeng Zhai Xiong "基于编码" 2015 696 光学精密工程 标定 计算机视觉 编码标志点	4
+47	"coded targets" "16-bit" Agisoft Metashape code bit circular industrial Hexagon Aicon circular coded target GOM 16-bit VMT	16
+48	"coded targets" Photomodeler RAD inner dot ring coded targets 12 bit Agisoft photogrammetry angular target detection digital industrial	19
+49	site:isprs.org coded targets van den heuvel kroon 1992 markers codes ring automation circular concentric kodak	3
+50	photogrammetric measurement coded target concentric "rings" coding ring dot camera calibration concentric eccentricity error new design 2025 2026 target codes ID	17
+51	"RING" metrology CCT concentric coded targets calibration circular photogrammetry Schneider robust algorithm multiple rings subpixel codes perspective error 2024 2025	16
+52	"Cui" "ring" coded marker "Bohai University" visual measurement ring markers Ziwei Zhao Hongxia circular coded target camera pose	3
+53	"崔红霞" "圆环" 编码标志 赵紫为 张芳菲 位姿 圆环标志 控制点	4
+54	"圆环标志" "循环二进制" 提取 摄影测量 编码 识别 靶标 相机 "圆环" 精化	4
+55	"ring marker" "cyclic binary" coding photogrammetry visual measurement annular coded markers circle square camera pose calibration circular barcode "ring"	1
+56	"Hongxia Cui" coded targets marker pose estimation annular coded marker square high precision coded ring positioning Bohai photogrammetric coded control point marker	1
+57	"circular coded" "annular" ring target "square" rotation invariant binary code circular ring high-precision photogrammetric coded marker pose square marker "ellipse" Chinese	2
+58	"CN117095057A" 专利 圆环 标志 渤海大学 圆环标志 编解码方法 赵紫为	2
+59	"编码" "内嵌" 圆环标志 自编码标志 视觉测量 圆环标志物 二进制正方形外边框	5
+60	"camera calibration" "concentric circles" projected center ellipse vanishing line ambiguity fundamental Kim Gurdjos calibration concentric rings estimation subpixel circle bias	15
+61	symmetric pattern refinement Schops calibration star photometric bias subpixel Duda checkerboard camera calibration deltille calibration patterns detector Schops	16
+62	"camera calibration" photometric refinement direct calibration blur target gradients maximum likelihood subpixel localization circular dot markers PSF blurred concentric circle calibration bias	19
+63	"coded targets" "uncoded" camera calibration markers automatic grid coding feature points partial board sparse coded targets checkerboard CALTag AprilGrid ChArUco chessboard corners coded calibration target	12
+64	"camera calibration" "coded" "circle grid" partial pattern tag calibration circle grid circular points target identification grids deltille ChArUco Caltag marker coded concentric grid	14
+65	"display" "camera calibration" pixel sampling aliasing subpixel accuracy active target LCD moiré screen calibration phase-shifting sinusoidal patterns glass refraction bias	17
+66	camera calibration planar target subpixel errors uncertainty biases camera calibrations blur Schops calibration benchmark unbiased conic estimation circle calibration 2024 2025	21
+67	"camera calibration" circle fiducial "blur" systematic error gradient perspective ring model intensity photogrammetry target localization least squares template fitting PSF	16
+68	"Circular coded target system for industrial applications" photogrammetry Ahn code target system coding bands	9
+69	"Circular Coded Target" 1998 Ahn Schneider coded target shape ECCENTRICITY ring 2001 DOI	18
+70	"Detection of coded concentric rings" 2008 Chen Jing automatic calibration 4697395 filetype:pdf "Chen" eye Chen target 2008 concentric coding	8
+71	"A Novel Concentric Circular Coded Target" diameters ratio CCCT center positioning ring bands 15 bits aperture	11
+72	"coded targets" "AICON" Schneider ring coded targets TRITOP GOM industrial photogrammetry measurement coded markers AICON geometry targets 14 12-bit coded point pattern	16
+73	"ring" photogrammetry micmac coded targets CodedTarget CERN metrology Topcode STag TRIP AprilTag circle Whycode inner black ring WhyCode modification	17
+74	"camera calibration" "coding" "rings" sparse calibration targets AprilTag checkerboard hybrid partial unique coded ring targets grids sparse coding pattern AprilCal Deltille PuzzleBoard	7
+75	"camera calibration" "high precision" photometric refinement markers sector coded checkerboard star CALTag non parametric patterns symmetry-based alignment saddle localization HDCalib	15
+76	"一种同心圆编码靶标的解码与定位方法" 张峻榕	4
+77	"同心圆编码靶标" 相机标定 视觉测量 编码同心圆环 圆环标志 亚像素 中心定位	5
+78	"同心圆视觉标识" 无人机 编码 同心圆环 着陆 目标 旋转 二进制	8
+79	"编码带" "内外圆" 圆环 标识码 编码环 视觉测量 标定 编码定位 同心圆环 标志 视觉识别 码环	5
+80	"环形编码" "内外圆" 定位 摄影测量 编码目标 编码圆环 靶标 相机标定 "编码环带" 16 编码弧段	3
+81	"circular coded" "concentric circle" ring targets CCT photogrammetry eccentricity 2D central ring inner outer contours annular markers recognition Liu Zhang 2026 two edge annulus photogrammetry sector ring	10
+82	"concentric circles" "coding" "target" coding annular encoded sector marker "annular region" circular targets square visual positioning Chinese camera calibration planar targets circle digital image code ring photogrammetry	5
+83	"coded targets" "ring" photogrammetry "Cui" markers annular targets coding ring circle detection "Bohai" ZHAO ZIWEI	1
+84	"concentric circles" "control points" calibration center localization bias conics subpixel iterative perspective ring edges Huang Wang 2024 2025 markers vanishing line	16
+85	"ring" target camera calibration "intensity" subpixel joint inner outer edge blurred ellipse fitting "centers" rings calibration photometric localization photogrammetry targets 1990 concentric	15
+86	photogrammetry subpixel localization circular target template matching blurred disk PSF least squares fitting circular dots target centroid accuracy Shortis Trinder Luhmann ellipse Ahn Robson	16
+87	"coded targets" "uncoded targets" sparse photogrammetry grid markers calibrated identification mixed uncoded and coded target point markers bundle calibration photogrammetry	16
+88	"calibration" "bias" photometric bundle adjustment camera calibration blurred target bias PSF checkerboard estimation symmetry sub-pixel pattern refinement Ha 2017 blur camera calibration direct	19
+89	"calibration" camera grids AprilTags sparsely coded chessboard circle marker plain detections mixed interpolated corner AprilCal deltille ChESS asymmetric partial pattern recent papers	20
+90	"phase" "moire" LCD camera geometric calibration display cover glass thickness subpixel biases active camera targets light refraction calibration screen patterns aliasing phase shifting camera 3D Schmalz	16
+91	"camera calibration" "anti-aliasing" display aliasing active target control points antialiasing checkerboard LCD calibrated gray gray levels pattern pixel size localization bias display pixel camera calibration subpixel rendering	15
+92	"Improving the Generic Camera Calibration technique" extended model calibration display cover glass thickness refraction camera active display thickness	11
+93	"Camera calibration: active versus passive targets" Schmalz discretization accuracy LCD phase calibration	11
+94	calibration board automatic coverage sparse checkerboard coded "PuzzleBoard" "Deltille" coded detection central markers partially visible arxiv puzzleboard	2
+95	"Camera Calibration" "Inferring Bias and Uncertainty" bias uncertainty Schops uncertainty detection calibration repeatability Hagemann	12
+96	"calibration" "Circular" "WhyCode" "necklace" rotation detection circular localization robot whycon 2017 fiducial "SAC" paper	8
+97	"Pattern" blur checkerboard calibration point spread function direct bundle adjustment target refinement image deltille blur camera calibration direct optimization gradients Ha 2017 Robust	17
+98	site:openaccess.thecvf.com CCTag concentric circular markers projective accurate blur Calvet 2016 identification concentric	2
+99	site:arxiv.org "camera calibration" "concentric" coded ring markers circle target coded targets photogrammetry	1
+100	CCTag detection accurate localization circular fiducials challenging conditions Calvet CVPR 2016 PDF	17
+101	"Ha" camera calibration blur deltille direct "blur" camera calibration deltille calibration grids subpixel corner optimization pattern Ha ICCV 2017	16
+102	"camera calibration" PSF "photometric" calibration blur refinement Ha Talvala calibration blind blur bundle adjustment camera model blur optimization defocus optical bias subpixel 2026	17
+103	"camera calibration" "concentric circle" "coded" site:mdpi.com ring coded patterns circle center accuracy circular ring with binary code ring embedded image	4
+104	"mark" "encoded ring" "ring" coded marker concentric circle "camera" site:patents.google.com photogrammetry inner outer circle center ring segment photogrammetric binary marker design	5
+105	"Coded" "Ring" Coded Ring Marker "concentric" target circular binary localization camera pose 2025 2026 "annular" fiducial visual tag annular code circular vision positioning metrology ring only coded target	14
+106	"inner and outer locator rings" "circular bar code" concentric direct measurements solid color ring not segmented bar code strain gage patent	17
+107	"inner and outer" "locator rings" concentric "data rings" code high capacity barcode unsegmented Direct Measurements patent "locator gap"	10
+108	"摄影测量中环状编码标靶识别与定位方法" pdf 内部编码带 东华 李恒 同心圆	2
+109	"环状编码标靶" "杨延竹" 同心圆 编码带 视觉 摄影测量 靶标 实用新型 东华大学	3
+110	"环状编码标靶" "内部编码带" 同心圆 靶标 圆心 摄影测量 "内圆" 编码标靶 定位方法	4
+111	"基于同心圆投影变换" "环状编码标靶" pdf 标靶 识别 内圆 外圆 site:patents.google.com	0
+112	"一种环状编码标记点的设计及解码算法" 金滔 董秀成 2019	17
+113	"视觉测量中环状编码标记点检测与识别方法" 左承林 圆环	1
+114	"基于仿射变换和均值像素法的环状编码点鲁棒识别" 2021 同心圆	6
+115	"环形编码标志点鲁棒识别研究" 武汉大学 王洪伟 2024	16
+116	"High-precision camera calibration based on concentric circle compensation" 2025 defocus concentric center calibration template subpixel concentric circle localization	8
+117	"Coded Markers" Chen Jing Wang Lihui Yuan "coded concentric rings" camera calibration 北京交通大学 陈静 王立辉 袁保宗 圆环标志点 摄像机标定	3
+118	site:mvtec.com HALCON hexagonal calibration plate finder patterns hexagonal marks visible finder pattern coded dots calibration object identifiers	17
+119	site:calib.io dot calibration target coded markers calibration circles coded asymmetric camera calibration partial board Coded	8
+120	"hexagonal" "circle" "calibration target" marker encoded sparse dots self-identifying camera calibration HALCON dot detection grids patterns patent	14
+121	"coded targets" "uncoded" camera calibration V-STARS Australis close range photogrammetry industrial photogrammetry automatic matching initial orientation coded targets uncoded measurement markers referencing sequential	16
+122	"camera calibration" "coded" "uncoded" calibration board circle regular grid coded and uncoded points target ring coded dot pattern calibration board marker self-identification circular checkerboard	18
+123	site:patents.google.com calibration plate hexagonal finder patterns calibration marks MVTec grid encoded ring circles coded dot array calibration points	10
+124	"High-precision camera calibration based on concentric circle compensation" "coded" calibration board 555803 peng targets code ring design code identification 2025	6
+125	"Peng" "Zhang" "coding ring" calibration 555803 multiscale circular target 2025 "center" ring coding marker "coded" concentric gradient centroid	4
+126	"High-precision camera calibration" "Peng" calibration 555803 full text 2025 concentric circle compensation industrial environments 10.1364/oe.555803 PDF	9
+127	彭涛 张之江 同心圆 标定 环形编码 圆环 工业场景 同心圆补偿 编码圆 视觉测量 上海大学	9
+128	site:mvtec.com gen_caltab hexagonal grid "finder patterns" create_caltab hexagon orientation HALCON	15

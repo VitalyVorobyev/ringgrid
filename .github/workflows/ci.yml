@@ -43,6 +43,9 @@ jobs:
       - name: Docs link to files that exist
         run: python3 tools/ci/maintainability_guardrails.py --check-doc-links
 
+      - name: Research wiki is consistent
+        run: python3 research/check.py
+
       - name: Check formatting
         run: cargo fmt --all --check
 

@@ -1,5 +1,7 @@
 # C4: Can weak codes place a board together?
 
+**Parked.** Small views add nothing to a calibration that has full views ([e07](../experiments/e07-coverage/README.md)). Reopen for cameras that never see the whole board.
+
 **Answer so far.** Unknown. ringgrid turns each marker into one exact ID or nothing, and only then votes. In blurred crops most rings are
 found and few are read. With the true codes supplied, 24 instead of 11 of 36 crops are placed, nearly all of the gain in two
 conditions with only six independent scenes each. [e02](../experiments/e02-stage-substitution/README.md)

@@ -34,7 +34,6 @@ unanchored on sheared labels, and adaptive detection chose candidates that repor
   alone 67, both 69–73.
 - Drop the per-ray expected-radius gate when re-sampling: no ring gained, 8 double-size fits.
 - Oriented evidence for the labeller: needs neighbour estimates first; the check afterwards is exact.
-- Completion bounds from the predicted ellipse: only 36 rejected seeds in all views would qualify.
 - The wider inner window for every ring: the hole's blurred profile wins the peak (17 rings lost in one
   tile).
 - Loosen the outer estimate's ray agreement to 0.2 R at the border: recovers 7 of 37 cells, creates 3 bad
@@ -47,5 +46,5 @@ unanchored on sheared labels, and adaptive detection chose candidates that repor
 - With [ADR-028](028-plain-recall-tail.md) and [ADR-029](029-photometric-confidence-error-model.md),
   adaptive photometric detection reports 10,063 of 10,161 plate rings with 0 wrong labels
   (`tools/run_ipgs_eval.py`, private data; `tools/score_coverage.py`).
-- `tests/plain_large_ring_recall.rs` guards it: `sharp_oblique` 108 of 110, `focus_gradient` 79 of 79.
+- `tests/plain_large_ring_recall.rs` guards it: `sharp_oblique` 110 of 110, `focus_gradient` 79 of 79.
 - With a second copy of the same board in view, the labelling can settle on the other copy (ALGO-039).

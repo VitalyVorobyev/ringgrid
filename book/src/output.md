@@ -8,7 +8,7 @@ internals beside it.
 ## Example
 
 `ringgrid detect --image testdata/target_3_split_00.png --target
-testdata/board_ringgrid.json --out result.json` (112 markers; the first shown,
+testdata/board_ringgrid.json --out result.json` (117 markers; one shown,
 arrays put on one line):
 
 ```json
@@ -17,23 +17,23 @@ arrays put on one line):
     {
       "id": 59,
       "grid_coord": [0, -3],
-      "confidence": 0.4929641,
-      "center": [462.42676654165194, 341.9324890538583],
+      "confidence": 0.45136762,
+      "center": [462.4246007280472, 341.935649104096],
       "board_xy_mm": [69.28203582763672, 48.0],
-      "ellipse_outer": { "cx": 462.41139761144944, "cy": 341.9144700230076,
-                         "a": 22.909196640481525, "b": 22.225052954644212,
-                         "angle": 0.11299412238229678 },
-      "ellipse_inner": { "cx": 462.41088078787885, "cy": 341.8677820621551,
-                         "a": 10.80770224394443, "b": 10.493801468609696,
-                         "angle": 0.07717473740899528 },
+      "ellipse_outer": { "cx": 462.27083996889024, "cy": 341.93035585422894,
+                         "a": 23.01276449172983, "b": 22.13696649934701,
+                         "angle": 0.16539306941307896 },
+      "ellipse_inner": { "cx": 462.36314613736704, "cy": 341.8775899417541,
+                         "a": 10.759421650425047, "b": 10.37595063534042,
+                         "angle": 0.014759086863202153 },
       "center_source": { "kind": "projective_center" }
     }
   ],
   "homography_frame": "image",
   "image_size": [720, 540],
-  "homography": [[-4.414348860147958, 0.22971809788798792, 783.0255392774909],
-                 [0.20070189412495062, -3.937429932986989, 536.6903803839698],
-                 [0.00015002165645336144, 0.0010474574772601718, 1.0]],
+  "homography": [[-4.380702501462719, 0.20894160627539762, 774.9629828739073],
+                 [0.14194355663712302, -3.847620546176772, 531.3818502524247],
+                 [-3.457797165215514e-05, 0.00102370374042683, 1.0]],
   "board_frame": { "kind": "absolute", "complete": false }
 }
 ```

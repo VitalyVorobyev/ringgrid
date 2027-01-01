@@ -92,7 +92,7 @@ and prints a one-line summary to stderr:
 
 ```console
 $ ringgrid detect --image testdata/target_3_split_00.png --target testdata/board_ringgrid.json --out result.json
-detected 112 markers (112 decoded), board INCOMPLETE -> result.json
+detected 117 markers (117 decoded), board INCOMPLETE -> result.json
 ```
 
 ### `ringgrid batch`
@@ -123,8 +123,8 @@ processed.
 ```json
 {
   "items": [
-    { "board_complete": false, "decoded": 112,
-      "image": "imgs/target_3_split_00.png", "markers": 112, "ok": true,
+    { "board_complete": false, "decoded": 117,
+      "image": "imgs/target_3_split_00.png", "markers": 117, "ok": true,
       "output": "batch/target_3_split_00.json" }
   ],
   "n_complete": 0,

@@ -37,6 +37,20 @@ plus a 450-scene operating-range grid.
 Outer edge points must sit on the edge's full rise, at least 0.4 of the ray's own swing, so the gate is
 contrast-relative; `min_ring_depth` is only a noise floor.
 
+**An outline must follow the rim on all sides.** An outer ellipse can take the ring's edge on one side and the
+code band's inner edge on the other: 10–14 % too small, 2–3 px off, with normal residuals, coverage and decode. It
+shows as ink beyond the outline on one side (`detector/outer_fit/rim_check.rs`). The fit is then repeated from where
+the ink ends, and refused when it still cuts the ring or the two fits disagree by more than 0.5 px or 3 % of the
+radius. A dark sample counts as paper only when the ray has an edge of its own before it and no larger one after it;
+where the image ends first, it counts as ink.
+
+| | before | after |
+|---|---|---|
+| 720 rendered views, strong or mild lens, no lens model: rings reported | 244,211 | 246,018 |
+| … centres beyond 1 px | 22 | 0 |
+| 738 harness scenes, coded and plain: rings reported | 164,694 | 165,129 |
+| … centres beyond 1 px / wrong IDs | 58 / 1 | 46 / 1 |
+
 **Rejected** (recall on the operating-range grid unless stated).
 
 - Reject contradicted decodes at completion refits: Extended blur recall 0.93 → 0.57–0.66.
@@ -49,6 +63,10 @@ contrast-relative; `min_ring_depth` is only a noise floor.
   dark recall, but 2–18× the share beyond 1 px at every threshold.
 - Correct outer-only centres by the homography: hex recall 0.694 → 0.789, but 10.8 % of them beyond 1 px
   against 2.7 %. The outer edge fit is wrong, not the perspective.
+- Find displaced outlines by the neighbours' radius ratio: 0.86–0.93 for them, from 0.93 for good ones, no margin.
+  By `confidence`: 0.03–0.08, which good ones have too. By the amount of ink beyond the outline, on any side: flags
+  239 of 67,252 good plain rings, small, blurred and steep, whose outline is short at both ends.
+- One ink level for the whole outline: on the rtv3d tiles, shaded paper counts as ink and 1–2 % of the IDs go.
 - Retry the inner edge from the neighbours' radius ratio: +0.3 to +1.0 point, 16.2 % beyond 1 px (hex).
 - Edge depth relative to the candidate's median ±2 px step: dark recall +20 points, but wrong IDs, a wrong
   homography and 4–9× the centres beyond 1 px. A ±2 px step against the whole swing loses half the rings

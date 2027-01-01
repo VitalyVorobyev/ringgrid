@@ -72,7 +72,6 @@ pub(crate) fn residual_samples(
     let prm = &fit.params;
     let r = fit.radii;
     let r_out = r[3];
-    let c = &prm.c;
     let mut out = Vec::with_capacity(pixels.len());
     let pat = model.at(prm);
     for px in &pixels {
@@ -81,10 +80,7 @@ pub(crate) fn residual_samples(
         };
         let (value, _) = photometry(&prm.lin, px.xi, ink);
         let dx = [px.x[0] - prm.p[0], px.x[1] - prm.p[1]];
-        let y = [
-            model.h0[0] + c[0][0] * dx[0] + c[0][1] * dx[1],
-            model.h0[1] + c[1][0] * dx[0] + c[1][1] * dx[1],
-        ];
+        let (y, c) = model.pre_image(&prm.c, dx);
         let Some((u, j)) = model.unproject(y) else {
             continue;
         };

@@ -63,7 +63,9 @@ fn sharp_offset(map: &Mat3, radii: PrintRadii, codeword: Option<u16>) -> Option<
     (mass > 0.0).then(|| moment.map(|m| m / mass))
 }
 
-fn subtract_sharp_offset(
+/// `center` minus an offset given in the plane of the local homography,
+/// taken back through the fit's `correction`.
+fn subtract_offset(
     center: [f64; 2],
     correction: [[f64; 2]; 2],
     offset: [f64; 2],
@@ -84,8 +86,7 @@ fn subtract_sharp_offset(
 /// printed pattern by the local projective geometry. Image indices are pixel
 /// centres. Weights are signed after removing the fitted paper and contrast
 /// fields to avoid turning background noise into positive ink. A finite
-/// patch can still lose ink or include neighbouring ink, and the local
-/// homography only approximates distortion inside the patch.
+/// patch can still lose ink or include neighbouring ink.
 pub(crate) fn ink_moment_center(
     problem: &PhotometricProblem<'_>,
     fit: &PhotometricFit,
@@ -99,6 +100,20 @@ pub(crate) fn ink_moment_center(
     let mut moment = [0.0; 2];
     let seed = problem.center_seed;
     let [w, h] = [problem.gray.width(), problem.gray.height()];
+    let c = &fit.params.c;
+    let det = |m: &[[f64; 2]; 2]| m[0][0] * m[1][1] - m[0][1] * m[1][0];
+    // The predicted offset is that of the local homography alone, so the
+    // moment is taken where the pixel would be without the lens remainder,
+    // over its area there.
+    let straightened = |x: [f64; 2]| {
+        if model.remainder.is_none() {
+            return Some((x, 1.0));
+        }
+        let p = fit.center;
+        let (y, dy_dd) = model.pre_image(c, [x[0] - p[0], x[1] - p[1]]);
+        let back = [model.h0[0] - y[0], model.h0[1] - y[1]];
+        Some((subtract_offset(p, *c, back)?, det(&dy_dd) / det(c)))
+    };
     for pixel in pixels {
         // A patch touching the image boundary may truncate the ink itself.
         if pixel.x[0] <= 0.0
@@ -112,9 +127,10 @@ pub(crate) fn ink_moment_center(
         if !contrast.is_finite() || contrast <= 0.0 {
             return None;
         }
-        let ink = (paper - pixel.value) / contrast;
+        let (x, area) = straightened(pixel.x)?;
+        let ink = area * (paper - pixel.value) / contrast;
         mass += ink;
-        for ((m, p), s) in moment.iter_mut().zip(pixel.x).zip(seed) {
+        for ((m, p), s) in moment.iter_mut().zip(x).zip(seed) {
             *m += ink * (p - s);
         }
     }
@@ -123,7 +139,7 @@ pub(crate) fn ink_moment_center(
     }
     let center = std::array::from_fn(|axis| seed[axis] + moment[axis] / mass);
     let offset = sharp_offset(&problem.local_map, fit.radii, problem.codeword)?;
-    subtract_sharp_offset(center, fit.params.c, offset)
+    subtract_offset(center, fit.params.c, offset)
 }
 
 #[cfg(test)]
@@ -131,7 +147,10 @@ mod tests {
     use super::*;
     use crate::ring::photometric_center::{
         InkDisc, fit_marker,
-        fixtures::{CODEWORD, RADII, problem, quantize, radiance, true_map},
+        fixtures::{
+            CODEWORD, PITCH_SPACING_MM, RADII, problem, quantize, radiance, radiance_through,
+            strong_bend, true_map,
+        },
         mat3_inverse,
     };
     use image::Luma;
@@ -203,6 +222,34 @@ mod tests {
         }
         for center in [centers[0], centers[2]] {
             assert!((center[1] - centers[1][1]).abs() < 0.04, "{centers:?}");
+        }
+    }
+
+    #[test]
+    fn a_lens_remainder_does_not_move_the_centroid() {
+        let map = true_map(42.0, CENTER);
+        let inverse = mat3_inverse(&map).unwrap();
+        let bend = strong_bend();
+        let to_board = |x: [f64; 2]| {
+            let (r, _) = bend.at([x[0] - CENTER[0], x[1] - CENTER[1]]);
+            homography_project_rows(&inverse, [x[0] + r[0], x[1] + r[1]]).unwrap()
+        };
+        let mut sharp = radiance_through(to_board, SIDE as u32, 0.8, Some(CODEWORD));
+        for (i, sample) in sharp.iter_mut().enumerate() {
+            let x = [(i % SIDE) as f64, (i / SIDE) as f64];
+            let u = to_board(x);
+            if u[0].hypot(u[1]) > 0.5 * PITCH_SPACING_MM {
+                *sample = 105.0 * (1.0 + 0.004 * (x[0] - CENTER[0]));
+            }
+        }
+        let image = quantize(&sharp, SIDE as u32, 0.0, 1);
+        let mut problem = problem(&image, map, CENTER, &[]);
+        problem.remainder = Some(bend);
+        let fit = fit_marker(&problem).expect("coded test patch fits");
+        let center = ink_moment_center(&problem, &fit).expect("moment exists");
+        eprintln!("{center:?}");
+        for (c, truth) in center.iter().zip(CENTER) {
+            assert!((c - truth).abs() < 0.02, "{center:?}");
         }
     }
 

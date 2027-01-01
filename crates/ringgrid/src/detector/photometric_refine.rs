@@ -29,7 +29,8 @@ use crate::pipeline::stats::median_f64;
 use crate::pixelmap::PixelMapper;
 use crate::ring::MAD_TO_SIGMA;
 use crate::ring::photometric_center::{
-    InkDisc, Mat3, PhotometricFailure, PhotometricFit, PhotometricProblem, PrintRadii, fit_marker,
+    InkDisc, LensRemainder, Mat3, PhotometricFailure, PhotometricFit, PhotometricProblem,
+    PrintRadii, fit_marker,
 };
 use crate::target::{MarkerCoding, TargetLayout, filled_footprint};
 
@@ -217,13 +218,14 @@ fn mat3_mul(a: &Mat3, b: &Mat3) -> Mat3 {
 /// Without a mapper the board homography is already board → image and the
 /// map is exact. With a mapper the homography is board → working frame; the
 /// image-space map is then the best projective fit to the mapped marker
-/// neighbourhood (the per-marker affine correction of the fit absorbs the rest).
+/// neighbourhood, and the second map is the bend of the lens it leaves there
+/// (the fit's own centre and 2×2 correction absorb the rest).
 fn local_map(
     h: &Mat3,
     cell_mm: [f64; 2],
     r_outer_mm: f64,
     mapper: Option<&dyn PixelMapper>,
-) -> Option<Mat3> {
+) -> Option<(Mat3, Option<LensRemainder>)> {
     let shift = [
         [1.0, 0.0, cell_mm[0]],
         [0.0, 1.0, cell_mm[1]],
@@ -231,8 +233,9 @@ fn local_map(
     ];
     let to_working = mat3_mul(h, &shift);
     let Some(mapper) = mapper else {
-        return Some(to_working);
+        return Some((to_working, None));
     };
+    let to_image = |u| mapper.working_to_image_pixel(homography_project_rows(&to_working, u)?);
     let mut src = Vec::with_capacity(25);
     let mut dst = Vec::with_capacity(25);
     for i in -2..=2 {
@@ -241,14 +244,25 @@ fn local_map(
                 0.65 * r_outer_mm * f64::from(i),
                 0.65 * r_outer_mm * f64::from(j),
             ];
-            let w = homography_project_rows(&to_working, u)?;
-            let x = mapper.working_to_image_pixel(w)?;
             src.push(u);
-            dst.push(x);
+            dst.push(to_image(u)?);
         }
     }
     let m = crate::homography::estimate_homography_dlt(&src, &dst).ok()?;
-    Some(crate::homography::matrix3_to_array(&m))
+    let map = crate::homography::matrix3_to_array(&m);
+    let (center, h0) = (
+        to_image([0.0; 2])?,
+        homography_project_rows(&map, [0.0; 2])?,
+    );
+    let mut pairs = Vec::with_capacity(src.len());
+    for (&u, x) in src.iter().zip(&dst) {
+        let y = homography_project_rows(&map, u)?;
+        pairs.push((
+            [x[0] - center[0], x[1] - center[1]],
+            [y[0] - h0[0], y[1] - h0[1]],
+        ));
+    }
+    Some((map, Some(LensRemainder::fit(&pairs)?)))
 }
 
 fn f32_pair(p: [f32; 2]) -> [f64; 2] {
@@ -398,6 +412,7 @@ struct Placement {
 struct Task {
     index: usize,
     local_map: Mat3,
+    remainder: Option<LensRemainder>,
     codeword: Option<u16>,
     ink_discs: Vec<InkDisc>,
     /// Image px per board mm at the marker (geometric mean).
@@ -446,7 +461,7 @@ fn build_tasks(
         else {
             continue;
         };
-        let Some(map) = local_map(h, cell, r_outer_mm, mapper) else {
+        let Some((map, remainder)) = local_map(h, cell, r_outer_mm, mapper) else {
             continue;
         };
         let Some(px_per_mm) = local_scale(&map) else {
@@ -455,6 +470,7 @@ fn build_tasks(
         tasks.push(Task {
             index,
             local_map: map,
+            remainder,
             codeword,
             ink_discs: board.ink_discs(cell, r_patch_mm, r_outer_mm, px_per_mm),
             px_per_mm,
@@ -490,6 +506,7 @@ impl Stage<'_> {
         PhotometricProblem {
             gray: self.gray,
             local_map: task.local_map,
+            remainder: task.remainder,
             center_seed: seed,
             codeword: task.codeword,
             radii,
@@ -1046,7 +1063,8 @@ fn with_floor(cov: [[f64; 2]; 2], floor_px: f64) -> [[f64; 2]; 2] {
 mod tests {
     use super::*;
     use crate::marker::CodebookProfile;
-    use crate::ring::photometric_center::BlurEstimate;
+    use crate::pixelmap::{CameraIntrinsics, CameraModel, RadialTangentialDistortion};
+    use crate::ring::photometric_center::{BlurEstimate, fixtures};
 
     #[test]
     fn blur_is_measured_up_to_a_quarter_of_the_outer_radius() {
@@ -1270,6 +1288,98 @@ mod tests {
         }
     }
 
+    /// Mean radial centre error (px, positive away from the image centre)
+    /// of the stage on noise-free coded markers of outer radius
+    /// `radius_px`, tilted 20° and seen through a strong barrel lens whose exact
+    /// model the stage gets. Eight markers, 300 and 600 px from the image
+    /// centre; each is its own small image, with the camera moved to match.
+    fn radial_bias_through_a_lens(radius_px: f64) -> f64 {
+        let target = TargetLayout::default_hex();
+        let cell = target
+            .cells()
+            .iter()
+            .min_by(|a, b| {
+                let r = |c: [f32; 2]| c[0].hypot(c[1]);
+                r(a.xy_mm).total_cmp(&r(b.xy_mm))
+            })
+            .unwrap();
+        let (id, cell_mm) = (cell.id.unwrap(), f32_pair(cell.xy_mm));
+        let word = Codebook::from_profile(CodebookProfile::Base).word(id);
+        let mut config = DetectConfig::from_target(target.clone());
+        config.circle_refinement = crate::CircleRefinementMethod::Photometric;
+        // The patch reaches to 1.3 outer radii; its image is a little larger.
+        let size = (4.0 * radius_px).ceil();
+        let (mut sum, mut n) = (0.0, 0);
+        for field_px in [300.0, 600.0] {
+            for k in 0..4 {
+                let a = (f64::from(k) + 0.3) * std::f64::consts::FRAC_PI_2;
+                let out = [a.cos(), a.sin()];
+                let truth = [0.5 * size + 0.3, 0.5 * size - 0.4];
+                let camera = CameraModel {
+                    intrinsics: CameraIntrinsics {
+                        fx: 1200.0,
+                        fy: 1200.0,
+                        cx: truth[0] - field_px * out[0],
+                        cy: truth[1] - field_px * out[1],
+                    },
+                    distortion: RadialTangentialDistortion {
+                        k1: -0.35,
+                        k2: 0.12,
+                        ..Default::default()
+                    },
+                };
+                // Board-local mm -> working frame -> the small image.
+                let center = camera.image_to_working_pixel(truth).unwrap();
+                let scale = radius_px / (3.45 * fixtures::RADII[3]);
+                let map = fixtures::magnified(&fixtures::true_map(20.0, center), scale, center);
+                let inverse = crate::ring::photometric_center::mat3_inverse(&map).unwrap();
+                let to_board = |x| {
+                    let w = camera.image_to_working_pixel(x).unwrap();
+                    homography_project_rows(&inverse, w).unwrap()
+                };
+                let radiance = fixtures::radiance_through(to_board, size as u32, 0.8, word);
+                let gray = fixtures::quantize(&radiance, size as u32, 0.0, 1);
+                let from_cell = [
+                    [1.0, 0.0, -cell_mm[0]],
+                    [0.0, 1.0, -cell_mm[1]],
+                    [0.0, 0.0, 1.0],
+                ];
+                let mut markers = [MarkerRecord {
+                    center: [truth[0] + 0.3, truth[1] - 0.2],
+                    ..on_cell(Some(cell.coord.lattice()), Some(id))
+                }];
+                apply_photometric_centers(
+                    &gray,
+                    &mut markers,
+                    Some(&mat3_mul(&map, &from_cell)),
+                    Some(BoardFrameKind::Absolute),
+                    Some(&camera),
+                    &config,
+                    None,
+                );
+                let [m] = markers;
+                assert!(m.center_source.photometric().is_some(), "{m:?}");
+                let error = [m.center[0] - truth[0], m.center[1] - truth[1]];
+                sum += error[0] * out[0] + error[1] * out[1];
+                n += 1;
+            }
+        }
+        sum / f64::from(n)
+    }
+
+    /// The bend of the lens across a marker is modelled: no radial bias at
+    /// any size. Left out, it grows with the squared radius (−0.004, −0.019 and
+    /// −0.076 px at 10, 20 and 40 px). Single centres scatter by 0.002 to
+    /// 0.005 px, with and without a lens (8-bit grey levels, sampled blur).
+    #[test]
+    fn a_known_lens_leaves_no_radial_bias_at_any_size() {
+        for radius_px in [10.0, 20.0, 40.0] {
+            let bias = radial_bias_through_a_lens(radius_px);
+            eprintln!("R {radius_px} px: radial bias {bias:+.5} px");
+            assert!(bias.abs() < 1e-3, "R {radius_px} px: {bias} px");
+        }
+    }
+
     /// Every cell is fitted with its own print: the code band of a cell that
     /// carries an ID, the filled footprint of one that does not; a marker
     /// whose ID is not its cell's is not fitted at all (fail closed).
@@ -1318,6 +1428,7 @@ mod tests {
         let task = |codeword| Task {
             index: 0,
             local_map: [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
+            remainder: None,
             codeword,
             ink_discs: Vec::new(),
             px_per_mm: 1.0,

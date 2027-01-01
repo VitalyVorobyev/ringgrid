@@ -100,7 +100,7 @@ Coefficient k of the shift k σ∇σ (positive towards the blurrier side) that d
 | strong | 0.50 [0.42, 0.67] | 1.06 [0.88, 1.23] | 0.05 [−1.44, 0.94] | −0.02 [−0.05, 0.01] |
 
 - e05 used 1.24 and called it a photometric coefficient. It fits the *projective* centre: for the apertures used here e05 predicts a centre error of 0.002 px, a ray error of 0.007 (mild) and 0.008 px (strong) and a focal error of −0.021 and −0.024 px,
-  and (d) has 0.008, 0.008, −0.025 and −0.023. So 0.002 px of hidden error costs four times as much in the rays.
+  and (d) has 0.008, 0.008, −0.025 and −0.023. The bias of 0.002 px thus becomes 0.008 px in the rays.
 - The photometric centre has almost none of it. The [centre precision study](../../../docs/studies/center-precision.md) gives −1.2 to −1.7 at these blurs, towards the *sharper* side. Its blur
   spreads the same light from every board point. A tilted diffuse plane is foreshortened differently from each point of the aperture, and this moves a defocused marker by +σ∇σ relative to that study. A test confirms the +1 for the ink centroid
   (measured 0.99). That this explains the whole difference for the photometric fit was not tested.

@@ -34,6 +34,21 @@ Medians in px, markers common to all estimators. Both estimators detect with the
 - It does not come from the free rotation of the ray metric or from extrapolating to the image corners: without the rotation the base case has 0.049 against 0.005 px, and where markers were seen 0.040 against 0.001 px.
 - Four of 68,093 centres of the joint fit without a lens model are 2.8 to 3.1 px off, one of them in a noise-free image. None with a lens model.
 
+### After the repair of the photometric centres
+
+ringgrid `e57df4b8` models the bend of the lens across a marker. The whole experiment again, same images, medians in px (`results-repaired.csv`):
+
+| Case | Reprojection: photometric before | after | Ray error: before | after | joint fit |
+|---|---:|---:|---:|---:|---:|
+| base | 0.0041 | 0.0038 | 0.0478 | **0.0009** | 0.0014 |
+| f = 1600 px, 1920×1200 | 0.0040 | 0.0038 | 0.0346 | **0.0006** | 0.0008 |
+| rings half as large | 0.0068 | 0.0068 | 0.0129 | **0.0015** | 0.0030 |
+| k1 = +0.25 | 0.0040 | 0.0039 | 0.0223 | **0.0007** | **0.0007** |
+| no noise | 0.0018 | 0.0008 | 0.0449 | **0.0005** | 0.0014 |
+
+- **Better rays in 13 of 13 sequences, by a factor of 8 to 112, while the reprojection error of the noisy sequences falls by 0 to 7 %.** In 11 of 13 the rays are also better than those of the joint fit.
+- Controls: the detections without a lens model and those of the joint fit are bit-identical in both versions, and the same 86,602 markers are found. No centre is more than 1 px off.
+
 ## Limits
 
 - The mild lens, defocus and the ellipse estimators of e06 were not repeated.

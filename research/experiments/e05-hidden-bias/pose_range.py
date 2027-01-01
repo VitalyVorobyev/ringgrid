@@ -17,9 +17,9 @@ SETS = {  # largest tilt in degrees, distance relative to the mean
 FIELDS = ("perspective", "distortion", "defocus", "white")
 
 
-def poses(rng, tilt_max, depth):
+def poses(rng, tilt_max, depth, views=hb.VIEWS):
     out = []
-    for _ in range(hb.VIEWS):
+    for _ in range(views):
         tilt, az = np.deg2rad(rng.uniform(0, tilt_max)), rng.uniform(0, 2 * np.pi)
         R = hb.rot(tilt * np.array([np.cos(az), np.sin(az), 0])) @ hb.rot(np.array([0, 0, rng.uniform(-np.pi, np.pi)]))
         z = rng.uniform(*depth) * hb.F * hb.RHO / 20

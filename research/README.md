@@ -6,30 +6,29 @@ Start here. One screen: what we claim, how sure we are, what comes next.
 reprojection error. The reprojection error can therefore prefer the worse detector. Fitting both edges of each ring, with the lens from a first
 calibration, avoids nearly all of it.*
 
-**State, 2027-01-01.** Holds on exact points and in rendered images, for one camera, board and marker size. Parts are known:
+**State, 2027-01-01.** Holds on exact points and in rendered images, and survived a second implementation that also varied camera and ring size. Parts are known:
 [what is new](literature.md#is-the-claim-new). No real-image evidence beyond repeatability, and no new captures soon.
 
 ## Claims
 
 | | Claim | State | Evidence |
 |---|---|---|---|
-| [C1](questions/c1-hidden-bias.md) | Perspective, lens distortion and defocus bias centres in ways a calibration absorbs | holds on exact points and in rendered images | [e05](experiments/e05-hidden-bias/README.md), [e06](experiments/e06-image-calibration/README.md) |
-| [C2](questions/c2-two-rims.md) | The joint fit of both rims, with a calibrated lens, avoids them | holds in rendered images; without a lens model only in part; baselines open | [e06](experiments/e06-image-calibration/README.md) |
-| [C3](questions/c3-steep-tilt.md) | Ellipses fitted to gradient directions extend the usable tilt beyond 55° | open | [e02](experiments/e02-stage-substitution/README.md) |
-| [C4](questions/c4-weak-codes.md) | Judging weak codes jointly over board placements anchors more small or blurred views | open, a hint only | [e02](experiments/e02-stage-substitution/README.md) |
-| [C5](questions/c5-coverage.md) | More anchored views and steeper tilts improve the calibrated rays | open | none yet |
+| [C1](questions/c1-hidden-bias.md) | Perspective, lens distortion and defocus bias centres in ways a calibration absorbs | holds on exact points and in rendered images; the distortion part confirmed independently | [e05](experiments/e05-hidden-bias/README.md), [e06](experiments/e06-image-calibration/README.md), [e08](experiments/e08-replication/README.md) |
+| [C2](questions/c2-two-rims.md) | The joint fit of both rims, with a calibrated lens, avoids them | holds in rendered images; without a lens model only in part; baselines open | [e06](experiments/e06-image-calibration/README.md), [e08](experiments/e08-replication/README.md) |
+| [C3](questions/c3-steep-tilt.md) | Ellipses fitted to gradient directions extend the usable tilt beyond 55° | open, worth a little | [e02](experiments/e02-stage-substitution/README.md) |
+| [C4](questions/c4-weak-codes.md) | Judging weak codes jointly over board placements anchors more small or blurred views | parked: small views do not help | [e02](experiments/e02-stage-substitution/README.md) |
+| [C5](questions/c5-coverage.md) | Markers near the image edge and some tilt improve the calibrated rays; small views do not | holds on exact points | [e07](experiments/e07-coverage/README.md) |
 
-C1 and C2 are the paper. C3 to C5 enter it only if they pass their test.
+C1 and C2 are the paper, C5 a side result. C3 and C4 stay out of it.
 
 ## Next
 
-1. **Independent check of e06**, then other cameras: tilted sensors, other focal lengths and marker sizes, `etendue` renders.
-2. Baselines: ChArUco, PuzzleBoard and the published unbiased disc method (`discocal`, run as an external program: its
+1. **Baselines:** ChArUco, PuzzleBoard and the published unbiased disc method (`discocal`, run as an external program: its
    licence is non-commercial).
-3. Photometric centres in ringgrid: use the lens itself around a marker instead of a homography ([C2](questions/c2-two-rims.md)).
-4. C5 on exact points; it decides whether C3 and C4 matter.
-5. C3 in ringgrid with the ellipse fit of radsym; C4 offline from sector intensities.
-6. Frozen evaluation on new seeds, then the [manuscript](paper/README.md).
+2. ringgrid itself: a few centres 2 to 3 px off without a lens model; photometric centres should use the lens itself around a marker instead of a homography ([C2](questions/c2-two-rims.md)).
+3. Markers near the image edge: ringgrid misses most of them, and the calibration needs them ([C5](questions/c5-coverage.md)).
+4. Tilted sensors, and a calibration whose lens model is not the true one.
+5. Frozen evaluation on new seeds, then the [manuscript](paper/README.md).
 
 ## Experiments
 
@@ -41,6 +40,8 @@ C1 and C2 are the paper. C3 to C5 enter it only if they pass their test.
 | [e04](experiments/e04-runtime-parity/README.md) | Do CLI, Python and WebAssembly agree? | diagnostic, for the software paper |
 | [e05](experiments/e05-hidden-bias/README.md) | Which centre biases does a calibration hide? | diagnostic |
 | [e06](experiments/e06-image-calibration/README.md) | Do ringgrid's centres carry them into a calibration? | diagnostic |
+| [e07](experiments/e07-coverage/README.md) | Which observations does a calibration need, and which are missed? | diagnostic |
+| [e08](experiments/e08-replication/README.md) | Does e06 survive a second implementation? | settled |
 
 ## Dropped, and why
 
@@ -48,7 +49,7 @@ The files are at the git tag `research-astra-2027-01`.
 
 - **Other ring radii and rim weights:** tested with an estimator that is not ringgrid's, and the ranking flips with the weights.
 - **Other aperture shapes as a new marker format:** they anchor more small synthetic views but cost centre precision, and would
-  change the format. Reopen only if C5 shows that small views decide the calibration.
+  change the format. Small views do not help a calibration ([e07](experiments/e07-coverage/README.md)).
 - **Extrapolating the centres of the two fitted ellipses to radius zero:** exact on paper, but the fitted ellipses of blurred rims are off by 0.1 px
   ([e06](experiments/e06-image-calibration/README.md)).
 - **A centre correction from the code's first harmonic:** it explains at most 14 % of the shift in the detector, and

@@ -4,9 +4,11 @@
 
 - On exact correspondences 98 to 99.9 % of the energy of such an error disappears from the residuals, and at equal size it damages the calibrated rays 10 to 35 times more than random
   noise. [e05](../experiments/e05-hidden-bias/README.md)
-- In rendered images ringgrid's own centres behave this way, and **the reprojection error ranks them in the wrong order.** Strong lens, sharp images, medians of 12 calibrations:
+- In rendered images ringgrid's own centres behave this way, and **the reprojection error prefers the wrong one.** Strong lens, sharp images, medians of 12 calibrations:
   photometric centres have 0.0041 px reprojection error and 0.043 px ray error, the joint fit of both rims 0.0058 and 0.0017 px (both with the calibrated lens).
   [e06](../experiments/e06-image-calibration/README.md)
+- A second implementation, written to refute this, finds the same in 13 of 13 sequences, also with another focal length, half-size rings, a lens of opposite sign and no noise.
+  [e08](../experiments/e08-replication/README.md)
 
 **What is known already** ([literature](../literature.md)). Disc centres are biased by perspective and by distortion; the $k_1$ case below, factor 3
 included, is in Lenz and Fritsch (1988). Photogrammetry knows that camera pose and focal length absorb most of the perspective offset (Otepka and
@@ -41,7 +43,7 @@ Errors that differ from marker to marker, such as a shift that depends on the co
 
 ## What would prove it wrong
 
-Full calibrations that disagree with the first-order shift (they agree), or other cameras and targets for which the wrong order disappears.
+Full calibrations that disagree with the first-order shift (they agree), or other cameras and targets for which the wrong preference disappears.
 
 ## Open
 
@@ -50,4 +52,4 @@ Full calibrations that disagree with the first-order shift (they agree), or othe
   two rims of one ring, are candidates.
 - Song et al. (2024) see high reprojection errors for biased methods when the distance varies. This fits: with discs of 60 px radius the
   reprojection error reaches 0.17 px, while the rays are 3.3 px off ([e05](../experiments/e05-hidden-bias/README.md)). Check with their setup.
-- Read before writing: Dold 1996 and Lenz and Fritsch 1990.
+- Read before writing: Lenz and Fritsch 1990. Dold 1996 is read: he shows the hiding for the perspective offset.

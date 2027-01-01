@@ -1,8 +1,12 @@
 # C1: Which centre errors does a calibration hide?
 
-**Answer so far.** On exact correspondences, the centre errors caused by perspective, lens distortion and defocus disappear from the
-reprojection error almost completely (98 to 99.9 % of their energy) and reappear in the camera model. At equal size they damage
-the calibrated rays 10 to 35 times more than random noise. [e05](../experiments/e05-hidden-bias/README.md)
+**Answer so far.** Perspective, lens distortion and defocus shift centres in a way that a calibration absorbs.
+
+- On exact correspondences 98 to 99.9 % of the energy of such an error disappears from the residuals, and at equal size it damages the calibrated rays 10 to 35 times more than random
+  noise. [e05](../experiments/e05-hidden-bias/README.md)
+- In rendered images ringgrid's own centres behave this way, and **the reprojection error ranks them in the wrong order.** Strong lens, sharp images, medians of 12 calibrations:
+  photometric centres have 0.0041 px reprojection error and 0.043 px ray error, the joint fit of both rims 0.0058 and 0.0017 px (both with the calibrated lens).
+  [e06](../experiments/e06-image-calibration/README.md)
 
 **What is known already** ([literature](../literature.md)). Disc centres are biased by perspective and by distortion; the $k_1$ case below, factor 3
 included, is in Lenz and Fritsch (1988). Photogrammetry knows that camera pose and focal length absorb most of the perspective offset (Otepka and
@@ -27,7 +31,8 @@ can reveal it, and much of that variation goes into the distance of each board.
 
 **Defocus.** With a thin lens the signed blur of a board point is affine in its inverse depth, and the inverse depth of a plane is
 affine in ideal image coordinates. So $\sigma = a + g\cdot x$ in each view. A centre bias $\kappa\,\sigma\nabla\sigma$ is then
-$\kappa(a\,g + g\,g^\top x)$, an affine map per view, which board pose and camera absorb between them.
+$\kappa(a\,g + g\,g^\top x)$, an affine map per view, which board pose and camera absorb between them. The size and even the sign of $\kappa$ depend on the estimator and on how the board emits light: in e06 it is about 1.1 for the joint fit
+and 0 for photometric centres.
 
 **Perspective.** For a disc of radius $\rho$ seen with foreshortening $w = 1 + qX$, the ellipse centre is off by about
 $-q\rho^2/w^3$ along the tilt. Its leading parts are a translation and a scale of the view.
@@ -36,11 +41,10 @@ Errors that differ from marker to marker, such as a shift that depends on the co
 
 ## What would prove it wrong
 
-Full calibrations that disagree with the first-order shift, or rendered images in which the estimators do not show these fields.
+Full calibrations that disagree with the first-order shift (they agree), or other cameras and targets for which the wrong order disappears.
 
 ## Open
 
-- Rendered images and the real estimators (e06).
 - Tilted sensors, several cameras, fixed or shared parameters, and more distortion terms: which of them expose the bias?
 - Practical consequence: reprojection error cannot rank target types or detectors. Which check can, without ground truth? Two ring sizes, or the
   two rims of one ring, are candidates.

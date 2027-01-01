@@ -1,0 +1,337 @@
+lens,cond,markers_of,arm,quantity,difference,low,high
+mild,sharp,common,a outer ellipse,centre,0.14776,0.14539,0.15437
+mild,sharp,common,a outer ellipse,radial,-0.00014958,-0.0068078,0.0038407
+mild,sharp,common,a outer ellipse,reproj,0.10673,0.10561,0.10788
+mild,sharp,common,a outer ellipse,ray,0.084588,0.069317,0.090507
+mild,sharp,common,a outer ellipse,ray_p95,0.12728,0.10668,0.13818
+mild,sharp,common,a outer ellipse,df,-0.22959,-0.23393,-0.18744
+mild,sharp,common,a outer ellipse,hidden,0.39708,0.36467,0.42328
+mild,sharp,common,b two ellipses,centre,0.089539,0.084504,0.09256
+mild,sharp,common,b two ellipses,radial,-0.003893,-0.0082904,-0.0012899
+mild,sharp,common,b two ellipses,reproj,0.064055,0.063303,0.064353
+mild,sharp,common,b two ellipses,ray,-0.0025327,-0.0061495,0.0048901
+mild,sharp,common,b two ellipses,ray_p95,-0.0028355,-0.0062103,0.0060136
+mild,sharp,common,b two ellipses,df,0.11157,0.090186,0.13636
+mild,sharp,common,b two ellipses,hidden,0.37936,0.34218,0.40067
+mild,sharp,common,d projective + lens,centre,-0.00019712,-0.00022551,-0.00016812
+mild,sharp,common,d projective + lens,radial,0.00042719,0.00039881,0.00051732
+mild,sharp,common,d projective + lens,reproj,-3.4434e-05,-5.6314e-05,-2.6648e-05
+mild,sharp,common,d projective + lens,ray,-0.013888,-0.015839,-0.013323
+mild,sharp,common,d projective + lens,ray_p95,-0.017763,-0.020448,-0.017384
+mild,sharp,common,d projective + lens,df,0.04648,0.042832,0.050535
+mild,sharp,common,d projective + lens,hidden,-0.049628,-0.051298,-0.043107
+mild,sharp,common,e photometric,centre,0.01628,0.01489,0.016919
+mild,sharp,common,e photometric,radial,-0.018799,-0.019487,-0.017609
+mild,sharp,common,e photometric,reproj,-0.0017104,-0.0017645,-0.0016547
+mild,sharp,common,e photometric,ray,0.013681,0.011542,0.014346
+mild,sharp,common,e photometric,ray_p95,0.020239,0.01764,0.021063
+mild,sharp,common,e photometric,df,0.13703,0.13093,0.1486
+mild,sharp,common,e photometric,hidden,0.88582,0.88142,0.88972
+mild,sharp,common,f photometric + lens,centre,-0.00043112,-0.00051547,-0.00024339
+mild,sharp,common,f photometric + lens,radial,-0.003762,-0.0038359,-0.0035741
+mild,sharp,common,f photometric + lens,reproj,-0.0019087,-0.0019431,-0.0018753
+mild,sharp,common,f photometric + lens,ray,-0.0060845,-0.0080337,-0.0044328
+mild,sharp,common,f photometric + lens,ray_p95,-0.0070749,-0.0098517,-0.0054268
+mild,sharp,common,f photometric + lens,df,0.078501,0.075144,0.090644
+mild,sharp,common,f photometric + lens,hidden,0.4554,0.4268,0.47239
+mild,sharp,common,g white noise,centre,2.1375e-05,-5.9402e-06,4.5152e-05
+mild,sharp,common,g white noise,radial,-8.5743e-05,-0.00014726,-4.2732e-05
+mild,sharp,common,g white noise,reproj,0.00023478,0.0001933,0.0002749
+mild,sharp,common,g white noise,ray,-0.015259,-0.017052,-0.013522
+mild,sharp,common,g white noise,ray_p95,-0.019583,-0.021924,-0.017594
+mild,sharp,common,g white noise,df,0.051376,0.044975,0.055676
+mild,sharp,common,g white noise,hidden,-0.068821,-0.074388,-0.064173
+mild,defocus,common,a outer ellipse,centre,0.15829,0.15498,0.1632
+mild,defocus,common,a outer ellipse,radial,0.0002337,-0.0087167,0.0030601
+mild,defocus,common,a outer ellipse,reproj,0.12716,0.12226,0.13171
+mild,defocus,common,a outer ellipse,ray,0.040011,0.015577,0.051068
+mild,defocus,common,a outer ellipse,ray_p95,0.079591,0.037469,0.090815
+mild,defocus,common,a outer ellipse,df,-0.056,-0.10401,-0.015089
+mild,defocus,common,a outer ellipse,hidden,0.26044,0.24047,0.30507
+mild,defocus,common,b two ellipses,centre,0.11306,0.10679,0.11964
+mild,defocus,common,b two ellipses,radial,-0.0015865,-0.0080093,8.9971e-05
+mild,defocus,common,b two ellipses,reproj,0.090834,0.082992,0.095993
+mild,defocus,common,b two ellipses,ray,0.026648,0.020704,0.045812
+mild,defocus,common,b two ellipses,ray_p95,0.04909,0.039356,0.073896
+mild,defocus,common,b two ellipses,df,-0.052057,-0.11156,-0.034163
+mild,defocus,common,b two ellipses,hidden,0.26319,0.23979,0.30552
+mild,defocus,common,d projective + lens,centre,-7.2744e-05,-0.00010239,-3.3635e-05
+mild,defocus,common,d projective + lens,radial,0.00057771,0.00050165,0.00066602
+mild,defocus,common,d projective + lens,reproj,-4.398e-06,-4.107e-05,2.9846e-05
+mild,defocus,common,d projective + lens,ray,-0.013535,-0.01524,-0.012953
+mild,defocus,common,d projective + lens,ray_p95,-0.017357,-0.019732,-0.016426
+mild,defocus,common,d projective + lens,df,0.042321,0.041189,0.04819
+mild,defocus,common,d projective + lens,hidden,-0.01434,-0.017761,-0.0090368
+mild,defocus,common,e photometric,centre,0.013644,0.012425,0.014698
+mild,defocus,common,e photometric,radial,-0.018914,-0.019508,-0.017899
+mild,defocus,common,e photometric,reproj,-0.0023978,-0.0024921,-0.0021821
+mild,defocus,common,e photometric,ray,0.0084716,0.0067724,0.0099029
+mild,defocus,common,e photometric,ray_p95,0.013037,0.010993,0.015223
+mild,defocus,common,e photometric,df,0.15707,0.15147,0.16588
+mild,defocus,common,e photometric,hidden,0.83641,0.82633,0.8483
+mild,defocus,common,f photometric + lens,centre,-0.0014949,-0.0017875,-0.0013471
+mild,defocus,common,f photometric + lens,radial,-0.0040047,-0.004129,-0.0038978
+mild,defocus,common,f photometric + lens,reproj,-0.0024993,-0.0026212,-0.0022916
+mild,defocus,common,f photometric + lens,ray,-0.01054,-0.011645,-0.0094518
+mild,defocus,common,f photometric + lens,ray_p95,-0.013241,-0.015231,-0.011579
+mild,defocus,common,f photometric + lens,df,0.10171,0.097794,0.108
+mild,defocus,common,f photometric + lens,hidden,0.22449,0.20615,0.2669
+mild,defocus,common,g white noise,centre,1.4436e-05,-3.2263e-05,6.9825e-05
+mild,defocus,common,g white noise,radial,-0.00044429,-0.0005552,-0.0002966
+mild,defocus,common,g white noise,reproj,0.00035339,0.00032332,0.0003882
+mild,defocus,common,g white noise,ray,-0.020549,-0.02259,-0.018653
+mild,defocus,common,g white noise,ray_p95,-0.026684,-0.029526,-0.024536
+mild,defocus,common,g white noise,df,0.071357,0.063009,0.075911
+mild,defocus,common,g white noise,hidden,-0.076094,-0.080717,-0.065579
+strong,sharp,common,a outer ellipse,centre,0.14431,0.13577,0.15428
+strong,sharp,common,a outer ellipse,radial,-0.052344,-0.063047,-0.049724
+strong,sharp,common,a outer ellipse,reproj,0.10231,0.083971,0.10647
+strong,sharp,common,a outer ellipse,ray,0.017181,-0.0029988,0.033526
+strong,sharp,common,a outer ellipse,ray_p95,0.035291,-0.0010309,0.058462
+strong,sharp,common,a outer ellipse,df,0.25005,0.16699,0.33031
+strong,sharp,common,a outer ellipse,hidden,-0.064272,-0.081821,0.43512
+strong,sharp,common,b two ellipses,centre,0.089622,0.075282,0.093911
+strong,sharp,common,b two ellipses,radial,-0.033916,-0.039376,-0.03219
+strong,sharp,common,b two ellipses,reproj,0.063442,0.045497,0.064775
+strong,sharp,common,b two ellipses,ray,-0.025426,-0.0295,-0.020864
+strong,sharp,common,b two ellipses,ray_p95,-0.040319,-0.044462,-0.030354
+strong,sharp,common,b two ellipses,df,0.1367,0.10108,0.15944
+strong,sharp,common,b two ellipses,hidden,-0.057786,-0.080404,0.41012
+strong,sharp,common,d projective + lens,centre,-0.0038064,-0.027561,-0.0030102
+strong,sharp,common,d projective + lens,radial,0.0062011,0.0057674,0.0067605
+strong,sharp,common,d projective + lens,reproj,-0.00020502,-0.026755,-0.00011195
+strong,sharp,common,d projective + lens,ray,-0.039598,-0.043396,-0.036094
+strong,sharp,common,d projective + lens,ray_p95,-0.06246,-0.065461,-0.055497
+strong,sharp,common,d projective + lens,df,0.081211,0.067622,0.089809
+strong,sharp,common,d projective + lens,hidden,-0.48731,-0.54542,0.00015882
+strong,sharp,common,e photometric,centre,0.059134,0.042444,0.064748
+strong,sharp,common,e photometric,radial,-0.058588,-0.060687,-0.053984
+strong,sharp,common,e photometric,reproj,-0.00012601,-0.026148,0.00054932
+strong,sharp,common,e photometric,ray,0.067103,0.062036,0.077356
+strong,sharp,common,e photometric,ray_p95,0.077346,0.070825,0.084693
+strong,sharp,common,e photometric,df,0.41394,0.39425,0.43656
+strong,sharp,common,e photometric,hidden,0.44641,0.38474,0.93109
+strong,sharp,common,f photometric + lens,centre,0.0062261,-0.017192,0.006746
+strong,sharp,common,f photometric + lens,radial,-0.0082806,-0.008696,-0.0079617
+strong,sharp,common,f photometric + lens,reproj,-0.0018857,-0.028441,-0.0018354
+strong,sharp,common,f photometric + lens,ray,0.0024379,-0.0026451,0.0049975
+strong,sharp,common,f photometric + lens,ray_p95,-0.0033775,-0.0093129,-0.00085488
+strong,sharp,common,f photometric + lens,df,0.209,0.19722,0.23015
+strong,sharp,common,f photometric + lens,hidden,0.37712,0.32951,0.87288
+strong,sharp,common,g white noise,centre,-2.9253e-05,-5.8493e-05,6.4229e-05
+strong,sharp,common,g white noise,radial,0.0051511,0.0047581,0.0057658
+strong,sharp,common,g white noise,reproj,0.0029254,0.0010638,0.0035249
+strong,sharp,common,g white noise,ray,-0.037709,-0.042666,-0.033016
+strong,sharp,common,g white noise,ray_p95,-0.057921,-0.06301,-0.053395
+strong,sharp,common,g white noise,df,0.07687,0.0691,0.093757
+strong,sharp,common,g white noise,hidden,-0.53653,-0.59811,-0.050884
+strong,defocus,common,a outer ellipse,centre,0.15813,0.15149,0.16259
+strong,defocus,common,a outer ellipse,radial,-0.049059,-0.056194,-0.044973
+strong,defocus,common,a outer ellipse,reproj,0.12113,0.11745,0.12633
+strong,defocus,common,a outer ellipse,ray,-0.00077647,-0.014502,0.050628
+strong,defocus,common,a outer ellipse,ray_p95,0.0009396,-0.010333,0.067987
+strong,defocus,common,a outer ellipse,df,0.28423,0.22179,0.39881
+strong,defocus,common,a outer ellipse,hidden,-0.053155,-0.073462,-0.021255
+strong,defocus,common,b two ellipses,centre,0.10897,0.10652,0.1154
+strong,defocus,common,b two ellipses,radial,-0.033598,-0.040292,-0.031268
+strong,defocus,common,b two ellipses,reproj,0.083972,0.080349,0.089803
+strong,defocus,common,b two ellipses,ray,-0.016968,-0.030447,-0.0059366
+strong,defocus,common,b two ellipses,ray_p95,-0.016482,-0.046354,-0.0085466
+strong,defocus,common,b two ellipses,df,0.17417,0.117,0.24558
+strong,defocus,common,b two ellipses,hidden,-0.048192,-0.072499,-0.024685
+strong,defocus,common,d projective + lens,centre,-0.0026236,-0.0030421,-0.0021771
+strong,defocus,common,d projective + lens,radial,0.0065728,0.0061007,0.0073052
+strong,defocus,common,d projective + lens,reproj,-5.7356e-05,-8.1464e-05,4.5941e-06
+strong,defocus,common,d projective + lens,ray,-0.037744,-0.038833,-0.036348
+strong,defocus,common,d projective + lens,ray_p95,-0.058475,-0.059884,-0.054777
+strong,defocus,common,d projective + lens,df,0.073157,0.06818,0.077447
+strong,defocus,common,d projective + lens,hidden,-0.37696,-0.39906,-0.33038
+strong,defocus,common,e photometric,centre,0.063772,0.05797,0.066139
+strong,defocus,common,e photometric,radial,-0.058833,-0.06043,-0.053522
+strong,defocus,common,e photometric,reproj,-0.00043568,-0.00062681,-0.00019418
+strong,defocus,common,e photometric,ray,0.064325,0.055517,0.06965
+strong,defocus,common,e photometric,ray_p95,0.070306,0.063207,0.077704
+strong,defocus,common,e photometric,df,0.43519,0.40384,0.4536
+strong,defocus,common,e photometric,hidden,0.52654,0.50227,0.57162
+strong,defocus,common,f photometric + lens,centre,0.0050937,0.0047156,0.0060164
+strong,defocus,common,f photometric + lens,radial,-0.0081096,-0.0087375,-0.0077113
+strong,defocus,common,f photometric + lens,reproj,-0.0022607,-0.0024013,-0.0021411
+strong,defocus,common,f photometric + lens,ray,-0.0024662,-0.0064565,0.0023031
+strong,defocus,common,f photometric + lens,ray_p95,-0.007959,-0.013226,-0.0040994
+strong,defocus,common,f photometric + lens,df,0.23013,0.22289,0.24155
+strong,defocus,common,f photometric + lens,hidden,0.41292,0.39218,0.43092
+strong,defocus,common,g white noise,centre,-2.4509e-05,-9.9623e-05,3.4908e-05
+strong,defocus,common,g white noise,radial,0.0052589,0.004757,0.0057634
+strong,defocus,common,g white noise,reproj,0.0028222,0.0024458,0.0032578
+strong,defocus,common,g white noise,ray,-0.043636,-0.044851,-0.041747
+strong,defocus,common,g white noise,ray_p95,-0.065449,-0.066657,-0.063563
+strong,defocus,common,g white noise,df,0.1002,0.08863,0.10947
+strong,defocus,common,g white noise,hidden,-0.45171,-0.47525,-0.40501
+mild,sharp,own,a outer ellipse,centre,0.14801,0.14625,0.15486
+mild,sharp,own,a outer ellipse,radial,0.00019751,-0.0062378,0.0039153
+mild,sharp,own,a outer ellipse,reproj,0.10672,0.10569,0.10806
+mild,sharp,own,a outer ellipse,ray,0.084909,0.066161,0.088248
+mild,sharp,own,a outer ellipse,ray_p95,0.12797,0.099596,0.13734
+mild,sharp,own,a outer ellipse,df,-0.21763,-0.23302,-0.16524
+mild,sharp,own,a outer ellipse,hidden,0.39897,0.36092,0.41896
+mild,sharp,own,b two ellipses,centre,0.089289,0.084755,0.09267
+mild,sharp,own,b two ellipses,radial,-0.0038688,-0.0080032,-0.0011467
+mild,sharp,own,b two ellipses,reproj,0.063808,0.06332,0.064312
+mild,sharp,own,b two ellipses,ray,-0.0014228,-0.0060187,0.0060923
+mild,sharp,own,b two ellipses,ray_p95,-0.00088277,-0.0078924,0.0072192
+mild,sharp,own,b two ellipses,df,0.12242,0.093287,0.14049
+mild,sharp,own,b two ellipses,hidden,0.3733,0.33785,0.39603
+mild,sharp,own,d projective + lens,centre,-0.00016154,-0.000177,-0.00014308
+mild,sharp,own,d projective + lens,radial,0.00039645,0.00036404,0.00047199
+mild,sharp,own,d projective + lens,reproj,2.7636e-05,1.5812e-05,4.0313e-05
+mild,sharp,own,d projective + lens,ray,-0.015124,-0.017343,-0.013759
+mild,sharp,own,d projective + lens,ray_p95,-0.019295,-0.022768,-0.017678
+mild,sharp,own,d projective + lens,df,0.049234,0.043937,0.054806
+mild,sharp,own,d projective + lens,hidden,-0.057766,-0.062796,-0.051258
+mild,sharp,own,e photometric,centre,0.016544,0.015345,0.017147
+mild,sharp,own,e photometric,radial,-0.01901,-0.019677,-0.017941
+mild,sharp,own,e photometric,reproj,-0.0016205,-0.0016917,-0.0015598
+mild,sharp,own,e photometric,ray,0.014087,0.011468,0.015098
+mild,sharp,own,e photometric,ray_p95,0.020941,0.017392,0.022431
+mild,sharp,own,e photometric,df,0.14162,0.13712,0.15568
+mild,sharp,own,e photometric,hidden,0.87781,0.87463,0.88332
+mild,sharp,own,f photometric + lens,centre,-0.00029901,-0.00039646,-0.00014092
+mild,sharp,own,f photometric + lens,radial,-0.003774,-0.003903,-0.0036161
+mild,sharp,own,f photometric + lens,reproj,-0.0017779,-0.0018172,-0.0017172
+mild,sharp,own,f photometric + lens,ray,-0.0072114,-0.0090615,-0.0052588
+mild,sharp,own,f photometric + lens,ray_p95,-0.0082855,-0.01123,-0.006073
+mild,sharp,own,f photometric + lens,df,0.082439,0.076723,0.093515
+mild,sharp,own,f photometric + lens,hidden,0.42851,0.40655,0.45328
+mild,sharp,own,g white noise,centre,1.3549e-05,-3.5148e-05,3.2663e-05
+mild,sharp,own,g white noise,radial,-0.00013721,-0.00020118,-6.599e-05
+mild,sharp,own,g white noise,reproj,0.00023781,0.00020516,0.00028539
+mild,sharp,own,g white noise,ray,-0.016028,-0.017659,-0.014523
+mild,sharp,own,g white noise,ray_p95,-0.020854,-0.023246,-0.018502
+mild,sharp,own,g white noise,df,0.054253,0.052183,0.060003
+mild,sharp,own,g white noise,hidden,-0.076943,-0.082327,-0.07049
+mild,defocus,own,a outer ellipse,centre,0.15897,0.15641,0.16401
+mild,defocus,own,a outer ellipse,radial,0.00030276,-0.0082281,0.003097
+mild,defocus,own,a outer ellipse,reproj,0.1278,0.12316,0.13229
+mild,defocus,own,a outer ellipse,ray,0.026731,0.011598,0.040388
+mild,defocus,own,a outer ellipse,ray_p95,0.057052,0.033483,0.073631
+mild,defocus,own,a outer ellipse,df,-0.02392,-0.06844,0.019069
+mild,defocus,own,a outer ellipse,hidden,0.24916,0.23783,0.29879
+mild,defocus,own,b two ellipses,centre,0.11394,0.10755,0.12034
+mild,defocus,own,b two ellipses,radial,-0.0015164,-0.0075819,0.00012478
+mild,defocus,own,b two ellipses,reproj,0.091944,0.083805,0.097168
+mild,defocus,own,b two ellipses,ray,0.021928,0.011237,0.039501
+mild,defocus,own,b two ellipses,ray_p95,0.040734,0.02844,0.064814
+mild,defocus,own,b two ellipses,df,-0.020772,-0.090169,-0.011899
+mild,defocus,own,b two ellipses,hidden,0.2511,0.23203,0.30088
+mild,defocus,own,d projective + lens,centre,7.4241e-05,4.9072e-06,0.00018798
+mild,defocus,own,d projective + lens,radial,0.00060845,0.0004924,0.0006648
+mild,defocus,own,d projective + lens,reproj,0.00017418,0.00011424,0.00028181
+mild,defocus,own,d projective + lens,ray,-0.014504,-0.016331,-0.013647
+mild,defocus,own,d projective + lens,ray_p95,-0.018626,-0.021081,-0.017145
+mild,defocus,own,d projective + lens,df,0.04579,0.04299,0.051453
+mild,defocus,own,d projective + lens,hidden,-0.022372,-0.030318,-0.015564
+mild,defocus,own,e photometric,centre,0.013721,0.012781,0.014964
+mild,defocus,own,e photometric,radial,-0.01918,-0.01981,-0.017986
+mild,defocus,own,e photometric,reproj,-0.0023421,-0.0024322,-0.0021348
+mild,defocus,own,e photometric,ray,0.0087704,0.0063871,0.0095134
+mild,defocus,own,e photometric,ray_p95,0.01327,0.010718,0.015421
+mild,defocus,own,e photometric,df,0.1612,0.1541,0.16942
+mild,defocus,own,e photometric,hidden,0.8318,0.82127,0.84043
+mild,defocus,own,f photometric + lens,centre,-0.001316,-0.0015179,-0.0011209
+mild,defocus,own,f photometric + lens,radial,-0.0040807,-0.004221,-0.003942
+mild,defocus,own,f photometric + lens,reproj,-0.0022499,-0.0022934,-0.0021128
+mild,defocus,own,f photometric + lens,ray,-0.011949,-0.012973,-0.010731
+mild,defocus,own,f photometric + lens,ray_p95,-0.015098,-0.016087,-0.012823
+mild,defocus,own,f photometric + lens,df,0.10157,0.095124,0.10954
+mild,defocus,own,f photometric + lens,hidden,0.20467,0.18349,0.2395
+mild,defocus,own,g white noise,centre,2.5059e-06,-2.9251e-05,4.998e-05
+mild,defocus,own,g white noise,radial,-0.00041281,-0.00053645,-0.00036743
+mild,defocus,own,g white noise,reproj,0.00039191,0.00032948,0.0004454
+mild,defocus,own,g white noise,ray,-0.020811,-0.022792,-0.019611
+mild,defocus,own,g white noise,ray_p95,-0.027134,-0.029242,-0.025531
+mild,defocus,own,g white noise,df,0.067268,0.064887,0.072118
+mild,defocus,own,g white noise,hidden,-0.077544,-0.087158,-0.072264
+strong,sharp,own,a outer ellipse,centre,0.13229,0.12598,0.15057
+strong,sharp,own,a outer ellipse,radial,-0.051953,-0.063113,-0.049724
+strong,sharp,own,a outer ellipse,reproj,0.082631,0.079445,0.10548
+strong,sharp,own,a outer ellipse,ray,0.015514,-0.0037004,0.034439
+strong,sharp,own,a outer ellipse,ray_p95,0.018456,-0.0070243,0.061596
+strong,sharp,own,a outer ellipse,df,0.26829,0.21035,0.32231
+strong,sharp,own,a outer ellipse,hidden,0.40937,-0.070901,0.45342
+strong,sharp,own,b two ellipses,centre,0.072414,0.070402,0.091797
+strong,sharp,own,b two ellipses,radial,-0.033675,-0.039361,-0.031884
+strong,sharp,own,b two ellipses,reproj,0.045056,0.040754,0.064368
+strong,sharp,own,b two ellipses,ray,-0.027045,-0.030339,-0.02427
+strong,sharp,own,b two ellipses,ray_p95,-0.041415,-0.04767,-0.036607
+strong,sharp,own,b two ellipses,df,0.13741,0.11363,0.16095
+strong,sharp,own,b two ellipses,hidden,0.38582,-0.065413,0.41682
+strong,sharp,own,d projective + lens,centre,-0.026442,-0.033397,-0.0034594
+strong,sharp,own,d projective + lens,radial,0.0063947,0.0061763,0.0069778
+strong,sharp,own,d projective + lens,reproj,-0.025558,-0.032533,-6.1422e-05
+strong,sharp,own,d projective + lens,ray,-0.04042,-0.044068,-0.03775
+strong,sharp,own,d projective + lens,ray_p95,-0.064158,-0.069017,-0.059958
+strong,sharp,own,d projective + lens,df,0.081042,0.060605,0.093544
+strong,sharp,own,d projective + lens,hidden,-0.009244,-0.52495,0.012232
+strong,sharp,own,e photometric,centre,0.043482,0.03856,0.063252
+strong,sharp,own,e photometric,radial,-0.059653,-0.062328,-0.055005
+strong,sharp,own,e photometric,reproj,-0.025207,-0.031408,0.00067474
+strong,sharp,own,e photometric,ray,0.07502,0.061657,0.084507
+strong,sharp,own,e photometric,ray_p95,0.086412,0.069179,0.095604
+strong,sharp,own,e photometric,df,0.42623,0.40504,0.46793
+strong,sharp,own,e photometric,hidden,0.92927,0.40946,0.93954
+strong,sharp,own,f photometric + lens,centre,-0.015725,-0.022929,0.0069983
+strong,sharp,own,f photometric + lens,radial,-0.0085283,-0.0090739,-0.0081563
+strong,sharp,own,f photometric + lens,reproj,-0.027101,-0.034052,-0.0015557
+strong,sharp,own,f photometric + lens,ray,0.00076534,-0.0065064,0.0030936
+strong,sharp,own,f photometric + lens,ray_p95,-0.0041934,-0.014675,-0.0029507
+strong,sharp,own,f photometric + lens,df,0.20757,0.1918,0.23136
+strong,sharp,own,f photometric + lens,hidden,0.86319,0.34315,0.87965
+strong,sharp,own,g white noise,centre,0.00010815,8.5603e-06,0.00019444
+strong,sharp,own,g white noise,radial,0.0053003,0.0050639,0.0058193
+strong,sharp,own,g white noise,reproj,0.0013529,0.00097703,0.0032763
+strong,sharp,own,g white noise,ray,-0.038904,-0.043771,-0.032191
+strong,sharp,own,g white noise,ray_p95,-0.059244,-0.064919,-0.056167
+strong,sharp,own,g white noise,df,0.088844,0.072603,0.10018
+strong,sharp,own,g white noise,hidden,-0.054454,-0.57144,-0.042069
+strong,defocus,own,a outer ellipse,centre,0.15397,0.13316,0.16343
+strong,defocus,own,a outer ellipse,radial,-0.049049,-0.05625,-0.044827
+strong,defocus,own,a outer ellipse,reproj,0.12094,0.094094,0.12709
+strong,defocus,own,a outer ellipse,ray,0.021789,-0.010459,0.056102
+strong,defocus,own,a outer ellipse,ray_p95,0.027898,-0.010608,0.085502
+strong,defocus,own,a outer ellipse,df,0.32197,0.25223,0.44617
+strong,defocus,own,a outer ellipse,hidden,-0.034859,-0.070829,0.33523
+strong,defocus,own,b two ellipses,centre,0.11052,0.08515,0.11609
+strong,defocus,own,b two ellipses,radial,-0.033731,-0.040335,-0.031207
+strong,defocus,own,b two ellipses,reproj,0.084762,0.058788,0.090868
+strong,defocus,own,b two ellipses,ray,-0.013386,-0.0224,0.0016311
+strong,defocus,own,b two ellipses,ray_p95,-0.010435,-0.030099,-0.0022367
+strong,defocus,own,b two ellipses,df,0.20424,0.1315,0.27644
+strong,defocus,own,b two ellipses,hidden,-0.040604,-0.074671,0.31975
+strong,defocus,own,d projective + lens,centre,-0.0030272,-0.030997,-0.0022728
+strong,defocus,own,d projective + lens,radial,0.006797,0.0064331,0.0074476
+strong,defocus,own,d projective + lens,reproj,3.5502e-06,-0.030343,0.00023139
+strong,defocus,own,d projective + lens,ray,-0.037191,-0.039066,-0.035444
+strong,defocus,own,d projective + lens,ray_p95,-0.057347,-0.059532,-0.054661
+strong,defocus,own,d projective + lens,df,0.071608,0.066365,0.074225
+strong,defocus,own,d projective + lens,hidden,-0.33377,-0.39498,0.025844
+strong,defocus,own,e photometric,centre,0.060151,0.03563,0.066921
+strong,defocus,own,e photometric,radial,-0.059977,-0.062084,-0.054509
+strong,defocus,own,e photometric,reproj,-0.00020396,-0.029915,0.00064003
+strong,defocus,own,e photometric,ray,0.068256,0.057904,0.082336
+strong,defocus,own,e photometric,ray_p95,0.075896,0.059591,0.098328
+strong,defocus,own,e photometric,df,0.44883,0.39269,0.50569
+strong,defocus,own,e photometric,hidden,0.57659,0.50686,0.93713
+strong,defocus,own,f photometric + lens,centre,0.0055266,-0.02263,0.0061058
+strong,defocus,own,f photometric + lens,radial,-0.0086331,-0.009048,-0.0083205
+strong,defocus,own,f photometric + lens,reproj,-0.0020586,-0.032256,-0.0019053
+strong,defocus,own,f photometric + lens,ray,-0.0042112,-0.0081436,0.00065129
+strong,defocus,own,f photometric + lens,ray_p95,-0.010612,-0.015453,-0.0046543
+strong,defocus,own,f photometric + lens,df,0.22033,0.21298,0.2404
+strong,defocus,own,f photometric + lens,hidden,0.4287,0.38727,0.8038
+strong,defocus,own,g white noise,centre,3.6572e-05,-3.5828e-05,7.9092e-05
+strong,defocus,own,g white noise,radial,0.0053049,0.0049117,0.0059276
+strong,defocus,own,g white noise,reproj,0.0025339,0.00097157,0.0032148
+strong,defocus,own,g white noise,ray,-0.043016,-0.046307,-0.037618
+strong,defocus,own,g white noise,ray_p95,-0.064512,-0.069412,-0.056268
+strong,defocus,own,g white noise,df,0.091876,0.076716,0.10351
+strong,defocus,own,g white noise,hidden,-0.39889,-0.47092,-0.038276

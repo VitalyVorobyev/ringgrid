@@ -77,8 +77,9 @@ rises visibly, but it stays far below the ray error.
 
 ## Limits
 
-- It shows what a given bias does, not that a detector has it. That is e06.
-- The defocus field rests on a first-order coefficient for photometric centres, used here beyond the markers it was measured on.
+- It shows what a given bias does, not that a detector has it. That is [e06](../e06-image-calibration/README.md).
+- The defocus coefficient 1.24 is not that of photometric centres, as first assumed. In [e06](../e06-image-calibration/README.md) it is about 1.1 for the joint fit of both rims and 0 for
+  photometric centres. Some markers here reach a blur of 6 to 16 px, so the natural size of this field is too large; its shape is what counts.
 - One sensor size, focal length, board; the lens model of the fit is the true one.
 - Calibrations start at the true camera, so failed starts are not covered.
 

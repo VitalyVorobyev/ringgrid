@@ -12,6 +12,7 @@ use crate::ring::outer_estimate::{
 
 use super::DetectConfig;
 
+mod rim_check;
 mod sampling;
 mod scoring;
 mod solver;
@@ -138,6 +139,7 @@ fn completion_edge_cfg(config: &DetectConfig, r_expected: f32) -> EdgeSampleConf
     edge_cfg
 }
 
+#[derive(Clone, Copy)]
 struct OuterFitEvalContext<'a> {
     gray: &'a GrayImage,
     center_prior: [f32; 2],
@@ -149,6 +151,13 @@ struct OuterFitEvalContext<'a> {
     sampler: DistortionAwareSampler<'a>,
     mapper: Option<&'a dyn PixelMapper>,
 }
+
+/// Edge points, the ellipse through them and its robust-fit statistics.
+type OuterFit = (
+    EdgeSampleResult,
+    Ellipse,
+    Option<crate::conic::RansacResult>,
+);
 
 /// Ellipse-exact resampling rounds after the hypothesis-model pass.
 const MAX_ELLIPSE_RESAMPLE_ROUNDS: usize = 2;
@@ -208,11 +217,7 @@ fn fit_with_ellipse_resampling(
     ctx: &OuterFitEvalContext<'_>,
     outer_points: Vec<[f64; 2]>,
     outer_radii: Vec<f32>,
-) -> Option<(
-    EdgeSampleResult,
-    Ellipse,
-    Option<crate::conic::RansacResult>,
-)> {
+) -> Option<OuterFit> {
     let min_rays = ctx.edge_cfg.min_rays_with_ring;
     let mut edge = edge_result(ctx, outer_points, outer_radii);
     let mut best = None;
@@ -245,6 +250,48 @@ fn fit_with_ellipse_resampling(
     best
 }
 
+/// Largest distance between the centres of a repaired outline and of its seed,
+/// px and as a share of the radius (the larger counts).
+const MAX_REPAIR_SHIFT_PX: f64 = 0.5;
+const MAX_REPAIR_SHIFT_REL: f64 = 0.03;
+
+/// Repair a fit whose outline leaves ink beyond it on one side
+/// ([`rim_check`]): fit the ends of the ink instead, sample the edge around
+/// that ellipse, from its centre, and refit as usual. `None` when the result
+/// still cuts through the ring or the two fits, which find the edge in
+/// different ways, disagree on the centre: no fit is better than a displaced
+/// one.
+fn follow_the_rim(ctx: &OuterFitEvalContext<'_>, fit: OuterFit) -> Option<OuterFit> {
+    let Some(check) = rim_check::RimCheck::of(&ctx.config.target) else {
+        return Some(fit);
+    };
+    if check.one_sided_ink(ctx.sampler, &fit.1) <= rim_check::MAX_ONE_SIDED_INK {
+        return Some(fit);
+    }
+    let ends = check.ink_ends(ctx.sampler, &fit.1);
+    let (seed, _) =
+        solver::fit_outer_ellipse_with_reason(&edge_result(ctx, ends, Vec::new()), ctx.config)
+            .ok()?;
+    let ctx = OuterFitEvalContext {
+        center_prior: [seed.cx as f32, seed.cy as f32],
+        ..*ctx
+    };
+    let (points, radii) = sampling::collect_outer_edge_points_near_ellipse(
+        ctx.sampler,
+        ctx.center_prior,
+        &seed,
+        ctx.r_expected,
+        ctx.pol,
+        ctx.edge_cfg,
+        ctx.refine_halfwidth_px,
+    );
+    let refit = fit_with_ellipse_resampling(&ctx, points, radii)?;
+    let moved = (refit.1.cx - seed.cx).hypot(refit.1.cy - seed.cy);
+    let agree = moved <= MAX_REPAIR_SHIFT_PX.max(MAX_REPAIR_SHIFT_REL * seed.mean_axis());
+    let left = check.one_sided_ink(ctx.sampler, &refit.1);
+    (agree && left <= rim_check::MAX_REPAIRED_ONE_SIDED_INK).then_some(refit)
+}
+
 fn evaluate_hypothesis(
     ctx: &OuterFitEvalContext<'_>,
     hyp: &OuterHypothesis,
@@ -259,7 +306,8 @@ fn evaluate_hypothesis(
         seed_refine_halfwidth_px(ctx, hyp),
     );
 
-    let (edge, outer, outer_ransac) = fit_with_ellipse_resampling(ctx, outer_points, outer_radii)?;
+    let fit = fit_with_ellipse_resampling(ctx, outer_points, outer_radii)?;
+    let (edge, outer, outer_ransac) = follow_the_rim(ctx, fit)?;
 
     let gap = sampling::max_angular_gap(outer.center(), &edge.outer_points);
     if gap > ctx.config.advanced.outer_fit.max_angular_gap_rad {
@@ -575,6 +623,67 @@ mod tests {
                 "theta {t}: {r} vs {polar}"
             );
         }
+    }
+
+    /// A coded ring in the default geometry seen obliquely (`truth` is its
+    /// outer edge), 4×-supersampled and slightly blurred.
+    fn draw_coded_ring(w: u32, h: u32, truth: Ellipse, word: u16) -> GrayImage {
+        const SS: u32 = 4;
+        let (s, c) = truth.angle.sin_cos();
+        let sharp = GrayImage::from_fn(w, h, |x, y| {
+            let mut ink = 0u32;
+            for k in 0..SS * SS {
+                let sub = |i: u32| (f64::from(i) + 0.5) / f64::from(SS) - 0.5;
+                let (dx, dy) = (
+                    f64::from(x) + sub(k % SS) - truth.cx,
+                    f64::from(y) + sub(k / SS) - truth.cy,
+                );
+                let (u, v) = ((c * dx + s * dy) / truth.a, (-s * dx + c * dy) / truth.b);
+                let r = u.hypot(v);
+                let sector = ((v.atan2(u) / std::f64::consts::TAU + 0.5) * 16.0) as u32 % 16;
+                let light = (0.702..0.786).contains(&r) && word >> sector & 1 == 1;
+                ink += u32::from((0.488..1.0).contains(&r) && !light);
+            }
+            image::Luma([(180 - 100 * ink / (SS * SS)) as u8])
+        });
+        crate::test_utils::blur_gray(&sharp, 0.8)
+    }
+
+    /// From a seed a few pixels off, the radius search can take the outer edge
+    /// on one side of the ring and the code band's inner edge on the other;
+    /// the fitted ellipse is then 10 % too small and its centre 2–3 px off.
+    /// Such a fit is repaired or refused, whatever the seed.
+    #[test]
+    fn an_outline_through_the_code_band_is_not_returned() {
+        let truth = Ellipse {
+            cx: 48.3,
+            cy: 47.8,
+            a: 19.0,
+            b: 15.5,
+            angle: 0.6,
+        };
+        let mut cfg = DetectConfig::default();
+        cfg.set_scale(crate::ScaleMode::Fixed(crate::MarkerScalePrior::new(
+            22.0, 64.0,
+        )));
+        let (mut n_fit, mut wrong) = (0, Vec::new());
+        for &word in &crate::marker::codebook::CODEBOOK[..24] {
+            let img = draw_coded_ring(96, 96, truth, word);
+            for (i, j) in (-4..=4).flat_map(|i| (-4..=4).map(move |j| (i, j))) {
+                let seed = [truth.cx as f32 + i as f32, truth.cy as f32 + j as f32];
+                let r = cfg.marker_scale().nominal_outer_radius_px();
+                let Ok(fit) = fit_outer_candidate_from_prior(&img, seed, r, &cfg, None) else {
+                    continue;
+                };
+                n_fit += 1;
+                let off = (fit.outer.cx - truth.cx).hypot(fit.outer.cy - truth.cy);
+                if off > 1.0 {
+                    wrong.push((word, i, j, off));
+                }
+            }
+        }
+        assert!(n_fit > 1000, "{n_fit} fits");
+        assert!(wrong.is_empty(), "{} of {n_fit}: {wrong:.1?}", wrong.len());
     }
 
     #[test]

@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Centres 2–3 px off on rings with the right ID. From a start a few pixels off,
+  the outer ellipse could follow the ring's edge on one side and the code band on
+  the other. Such a fit is now repaired from the image, or the ring is not
+  reported.
+
 ## [0.21.0] - 2026-12-30
 
 Breaking release: see the

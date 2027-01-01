@@ -157,8 +157,8 @@ Every marker's `confidence` predicts how far its centre can be trusted (blur,
 rim coverage, inner-edge agreement, edge sharpness, image border, or the
 photometric fit's predicted error). `min_confidence` drops markers below it
 on the finished result: raise it (0.05–0.08) for fewer, better centres, lower
-it (0–0.02) for more markers. On the test image the default reports 102
-markers, `{"min_confidence": 0.05}` 99.
+it (0–0.02) for more markers. On the test image the default reports 112
+markers, `{"min_confidence": 0.05}` 109.
 
 ## Tuning by symptom
 
@@ -212,8 +212,8 @@ border:
     "completion": { "min_arc_coverage": 0.25, "image_margin_px": 5.0 } } }
 ```
 
-(defaults: π/2, 0.35, 10 px.) On the test image this reports 110 markers
-instead of 102.
+(defaults: π/2, 0.35, 10 px.) It does not help every image: on the
+test image it reports 107 markers instead of 112.
 
 **Markers missed in dark corners.** The proposal vote ignores gradients
 below `proposal.grad_threshold` (0.05 of the image's strongest); lower it,

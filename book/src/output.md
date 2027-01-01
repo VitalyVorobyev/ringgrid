@@ -8,7 +8,7 @@ internals beside it.
 ## Example
 
 `ringgrid detect --image testdata/target_3_split_00.png --target
-testdata/board_ringgrid.json --out result.json` (102 markers; the first shown,
+testdata/board_ringgrid.json --out result.json` (112 markers; the first shown,
 arrays put on one line):
 
 ```json
@@ -18,7 +18,7 @@ arrays put on one line):
       "id": 59,
       "grid_coord": [0, -3],
       "confidence": 0.4929641,
-      "center": [462.41077281775273, 341.8543950133315],
+      "center": [462.42676654165194, 341.9324890538583],
       "board_xy_mm": [69.28203582763672, 48.0],
       "ellipse_outer": { "cx": 462.41139761144944, "cy": 341.9144700230076,
                          "a": 22.909196640481525, "b": 22.225052954644212,
@@ -31,9 +31,9 @@ arrays put on one line):
   ],
   "homography_frame": "image",
   "image_size": [720, 540],
-  "homography": [[-4.415833482887244, 0.22268219772599934, 783.8915952644537],
-                 [0.19580833734929048, -3.913797294603147, 536.3451101501972],
-                 [0.00014385641119648738, 0.0010891875913124223, 1.0]],
+  "homography": [[-4.414348860147958, 0.22971809788798792, 783.0255392774909],
+                 [0.20070189412495062, -3.937429932986989, 536.6903803839698],
+                 [0.00015002165645336144, 0.0010474574772601718, 1.0]],
   "board_frame": { "kind": "absolute", "complete": false }
 }
 ```

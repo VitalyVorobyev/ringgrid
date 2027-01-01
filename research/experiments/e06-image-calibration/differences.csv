@@ -34,13 +34,20 @@ mild,sharp,common,f photometric + lens,ray,-0.0060845,-0.0080337,-0.0044328
 mild,sharp,common,f photometric + lens,ray_p95,-0.0070749,-0.0098517,-0.0054268
 mild,sharp,common,f photometric + lens,df,0.078501,0.075144,0.090644
 mild,sharp,common,f photometric + lens,hidden,0.4554,0.4268,0.47239
-mild,sharp,common,g white noise,centre,2.1375e-05,-5.9402e-06,4.5152e-05
-mild,sharp,common,g white noise,radial,-8.5743e-05,-0.00014726,-4.2732e-05
-mild,sharp,common,g white noise,reproj,0.00023478,0.0001933,0.0002749
-mild,sharp,common,g white noise,ray,-0.015259,-0.017052,-0.013522
-mild,sharp,common,g white noise,ray_p95,-0.019583,-0.021924,-0.017594
-mild,sharp,common,g white noise,df,0.051376,0.044975,0.055676
-mild,sharp,common,g white noise,hidden,-0.068821,-0.074388,-0.064173
+mild,sharp,common,"g noise, size of (c)",centre,2.1375e-05,-5.9402e-06,4.5152e-05
+mild,sharp,common,"g noise, size of (c)",radial,-8.5743e-05,-0.00014726,-4.2732e-05
+mild,sharp,common,"g noise, size of (c)",reproj,0.00023478,0.0001933,0.0002749
+mild,sharp,common,"g noise, size of (c)",ray,-0.015259,-0.017052,-0.013522
+mild,sharp,common,"g noise, size of (c)",ray_p95,-0.019583,-0.021924,-0.017594
+mild,sharp,common,"g noise, size of (c)",df,0.051376,0.044975,0.055676
+mild,sharp,common,"g noise, size of (c)",hidden,-0.068821,-0.074388,-0.064173
+mild,sharp,common,"h noise, size of (d)",centre,-0.00023637,-0.00025414,-0.00015967
+mild,sharp,common,"h noise, size of (d)",radial,-0.00010263,-0.0001897,-2.9386e-05
+mild,sharp,common,"h noise, size of (d)",reproj,-8.1956e-06,-2.95e-05,6.0927e-05
+mild,sharp,common,"h noise, size of (d)",ray,-0.015062,-0.01717,-0.013999
+mild,sharp,common,"h noise, size of (d)",ray_p95,-0.019014,-0.022141,-0.018173
+mild,sharp,common,"h noise, size of (d)",df,0.047694,0.045208,0.059616
+mild,sharp,common,"h noise, size of (d)",hidden,-0.070072,-0.075342,-0.065253
 mild,defocus,common,a outer ellipse,centre,0.15829,0.15498,0.1632
 mild,defocus,common,a outer ellipse,radial,0.0002337,-0.0087167,0.0030601
 mild,defocus,common,a outer ellipse,reproj,0.12716,0.12226,0.13171
@@ -76,13 +83,20 @@ mild,defocus,common,f photometric + lens,ray,-0.01054,-0.011645,-0.0094518
 mild,defocus,common,f photometric + lens,ray_p95,-0.013241,-0.015231,-0.011579
 mild,defocus,common,f photometric + lens,df,0.10171,0.097794,0.108
 mild,defocus,common,f photometric + lens,hidden,0.22449,0.20615,0.2669
-mild,defocus,common,g white noise,centre,1.4436e-05,-3.2263e-05,6.9825e-05
-mild,defocus,common,g white noise,radial,-0.00044429,-0.0005552,-0.0002966
-mild,defocus,common,g white noise,reproj,0.00035339,0.00032332,0.0003882
-mild,defocus,common,g white noise,ray,-0.020549,-0.02259,-0.018653
-mild,defocus,common,g white noise,ray_p95,-0.026684,-0.029526,-0.024536
-mild,defocus,common,g white noise,df,0.071357,0.063009,0.075911
-mild,defocus,common,g white noise,hidden,-0.076094,-0.080717,-0.065579
+mild,defocus,common,"g noise, size of (c)",centre,1.4436e-05,-3.2263e-05,6.9825e-05
+mild,defocus,common,"g noise, size of (c)",radial,-0.00044429,-0.0005552,-0.0002966
+mild,defocus,common,"g noise, size of (c)",reproj,0.00035339,0.00032332,0.0003882
+mild,defocus,common,"g noise, size of (c)",ray,-0.020549,-0.02259,-0.018653
+mild,defocus,common,"g noise, size of (c)",ray_p95,-0.026684,-0.029526,-0.024536
+mild,defocus,common,"g noise, size of (c)",df,0.071357,0.063009,0.075911
+mild,defocus,common,"g noise, size of (c)",hidden,-0.076094,-0.080717,-0.065579
+mild,defocus,common,"h noise, size of (d)",centre,-4.7696e-05,-0.00014786,-2.2963e-05
+mild,defocus,common,"h noise, size of (d)",radial,-0.000409,-0.00058504,-0.00027883
+mild,defocus,common,"h noise, size of (d)",reproj,0.00029355,0.00016408,0.00033734
+mild,defocus,common,"h noise, size of (d)",ray,-0.020021,-0.022479,-0.019219
+mild,defocus,common,"h noise, size of (d)",ray_p95,-0.025816,-0.029349,-0.025307
+mild,defocus,common,"h noise, size of (d)",df,0.069855,0.064281,0.073582
+mild,defocus,common,"h noise, size of (d)",hidden,-0.074551,-0.079558,-0.066899
 strong,sharp,common,a outer ellipse,centre,0.14431,0.13577,0.15428
 strong,sharp,common,a outer ellipse,radial,-0.052344,-0.063047,-0.049724
 strong,sharp,common,a outer ellipse,reproj,0.10231,0.083971,0.10647
@@ -118,13 +132,20 @@ strong,sharp,common,f photometric + lens,ray,0.0024379,-0.0026451,0.0049975
 strong,sharp,common,f photometric + lens,ray_p95,-0.0033775,-0.0093129,-0.00085488
 strong,sharp,common,f photometric + lens,df,0.209,0.19722,0.23015
 strong,sharp,common,f photometric + lens,hidden,0.37712,0.32951,0.87288
-strong,sharp,common,g white noise,centre,-2.9253e-05,-5.8493e-05,6.4229e-05
-strong,sharp,common,g white noise,radial,0.0051511,0.0047581,0.0057658
-strong,sharp,common,g white noise,reproj,0.0029254,0.0010638,0.0035249
-strong,sharp,common,g white noise,ray,-0.037709,-0.042666,-0.033016
-strong,sharp,common,g white noise,ray_p95,-0.057921,-0.06301,-0.053395
-strong,sharp,common,g white noise,df,0.07687,0.0691,0.093757
-strong,sharp,common,g white noise,hidden,-0.53653,-0.59811,-0.050884
+strong,sharp,common,"g noise, size of (c)",centre,-2.9253e-05,-5.8493e-05,6.4229e-05
+strong,sharp,common,"g noise, size of (c)",radial,0.0051511,0.0047581,0.0057658
+strong,sharp,common,"g noise, size of (c)",reproj,0.0029254,0.0010638,0.0035249
+strong,sharp,common,"g noise, size of (c)",ray,-0.037709,-0.042666,-0.033016
+strong,sharp,common,"g noise, size of (c)",ray_p95,-0.057921,-0.06301,-0.053395
+strong,sharp,common,"g noise, size of (c)",df,0.07687,0.0691,0.093757
+strong,sharp,common,"g noise, size of (c)",hidden,-0.53653,-0.59811,-0.050884
+strong,sharp,common,"h noise, size of (d)",centre,-0.0037966,-0.027595,-0.0029699
+strong,sharp,common,"h noise, size of (d)",radial,0.0050627,0.0046958,0.0056272
+strong,sharp,common,"h noise, size of (d)",reproj,-3.1129e-05,-0.026642,4.9431e-05
+strong,sharp,common,"h noise, size of (d)",ray,-0.039698,-0.043157,-0.037045
+strong,sharp,common,"h noise, size of (d)",ray_p95,-0.061169,-0.06534,-0.057726
+strong,sharp,common,"h noise, size of (d)",df,0.08366,0.073795,0.095426
+strong,sharp,common,"h noise, size of (d)",hidden,-0.53637,-0.59813,-0.05122
 strong,defocus,common,a outer ellipse,centre,0.15813,0.15149,0.16259
 strong,defocus,common,a outer ellipse,radial,-0.049059,-0.056194,-0.044973
 strong,defocus,common,a outer ellipse,reproj,0.12113,0.11745,0.12633
@@ -160,13 +181,20 @@ strong,defocus,common,f photometric + lens,ray,-0.0024662,-0.0064565,0.0023031
 strong,defocus,common,f photometric + lens,ray_p95,-0.007959,-0.013226,-0.0040994
 strong,defocus,common,f photometric + lens,df,0.23013,0.22289,0.24155
 strong,defocus,common,f photometric + lens,hidden,0.41292,0.39218,0.43092
-strong,defocus,common,g white noise,centre,-2.4509e-05,-9.9623e-05,3.4908e-05
-strong,defocus,common,g white noise,radial,0.0052589,0.004757,0.0057634
-strong,defocus,common,g white noise,reproj,0.0028222,0.0024458,0.0032578
-strong,defocus,common,g white noise,ray,-0.043636,-0.044851,-0.041747
-strong,defocus,common,g white noise,ray_p95,-0.065449,-0.066657,-0.063563
-strong,defocus,common,g white noise,df,0.1002,0.08863,0.10947
-strong,defocus,common,g white noise,hidden,-0.45171,-0.47525,-0.40501
+strong,defocus,common,"g noise, size of (c)",centre,-2.4509e-05,-9.9623e-05,3.4908e-05
+strong,defocus,common,"g noise, size of (c)",radial,0.0052589,0.004757,0.0057634
+strong,defocus,common,"g noise, size of (c)",reproj,0.0028222,0.0024458,0.0032578
+strong,defocus,common,"g noise, size of (c)",ray,-0.043636,-0.044851,-0.041747
+strong,defocus,common,"g noise, size of (c)",ray_p95,-0.065449,-0.066657,-0.063563
+strong,defocus,common,"g noise, size of (c)",df,0.1002,0.08863,0.10947
+strong,defocus,common,"g noise, size of (c)",hidden,-0.45171,-0.47525,-0.40501
+strong,defocus,common,"h noise, size of (d)",centre,-0.0026258,-0.0030822,-0.0021952
+strong,defocus,common,"h noise, size of (d)",radial,0.0050317,0.0046774,0.0058654
+strong,defocus,common,"h noise, size of (d)",reproj,0.00026988,0.00021741,0.00034254
+strong,defocus,common,"h noise, size of (d)",ray,-0.044203,-0.045689,-0.041351
+strong,defocus,common,"h noise, size of (d)",ray_p95,-0.065765,-0.0674,-0.063403
+strong,defocus,common,"h noise, size of (d)",df,0.0994,0.094775,0.10488
+strong,defocus,common,"h noise, size of (d)",hidden,-0.45503,-0.47602,-0.4059
 mild,sharp,own,a outer ellipse,centre,0.14801,0.14625,0.15486
 mild,sharp,own,a outer ellipse,radial,0.00019751,-0.0062378,0.0039153
 mild,sharp,own,a outer ellipse,reproj,0.10672,0.10569,0.10806
@@ -202,13 +230,20 @@ mild,sharp,own,f photometric + lens,ray,-0.0072114,-0.0090615,-0.0052588
 mild,sharp,own,f photometric + lens,ray_p95,-0.0082855,-0.01123,-0.006073
 mild,sharp,own,f photometric + lens,df,0.082439,0.076723,0.093515
 mild,sharp,own,f photometric + lens,hidden,0.42851,0.40655,0.45328
-mild,sharp,own,g white noise,centre,1.3549e-05,-3.5148e-05,3.2663e-05
-mild,sharp,own,g white noise,radial,-0.00013721,-0.00020118,-6.599e-05
-mild,sharp,own,g white noise,reproj,0.00023781,0.00020516,0.00028539
-mild,sharp,own,g white noise,ray,-0.016028,-0.017659,-0.014523
-mild,sharp,own,g white noise,ray_p95,-0.020854,-0.023246,-0.018502
-mild,sharp,own,g white noise,df,0.054253,0.052183,0.060003
-mild,sharp,own,g white noise,hidden,-0.076943,-0.082327,-0.07049
+mild,sharp,own,"g noise, size of (c)",centre,1.3549e-05,-3.5148e-05,3.2663e-05
+mild,sharp,own,"g noise, size of (c)",radial,-0.00013721,-0.00020118,-6.599e-05
+mild,sharp,own,"g noise, size of (c)",reproj,0.00023781,0.00020516,0.00028539
+mild,sharp,own,"g noise, size of (c)",ray,-0.016028,-0.017659,-0.014523
+mild,sharp,own,"g noise, size of (c)",ray_p95,-0.020854,-0.023246,-0.018502
+mild,sharp,own,"g noise, size of (c)",df,0.054253,0.052183,0.060003
+mild,sharp,own,"g noise, size of (c)",hidden,-0.076943,-0.082327,-0.07049
+mild,sharp,own,"h noise, size of (d)",centre,-0.00016251,-0.00021096,-0.00011732
+mild,sharp,own,"h noise, size of (d)",radial,-0.00013092,-0.00018973,-6.1233e-05
+mild,sharp,own,"h noise, size of (d)",reproj,8.9757e-05,3.8278e-05,0.00011631
+mild,sharp,own,"h noise, size of (d)",ray,-0.016349,-0.018627,-0.014743
+mild,sharp,own,"h noise, size of (d)",ray_p95,-0.021147,-0.024462,-0.019086
+mild,sharp,own,"h noise, size of (d)",df,0.05372,0.049944,0.058823
+mild,sharp,own,"h noise, size of (d)",hidden,-0.078573,-0.083861,-0.072988
 mild,defocus,own,a outer ellipse,centre,0.15897,0.15641,0.16401
 mild,defocus,own,a outer ellipse,radial,0.00030276,-0.0082281,0.003097
 mild,defocus,own,a outer ellipse,reproj,0.1278,0.12316,0.13229
@@ -244,13 +279,20 @@ mild,defocus,own,f photometric + lens,ray,-0.011949,-0.012973,-0.010731
 mild,defocus,own,f photometric + lens,ray_p95,-0.015098,-0.016087,-0.012823
 mild,defocus,own,f photometric + lens,df,0.10157,0.095124,0.10954
 mild,defocus,own,f photometric + lens,hidden,0.20467,0.18349,0.2395
-mild,defocus,own,g white noise,centre,2.5059e-06,-2.9251e-05,4.998e-05
-mild,defocus,own,g white noise,radial,-0.00041281,-0.00053645,-0.00036743
-mild,defocus,own,g white noise,reproj,0.00039191,0.00032948,0.0004454
-mild,defocus,own,g white noise,ray,-0.020811,-0.022792,-0.019611
-mild,defocus,own,g white noise,ray_p95,-0.027134,-0.029242,-0.025531
-mild,defocus,own,g white noise,df,0.067268,0.064887,0.072118
-mild,defocus,own,g white noise,hidden,-0.077544,-0.087158,-0.072264
+mild,defocus,own,"g noise, size of (c)",centre,2.5059e-06,-2.9251e-05,4.998e-05
+mild,defocus,own,"g noise, size of (c)",radial,-0.00041281,-0.00053645,-0.00036743
+mild,defocus,own,"g noise, size of (c)",reproj,0.00039191,0.00032948,0.0004454
+mild,defocus,own,"g noise, size of (c)",ray,-0.020811,-0.022792,-0.019611
+mild,defocus,own,"g noise, size of (c)",ray_p95,-0.027134,-0.029242,-0.025531
+mild,defocus,own,"g noise, size of (c)",df,0.067268,0.064887,0.072118
+mild,defocus,own,"g noise, size of (c)",hidden,-0.077544,-0.087158,-0.072264
+mild,defocus,own,"h noise, size of (d)",centre,7.4768e-05,-5.4183e-06,0.00019121
+mild,defocus,own,"h noise, size of (d)",radial,-0.0004772,-0.00056449,-0.000268
+mild,defocus,own,"h noise, size of (d)",reproj,0.00043067,0.00036701,0.00056225
+mild,defocus,own,"h noise, size of (d)",ray,-0.020573,-0.022849,-0.019635
+mild,defocus,own,"h noise, size of (d)",ray_p95,-0.026681,-0.029711,-0.025243
+mild,defocus,own,"h noise, size of (d)",df,0.069894,0.065763,0.074611
+mild,defocus,own,"h noise, size of (d)",hidden,-0.077413,-0.088822,-0.072293
 strong,sharp,own,a outer ellipse,centre,0.13229,0.12598,0.15057
 strong,sharp,own,a outer ellipse,radial,-0.051953,-0.063113,-0.049724
 strong,sharp,own,a outer ellipse,reproj,0.082631,0.079445,0.10548
@@ -286,13 +328,20 @@ strong,sharp,own,f photometric + lens,ray,0.00076534,-0.0065064,0.0030936
 strong,sharp,own,f photometric + lens,ray_p95,-0.0041934,-0.014675,-0.0029507
 strong,sharp,own,f photometric + lens,df,0.20757,0.1918,0.23136
 strong,sharp,own,f photometric + lens,hidden,0.86319,0.34315,0.87965
-strong,sharp,own,g white noise,centre,0.00010815,8.5603e-06,0.00019444
-strong,sharp,own,g white noise,radial,0.0053003,0.0050639,0.0058193
-strong,sharp,own,g white noise,reproj,0.0013529,0.00097703,0.0032763
-strong,sharp,own,g white noise,ray,-0.038904,-0.043771,-0.032191
-strong,sharp,own,g white noise,ray_p95,-0.059244,-0.064919,-0.056167
-strong,sharp,own,g white noise,df,0.088844,0.072603,0.10018
-strong,sharp,own,g white noise,hidden,-0.054454,-0.57144,-0.042069
+strong,sharp,own,"g noise, size of (c)",centre,0.00010815,8.5603e-06,0.00019444
+strong,sharp,own,"g noise, size of (c)",radial,0.0053003,0.0050639,0.0058193
+strong,sharp,own,"g noise, size of (c)",reproj,0.0013529,0.00097703,0.0032763
+strong,sharp,own,"g noise, size of (c)",ray,-0.038904,-0.043771,-0.032191
+strong,sharp,own,"g noise, size of (c)",ray_p95,-0.059244,-0.064919,-0.056167
+strong,sharp,own,"g noise, size of (c)",df,0.088844,0.072603,0.10018
+strong,sharp,own,"g noise, size of (c)",hidden,-0.054454,-0.57144,-0.042069
+strong,sharp,own,"h noise, size of (d)",centre,-0.026457,-0.033384,-0.003471
+strong,sharp,own,"h noise, size of (d)",radial,0.0054048,0.0050739,0.0058241
+strong,sharp,own,"h noise, size of (d)",reproj,-0.02543,-0.032351,0.00013132
+strong,sharp,own,"h noise, size of (d)",ray,-0.041008,-0.044783,-0.038729
+strong,sharp,own,"h noise, size of (d)",ray_p95,-0.064864,-0.071859,-0.060136
+strong,sharp,own,"h noise, size of (d)",df,0.083989,0.070167,0.097438
+strong,sharp,own,"h noise, size of (d)",hidden,-0.055469,-0.57294,-0.041183
 strong,defocus,own,a outer ellipse,centre,0.15397,0.13316,0.16343
 strong,defocus,own,a outer ellipse,radial,-0.049049,-0.05625,-0.044827
 strong,defocus,own,a outer ellipse,reproj,0.12094,0.094094,0.12709
@@ -328,10 +377,17 @@ strong,defocus,own,f photometric + lens,ray,-0.0042112,-0.0081436,0.00065129
 strong,defocus,own,f photometric + lens,ray_p95,-0.010612,-0.015453,-0.0046543
 strong,defocus,own,f photometric + lens,df,0.22033,0.21298,0.2404
 strong,defocus,own,f photometric + lens,hidden,0.4287,0.38727,0.8038
-strong,defocus,own,g white noise,centre,3.6572e-05,-3.5828e-05,7.9092e-05
-strong,defocus,own,g white noise,radial,0.0053049,0.0049117,0.0059276
-strong,defocus,own,g white noise,reproj,0.0025339,0.00097157,0.0032148
-strong,defocus,own,g white noise,ray,-0.043016,-0.046307,-0.037618
-strong,defocus,own,g white noise,ray_p95,-0.064512,-0.069412,-0.056268
-strong,defocus,own,g white noise,df,0.091876,0.076716,0.10351
-strong,defocus,own,g white noise,hidden,-0.39889,-0.47092,-0.038276
+strong,defocus,own,"g noise, size of (c)",centre,3.6572e-05,-3.5828e-05,7.9092e-05
+strong,defocus,own,"g noise, size of (c)",radial,0.0053049,0.0049117,0.0059276
+strong,defocus,own,"g noise, size of (c)",reproj,0.0025339,0.00097157,0.0032148
+strong,defocus,own,"g noise, size of (c)",ray,-0.043016,-0.046307,-0.037618
+strong,defocus,own,"g noise, size of (c)",ray_p95,-0.064512,-0.069412,-0.056268
+strong,defocus,own,"g noise, size of (c)",df,0.091876,0.076716,0.10351
+strong,defocus,own,"g noise, size of (c)",hidden,-0.39889,-0.47092,-0.038276
+strong,defocus,own,"h noise, size of (d)",centre,-0.0030256,-0.030995,-0.0022875
+strong,defocus,own,"h noise, size of (d)",radial,0.005374,0.0048404,0.0059066
+strong,defocus,own,"h noise, size of (d)",reproj,0.00033306,-0.030041,0.00060389
+strong,defocus,own,"h noise, size of (d)",ray,-0.043955,-0.047714,-0.040637
+strong,defocus,own,"h noise, size of (d)",ray_p95,-0.067003,-0.07029,-0.060857
+strong,defocus,own,"h noise, size of (d)",df,0.097616,0.090984,0.10834
+strong,defocus,own,"h noise, size of (d)",hidden,-0.40201,-0.47167,-0.041227

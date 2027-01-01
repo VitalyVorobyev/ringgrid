@@ -247,7 +247,8 @@ ARMS = {
     "d projective + lens": "pc_lens",
     "e photometric": "ph",
     "f photometric + lens": "ph_lens",
-    "g white noise": "pc",
+    "g noise, size of (c)": "pc",
+    "h noise, size of (d)": "pc_lens",
 }
 
 
@@ -286,9 +287,9 @@ def evaluate(job):
         for arm, (det, xy, key) in sets.items():
             s = np.isin(key, list(common)) if which == "common" else np.ones(len(key), bool)
             d, p, T = det[s], xy[s], true.reshape(-1, 2)[key[s]]
-            if arm[0] == "g":
-                rng = np.random.default_rng([66, rep, list(hb.LENSES).index(lens), CONDITIONS.index(cond), which == "own"])
-                rms = next(r["centre"] for r in rows if r["arm"][0] == "c" and r["markers_of"] == which)
+            if arm[0] in "gh":
+                rng = np.random.default_rng([66, rep, list(hb.LENSES).index(lens), CONDITIONS.index(cond), which == "own", *([8] if arm[0] == "h" else [])])
+                rms = next(r["centre"] for r in rows if r["arm"][0] == {"g": "c", "h": "d"}[arm[0]] and r["markers_of"] == which)
                 p = T + rng.normal(0, rms / np.sqrt(2), T.shape)
             e = p - T
             radial = T - cam[2:4]
@@ -423,7 +424,7 @@ def report(rows, wrong):
                   f"{m['ray']:8.4f}{m['ray_p95']:8.4f}{np.median(np.abs(col(arm, 'df'))):7.3f}{m['df']:+8.3f}   {text}")
     write(HERE / "differences.csv", diff)
     print(f"\n{'wrong outputs':36}{'visible':>8}{'reported':>9}{'no id':>6}{'used':>7}{'wrong id':>9}{'wrong pos':>10}{'fallback':>9}{'dupl.':>6}{'max err':>8}")
-    for lens, cond, arm in product(hb.LENSES, CONDITIONS, list(ARMS)[:-1]):
+    for lens, cond, arm in product(hb.LENSES, CONDITIONS, list(ARMS)[:-2]):
         g = [r for r in wrong if (r["lens"], r["cond"], r["arm"]) == (lens, cond, arm)]
         if g:
             n = [sum(r[k] for r in g) for k in ("visible", "reported", "no_id", "used", "wrong_id", "wrong_position", "fallback", "duplicate")]

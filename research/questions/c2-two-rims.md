@@ -1,7 +1,7 @@
 # C2: Can the two rims of a ring avoid the hidden errors?
 
 **Answer so far.** Yes, if both rims are fitted together and the lens is known from a first calibration. In sharp rendered images the
-calibrated rays are then as good as with purely random centre errors; under defocus 0.008 px remain.
+ray error is then 1 to 2 times that of purely random centre errors of the same size; under defocus 0.008 px remain.
 [e06](../experiments/e06-image-calibration/README.md), ray error RMS in px, medians of 12 calibrations:
 
 | Centre | mild, sharp | mild, defocus | strong, sharp | strong, defocus |
@@ -12,9 +12,13 @@ calibrated rays are then as good as with purely random centre errors; under defo
 | **joint fit, calibrated lens** | **0.001** | **0.008** | **0.002** | **0.008** |
 | photometric, no lens model | 0.030 | 0.030 | 0.108 | 0.110 |
 | photometric, calibrated lens | 0.010 | 0.012 | 0.043 | 0.045 |
-| white noise of equal size | 0.001 | 0.002 | 0.002 | 0.002 |
+| white noise, size of the joint fit with lens | 0.001 | 0.001 | 0.002 | 0.002 |
 
 So the procedure is: detect, calibrate, detect again with that lens, calibrate again. The joint fit is ringgrid's default centre.
+
+A second implementation confirms the strong, sharp column and extends it to other cameras and ring sizes: [e08](../experiments/e08-replication/README.md).
+
+Without a lens model the joint fit reports about 1 centre in 10,000 under the strong lens that is 2 to 3 px off although its ID is right. That is a detector fault, not a hidden bias.
 
 ## Why
 
@@ -32,7 +36,7 @@ Calibrated rays no better than with discs and an unbiased disc model, or an adva
 ## Open
 
 - Why ringgrid finds only 61 to 86 % of the visible markers in e06: steep views, the image edge, or the diameter range?
-- An independent check of e06, and the baselines `discocal`, ChArUco and PuzzleBoard on the same poses.
+- The baselines `discocal`, ChArUco and PuzzleBoard on the same poses.
 - The remaining error under defocus. It acts like $1.1\,\sigma\nabla\sigma$; can it be corrected from the measured blur?
 - The photometric fit with the lens itself. If it loses its pull it may become the best, since its random error is the smallest.
 - A check for real images, where the truth is unknown: calibrations from two estimators or two ring sizes must agree.

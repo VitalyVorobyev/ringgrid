@@ -49,7 +49,7 @@ both methods were scored on the same rings (centre RMS / 95th percentile, px):
 | distorted, no lens model | 0.027 / 0.045 | 0.071 / 0.095 |
 
 - **Use the default** for most work, and always when the lens distorts and
-  you give no lens model: the photometric model cannot bend with the
+  you give no lens model: the photometric model then cannot follow the
   distortion across a marker.
 - **Use photometric** with glare or low contrast (its errors are 2.5–4.4 times
   smaller in the [benchmark below](#accuracy)), when most centres must be as
@@ -72,7 +72,8 @@ I(x) = B(x) − A(x) · P(u(x); σ)
   through the board homography corrected per marker by a free translation
   `p` and a 2 × 2 matrix. The marker centre is imaged exactly at `p`, the
   reported centre: no ellipse centre is involved, so perspective causes no
-  bias.
+  bias. With a camera model or self-undistort, `u` also follows the bend of
+  the lens across the marker (its second- and third-order terms).
 - `P` is the ink the target prints around the marker: its rings and code band
   with the code sectors of its codeword (coded), or its filled annulus
   (plain; on a sparse target, per cell), plus the edges of the neighbouring

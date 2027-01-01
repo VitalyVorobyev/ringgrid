@@ -14,6 +14,10 @@ homography is then refit.
   in reach. A marker whose ID is not its cell's is not fitted.
 - **Plain markers keep the homography's rotation.** A plain annulus looks the same rotated; with the
   local 2×2 matrix fully free, the solver creeps along that flat valley and drags the centre.
+- **A known lens bends the marker.** The marker's local map is a homography plus a fixed remainder with
+  the second- and third-order terms of the lens there, and no new free parameter. With the homography
+  alone the centre was pulled towards the image centre by an amount that grows with the squared marker
+  size and that a calibration hides.
 - **Print radii are estimated per image**, because boards are not printed at nominal stroke width. The
   consensus is an unweighted mean after an outlier cut: precision weights favour thick-stroke fits.
 - **The covariance is a sandwich with a fitted noise autocovariance.** Under noise correlated over ~1 px

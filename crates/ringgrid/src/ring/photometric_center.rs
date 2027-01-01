@@ -11,7 +11,10 @@
 //!   homography and corrected per marker by a free translation `p` and a free
 //!   2×2 matrix `C`: `y = h0 + C (x - p)`, `u = H_loc^-1(y)`. The marker centre
 //!   (`u = 0`) is imaged exactly at `p`, so the reported centre is `p` — no
-//!   ellipse-centre or two-conic construction is involved. A plain marker,
+//!   ellipse-centre or two-conic construction is involved. Behind a known lens
+//!   `y` has one more term, the fixed bend `R(x - p)` that no homography holds
+//!   ([`LensRemainder`]); left out, it would pull `p` along the radius by an
+//!   amount that grows with the squared marker size. A plain marker,
 //!   symmetric under rotation, keeps the board homography's rotation: its `C`
 //!   has three free directions instead of four (see [`CBasis`]).
 //! - `P` is the dark-ink coverage of the printed pattern around the marker,
@@ -41,6 +44,8 @@ use nalgebra::{DMatrix, DVector};
 
 mod covariance;
 use covariance::{FitUncertainty, N_REPORTED, ResidualAcf};
+mod remainder;
+pub(crate) use remainder::LensRemainder;
 
 use super::MAD_TO_SIGMA;
 use crate::homography::homography_project_rows;
@@ -111,6 +116,8 @@ pub(crate) struct PhotometricProblem<'a> {
     pub gray: &'a GrayImage,
     /// Board-local mm (relative to this marker's centre) → image px.
     pub local_map: Mat3,
+    /// What a known lens adds to `local_map` within the patch.
+    pub remainder: Option<LensRemainder>,
     /// Initial centre estimate, image px.
     pub center_seed: [f64; 2],
     /// Codeword of a coded marker (bit `s` set ⇔ sector `s` is paper);
@@ -368,7 +375,7 @@ fn slope_gradient(step: Step, d: f64, edge: &Edge, inv_radius: f64) -> SlopeGrad
     }
 }
 
-fn mat3_inverse(m: &Mat3) -> Option<Mat3> {
+pub(crate) fn mat3_inverse(m: &Mat3) -> Option<Mat3> {
     let det = m[0][0] * (m[1][1] * m[2][2] - m[1][2] * m[2][1])
         - m[0][1] * (m[1][0] * m[2][2] - m[1][2] * m[2][0])
         + m[0][2] * (m[1][0] * m[2][1] - m[1][1] * m[2][0]);
@@ -453,8 +460,10 @@ fn photometry(l: &[f64; N_LIN], xi: [f64; 2], p: f64) -> (f64, f64) {
 /// Value and gradient of the ink-coverage pattern at one pixel.
 struct PatternEval {
     p: f64,
-    /// dP/dy (the pre-image coordinate `y = h0 + C (x - p)`).
+    /// dP/dy (the pre-image coordinate `y = h0 + C d + R(d)`, `d = x - p`).
     grad_y: [f64; 2],
+    /// dy/dd = `C + R'(d)`.
+    dy_dd: [[f64; 2]; 2],
     dlog_sigma: f64,
     /// dP/d(anisotropy) of the PSF.
     d_aniso: [f64; 2],
@@ -505,8 +514,8 @@ struct Edge {
     dlog_aniso: [f64; 2],
 }
 
-/// The local geometry of one pixel: `du/dy` and the correction `C`, with the
-/// PSF of the pass.
+/// The local geometry of one pixel: `du/dy` and `c = dy/dx` (the correction
+/// `C`, plus the lens remainder's Jacobian), with the PSF of the pass.
 struct Local<'a> {
     j: [[f64; 2]; 2],
     c: &'a [[f64; 2]; 2],
@@ -649,6 +658,7 @@ impl CodeBand {
 struct Model {
     h_inv: Mat3,
     h0: [f64; 2],
+    remainder: Option<LensRemainder>,
     code: Option<CodeBand>,
     ink_discs: Vec<Disc>,
 }
@@ -662,6 +672,26 @@ struct Disc {
 }
 
 impl Model {
+    /// `y = h0 + C d + R(d)` at the offset `d = x - p`, and `dy/dd`.
+    #[inline]
+    fn pre_image(&self, c: &[[f64; 2]; 2], d: [f64; 2]) -> ([f64; 2], [[f64; 2]; 2]) {
+        let mut y = [
+            self.h0[0] + c[0][0] * d[0] + c[0][1] * d[1],
+            self.h0[1] + c[1][0] * d[0] + c[1][1] * d[1],
+        ];
+        let mut dy_dd = *c;
+        if let Some(remainder) = &self.remainder {
+            let (r, dr) = remainder.at(d);
+            for i in 0..2 {
+                y[i] += r[i];
+                for j in 0..2 {
+                    dy_dd[i][j] += dr[i][j];
+                }
+            }
+        }
+        (y, dy_dd)
+    }
+
     /// `u = H^-1(y)` and its Jacobian `du/dy`.
     #[inline]
     fn unproject(&self, y: [f64; 2]) -> Option<([f64; 2], [[f64; 2]; 2])> {
@@ -738,18 +768,19 @@ impl PatternAt<'_> {
     fn pattern<const D: bool>(&self, x: [f64; 2]) -> Option<PatternEval> {
         let (model, prm, blur) = (self.model, self.prm, self.blur);
         let dx = [x[0] - prm.p[0], x[1] - prm.p[1]];
-        let c = &prm.c;
-        let y = [
-            model.h0[0] + c[0][0] * dx[0] + c[0][1] * dx[1],
-            model.h0[1] + c[1][0] * dx[0] + c[1][1] * dx[1],
-        ];
+        let (y, dy_dd) = model.pre_image(&prm.c, dx);
         let (u, j) = model.unproject(y)?;
-        let local = Local { j, c, blur: &blur };
+        let local = Local {
+            j,
+            c: &dy_dd,
+            blur: &blur,
+        };
 
         let rho = (u[0] * u[0] + u[1] * u[1]).sqrt();
         let mut out = PatternEval {
             p: 0.0,
             grad_y: [0.0; 2],
+            dy_dd,
             dlog_sigma: 0.0,
             d_aniso: [0.0; 2],
             d_radii: [0.0; 3],
@@ -981,6 +1012,7 @@ fn build_model(problem: &PhotometricProblem<'_>) -> Option<Model> {
     Some(Model {
         h_inv,
         h0,
+        remainder: problem.remainder,
         code: problem.codeword.map(CodeBand::new),
         ink_discs: problem
             .ink_discs
@@ -1032,7 +1064,8 @@ fn collect_patch(problem: &PhotometricProblem<'_>, model: &Model) -> (Vec<PatchP
     for y in y0..=y1 {
         for x in x0..=x1 {
             let xy = [x as f64, y as f64];
-            // Seed pre-image: y = h0 + (x - c).
+            // Seed pre-image: y = h0 + (x - c). Without the lens remainder,
+            // which moves only the patch's edge, by a fraction of a pixel.
             let pre = [model.h0[0] + xy[0] - c[0], model.h0[1] + xy[1] - c[1]];
             let Some((u, _)) = model.unproject(pre) else {
                 continue;
@@ -1283,10 +1316,10 @@ fn pixel_row(
     let prm = pat.prm;
     let pe = pat.eval(px.x)?;
     let (value, a) = photometry(&prm.lin, px.xi, pe.p);
-    let c = &prm.c;
+    let c = &pe.dy_dd;
     let gy = pe.grad_y;
     let dx = [px.x[0] - prm.p[0], px.x[1] - prm.p[1]];
-    // dy/dp = -C  =>  dI/dp = A * C^T grad_y.
+    // dy/dp = -dy/dd  =>  dI/dp = A * (dy/dd)^T grad_y.
     row[0] = a * (c[0][0] * gy[0] + c[1][0] * gy[1]);
     row[1] = a * (c[0][1] * gy[0] + c[1][1] * gy[1]);
     // dy_i/dC_ij = dx_j, projected on the free directions of C.
@@ -1881,6 +1914,61 @@ mod tests {
             }
             for k in 0..3 {
                 check(eval.d_radii[k], &|p, d| p.radii[k] += d);
+            }
+        }
+    }
+
+    /// Through a bend several times a strong lens's (2 px at the marker's
+    /// edge), the Jacobian in the centre and in `C` is as close to finite
+    /// differences as without one: the local map's own change across the
+    /// blurred edge is left out either way (1 % in the centre, 7 % in `C`).
+    /// Without `R'` the centre's would be 10 % off.
+    #[test]
+    fn centre_derivatives_include_the_lens_remainder() {
+        let scene = SyntheticFit::new(true, 1.5, false, false, 1.1);
+        let mut problem = scene.problem();
+        problem.remainder = Some(strong_bend());
+        let (fit, mut prm, _) = Fitting::new(&problem).unwrap();
+        prm.p = [prm.p[0] - 0.5, prm.p[1] + 0.4];
+        prm.c = [[1.01, 0.02], [-0.01, 0.98]];
+        prm.log_sigma = 1.5_f64.ln();
+        prm.lin[CONTRAST] = 1.0;
+        let at = |prm: &Params, px: &PatchPixel| {
+            let mut row = [0.0; N_MAX];
+            let residual = pixel_row(&fit.model.at(prm), px, &fit.layout, &mut row).unwrap();
+            (px.value - residual, row)
+        };
+        let h = 1e-5;
+        let v = fit.layout.pack(&prm);
+        for (k, limit) in [0.02, 0.02, 0.1, 0.1, 0.1, 0.1].into_iter().enumerate() {
+            let shifted = |by: f64| {
+                let mut v = v.clone();
+                v[k] += by;
+                fit.layout.unpack(&v, &prm)
+            };
+            let (ahead, behind) = (shifted(h), shifted(-h));
+            let (mut error, mut total) = (0.0, 0.0);
+            for px in &fit.pixels {
+                let fd = (at(&ahead, px).0 - at(&behind, px).0) / (2.0 * h);
+                error += (at(&prm, px).1[k] - fd).powi(2);
+                total += fd * fd;
+            }
+            let relative = (error / total).sqrt();
+            assert!(relative < limit, "parameter {k}: {relative}");
+        }
+        // The blur across an edge is scaled by the same dy/dd.
+        let d = [11.0, -7.0];
+        let (_, dy_dd) = fit.model.pre_image(&prm.c, d);
+        for j in 0..2 {
+            let shifted = |by: f64| {
+                let mut d = d;
+                d[j] += by;
+                fit.model.pre_image(&prm.c, d).0
+            };
+            let (ahead, behind) = (shifted(h), shifted(-h));
+            for i in 0..2 {
+                let fd = (ahead[i] - behind[i]) / (2.0 * h);
+                assert!((dy_dd[i][j] - fd).abs() < 1e-8, "{dy_dd:?}");
             }
         }
     }

@@ -38,7 +38,8 @@ and no board homography, where the centre stays at the conic seed.
 - σ/R 0.2–0.25: accepted, but under a real blur gradient the bias is 1.3–5× the reported systematic,
   and on coded markers χ² against the covariance is 1.6–2.25. Cut σ/R > 0.2 if that matters.
 - More than half the patch saturated and a centre σ above 0.08 px: rejected (`InsufficientPixels`).
-- Lens distortion without a lens model: accepted and biased, 0.056 px already at σ 1.
+- Lens distortion without a lens model: accepted and biased, 0.056 px already at σ 1. With one, the
+  centres follow the lens (see [the bend of a known lens](#the-bend-of-a-known-lens)).
 
 ## Findings
 
@@ -51,7 +52,9 @@ and no board homography, where the centre stays at the conic seed.
    `systematic_px`. Use `center_error_cov()` for weights.
 4. Print radii must be estimated per image; nominal radii bias σ by up to +0.365 px.
 5. Exposure and camera response do not move centres until the paper clips (≤ 0.0007 px).
-6. The marker kind matters little: a coded ring's RMS is 1.10× that of the same ring with the gap
+6. A known lens must bend the model within the marker. With a local homography alone, a fifth of the
+   distortion's pull stayed in the centre, invisible in the reprojection error of a calibration.
+7. The marker kind matters little: a coded ring's RMS is 1.10× that of the same ring with the gap
    filled for the default, 1.05× for photometric. Sparse cells equal the uniform board's.
 
 ## The photometric fit
@@ -100,6 +103,30 @@ across):
 The residual is 1.20× the reported σ, which bounds how far the covariance understates. A larger
 iteration cap (some fits need up to 283), a looser convergence test (stops up to 1.8 reported σ away)
 and a stiff rotation prior (keeps the valley) were all worse.
+
+### The bend of a known lens
+
+A homography fitted to the marker's neighbourhood holds the value and the slope of the lens there, and
+its quadratic part becomes a centre shift towards the image centre. The fit therefore adds the lens's
+second- and third-order terms, computed once per marker, without a free parameter. Ray-traced images of
+a 31 × 28 coded board (rings of 20 px radius, σ 0.8, f = 1200 px, noise 1.5), four sequences of 16 views
+per lens, the lens calibrated from the photometric centres of a first run without one; medians in px:
+
+| k1 | local map | mean radial error | centre RMS | reprojection RMS | ray error RMS |
+|---|---|---:|---:|---:|---:|
+| −0.10 | homography | −0.0037 | 0.0058 | 0.0039 | 0.0099 |
+| −0.10 | with the bend | +0.0001 | 0.0039 | 0.0039 | 0.0006 |
+| −0.35 | homography | −0.0135 | 0.0162 | 0.0041 | 0.0425 |
+| −0.35 | with the bend | +0.0001 | 0.0039 | 0.0039 | 0.0008 |
+
+- The default has 0.0011 and 0.0019 px of ray error on the same rings. Without a lens model the
+  photometric centres keep the whole pull: −0.019 and −0.064 px.
+- The reprojection RMS hardly shows the error; the rays of the calibrated camera do.
+- The error grew with the squared ring size (−0.004, −0.019 and −0.076 px at R 10, 20 and 40 under k1
+  −0.35). With the bend it is below 0.001 px at all three.
+- **Trap: a scene made by resampling a pinhole image through the lens has a radial offset of its own**,
+  +0.004 px in the golden coded scene, where the pinhole image itself has none. Its cause is not known.
+  Judge effects of this size on images whose pixels integrate rays through the lens.
 
 ### Covariance under correlated residuals
 
@@ -287,6 +314,8 @@ px).
   without the correlated-blur term, which affects coded markers under blur. The conic centres in the
   saturation study had neither rim balancing nor the joint fit, so the 0.08 px break-even is probably
   too lenient today: re-run the exposure series before tuning the gate.
+- The photometric rows with a lens model under [what to expect](#what-to-expect) were measured before the
+  fit followed the bend of the lens.
 - The confidence rankings used a constant κ of −1.24 and no floor.
 - Synthetic scenes use Gaussian or disc PSFs, ideal ink, fixed noise and a hard clip without blooming,
   and the fit was designed against them. Real precision is worse.

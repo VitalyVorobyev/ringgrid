@@ -30,8 +30,9 @@ release. IDs are never reused. Delete an item when it is done; a measured failur
 - `ALGO-040` · P2 — **Outer fit at the lower end of a wide prior.** Even with a proposal on every ring, the default prior
   detects 3 markers at 22 px (101 of 107 rejected `no_valid_hypothesis`) where `[12, 30]` px finds 100. Find the gate that
   rejects them. Matters once `ALGO-042` proposes them. [negative results](studies/negative-results.md)
-- `ALGO-037` · P2 — **Outer estimate at the image border.** A ray whose search window leaves the image is dropped, so a fully
+- `ALGO-037` · P1 — **Outer estimate at the image border.** A ray whose search window leaves the image is dropped, so a fully
   visible ring near the border fails the angular-gap gate. Truncate the scan at the border instead.
+  Calibrations need these markers most, and within 20 px of the border most are missed ([e07](../research/experiments/e07-coverage/README.md)).
   [ADR-028](decisions/028-plain-recall-tail.md), [real data](studies/real-data.md)
 - `ALGO-030` · P2 — **Adoption pool and board sweep for plain targets anchored by dots.** Changes 6 of 18 checked views: 53 more
   cells, 20 fewer in one, no wrong position, but shared cells move by up to 0.6 px and the mean error rises in 2 of 6. Does

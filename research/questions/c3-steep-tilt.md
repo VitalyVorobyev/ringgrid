@@ -14,5 +14,5 @@ least 30 independent poses per condition.
 
 ## What would prove it wrong
 
-No more correct markers, or any additional wrong one. It matters for the paper only if steep views help the calibration
-([C5](c5-coverage.md)).
+No more correct markers, or any additional wrong one. What it is worth: going from 45° to 65° of tilt lowers the
+random ray error by a quarter ([e07](../experiments/e07-coverage/README.md)). Useful for ringgrid, not needed for the paper.

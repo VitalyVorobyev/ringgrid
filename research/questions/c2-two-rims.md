@@ -1,29 +1,44 @@
 # C2: Can the two rims of a ring avoid the hidden errors?
 
-**Answer so far.** On exact contours, yes. Perspective and distortion pull both grow with the squared radius, so the centres of two
-concentric edges give the centre at radius zero:
+**Answer so far.** Yes, if both rims are fitted together and the lens is known from a first calibration. In sharp rendered images the
+ray error is then 1 to 2 times that of purely random centre errors of the same size; under defocus 0.008 px remain.
+[e06](../experiments/e06-image-calibration/README.md), ray error RMS in px, medians of 12 calibrations:
 
-$$c_0 = c_i + k\,(c_i - c_o),\qquad k = \frac{r_i^2}{r_o^2 - r_i^2}.$$
+| Centre | mild, sharp | mild, defocus | strong, sharp | strong, defocus |
+|---|---:|---:|---:|---:|
+| outer ellipse | 0.101 | 0.060 | 0.056 | 0.044 |
+| two ellipses, extrapolated | 0.013 | 0.050 | 0.014 | 0.027 |
+| joint fit of both rims, no lens model | 0.016 | 0.022 | 0.041 | 0.046 |
+| **joint fit, calibrated lens** | **0.001** | **0.008** | **0.002** | **0.008** |
+| photometric, no lens model | 0.030 | 0.030 | 0.108 | 0.110 |
+| photometric, calibrated lens | 0.010 | 0.012 | 0.043 | 0.045 |
+| white noise, size of the joint fit with lens | 0.001 | 0.001 | 0.002 | 0.002 |
 
-What is left is of fourth order in the radius. It needs neither a lens model nor a homography. In
-[e05](../experiments/e05-hidden-bias/README.md) a bias of 0.13 px falls below 0.0001 px.
+So the procedure is: detect, calibrate, detect again with that lens, calibrate again. The joint fit is ringgrid's default centre.
+The loop itself is known for concentric circles ([Wei 2024](../literature.md#is-the-claim-new)); what we add is the measured effect on the rays and why the reprojection error cannot show it.
 
-The formula is the known one for concentric circles under perspective. That it also covers lens distortion follows in one line, because
-both errors grow with the squared radius; we found nobody stating it, and call it an observation, not a method
-([literature](../literature.md)).
+A second implementation confirms the strong, sharp column and extends it to other cameras and ring sizes: [e08](../experiments/e08-replication/README.md).
 
-**The price is noise.** With equal errors on both edges the standard deviation grows by $\sqrt{(1+k)^2+k^2}$: 1.35 for the standard
-marker (2.624 and 5.376 mm) and 1.97 for a ring of 3.2 and 4.8 mm. Blurred edges also shift, each differently. ringgrid's default
-centre instead fits both edges jointly with the perspective offsets from the board homography
-([joint rims](../../docs/studies/joint-rims.md)); earlier measurements show no distortion pull in it, but no calibration was done with it.
+Without a lens model the joint fit reports about 1 centre in 10,000 under the strong lens that is 2 to 3 px off although its ID is right. That is a detector fault, not a hidden bias.
+
+## Why
+
+- **Joint fit** ([joint rims](../../docs/studies/joint-rims.md)): the homography supplies only the perspective offset of each rim, and the rims are
+  followed through the lens. Without a lens model a small part of the distortion pull is left.
+- **Photometric fit:** it replaces the lens around a marker by the best homography, which cannot hold the quadratic part of the distortion. A fifth of the
+  pull survives even with the true lens. This can be repaired in ringgrid.
+- **Extrapolation** $c_0 = c_i + k\,(c_i - c_o)$, $k = r_i^2/(r_o^2 - r_i^2)$: cancels perspective and distortion to fourth order on exact contours
+  ([e05](../experiments/e05-hidden-bias/README.md)), but fitted ellipses of blurred rims are off by about 0.1 px, and it amplifies their errors. Not a remedy.
 
 ## What would prove it wrong
 
-Calibrated rays no better than with plain outer ellipses or discs, at equal images.
+Calibrated rays no better than with discs and an unbiased disc model, or an advantage that disappears with other cameras or marker sizes.
 
 ## Open
 
-- e06: the joint fit, the extrapolation and the photometric fit in a full calibration.
-- The difference of the two rim centres as a check on real images, where the truth is unknown.
-- Comparison with `discocal`, ChArUco and PuzzleBoard.
+- Why ringgrid finds only 61 to 86 % of the visible markers in e06: steep views, the image edge, or the diameter range?
+- The baselines `discocal`, ChArUco and PuzzleBoard on the same poses.
+- The remaining error under defocus. It acts like $1.1\,\sigma\nabla\sigma$; can it be corrected from the measured blur?
+- The photometric fit with the lens itself. If it loses its pull it may become the best, since its random error is the smallest.
+- A check for real images, where the truth is unknown: calibrations from two estimators or two ring sizes must agree.
 - Read before claiming anything: Bu et al. 2021 (concentric grids with lens distortion) and He et al. 2013; only their abstracts were checked.

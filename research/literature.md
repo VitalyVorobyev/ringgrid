@@ -19,6 +19,8 @@ Entries are in [references.bib](references.bib), search logs in [literature/](li
 | Coded rings on an LCD | Yu 2022 T |
 | Centre pull grows with radius squared, for perspective and distortion | [Lenz and Fritsch 1988](https://www.isprs.org/proceedings/XXVII/congress/part5/335_XXVII-part5.pdf) p. 339–340, eqs. 17–18, T |
 | Centre from two concentric circles without knowing the pose | [He 2013](https://doi.org/10.1088/0957-0233/24/7/075402) A; formula in [Liebold and Maas 2024](https://doi.org/10.5194/isprs-archives-XLVIII-2-W7-2024-65-2024) eq. 13, T |
+| Residuals hide the perspective offset of circles | [Dold 1996](https://goobi.tib.eu/viewer/fulltext/1667448226/132) p. 121–122, T |
+| Concentric circles: calibrate, correct the lens effect on the centres, calibrate again | [Wei 2024](https://doi.org/10.3390/app14051813) T |
 | Calibration absorbs the perspective offset of circles | [Otepka and Fraser 2004](https://www.isprs.org/proceedings/XXXV/congress/comm5/papers/672.pdf) §4, T |
 
 No single source combines 16 sectors in one narrow frameless gap, both edges intact, a regular board and sparse coding. Every feature has a precedent.
@@ -50,7 +52,7 @@ No single source combines 16 sectors in one narrow frameless gap, both edges int
 - [Ahn 1999](https://doi.org/10.1111/0031-868X.00138) A, [Heikkilä 2000](https://doi.org/10.1109/34.879788) I: perspective offset and its correction.
 - [Yang and Fang 2014](https://doi.org/10.1088/0957-0233/25/2/025007), [Shen 2018](https://doi.org/10.1088/1361-6501/aaa5e7) A: offset including distortion, corrected by iteration.
 - [Steger 2017](https://doi.org/10.1007/s11263-016-0964-8) T: best review of both biases; removes them for tilted lenses.
-- [Bu 2021](https://doi.org/10.1016/j.optlaseng.2020.106527) A: concentric grids "considering lens distortion". **Must be read before claiming C2.**
+- [Bu 2021](https://doi.org/10.1016/j.optlaseng.2020.106527) A: concentric grids "considering lens distortion". **Must be read before claiming C2**; its follow-up is [Wei 2024](https://doi.org/10.3390/app14051813) T.
 
 **Calibration quality**
 - [Schöps 2020](https://arxiv.org/abs/1912.02908) I: generic models; a check on model error.
@@ -63,18 +65,23 @@ No single source combines 16 sectors in one narrow frameless gap, both edges int
 ## Is the claim new?
 
 **a. Errors hidden by calibration: known in principle, and known for perspective.**
+[Dold 1996](https://goobi.tib.eu/viewer/fulltext/1667448226/132) simulates offsets of up to 5 µm: the residuals are "10 times smaller [...] than the simulated offset", and the offset "is not clearly visible from the residuals".
+He treats the perspective offset only, in a network of 51 spatial points, and gives no numbers for the camera parameters.
 Otepka and Fraser, citing Dold 1996 and Ahn: the offset "is almost fully compensated for by changes in the exterior orientation parameters (and the principal distance)". They call it "dangerous": estimated accuracy was ten times too good.
 Liebold and Maas found the same for equal-sized circles on a plane. [Luhmann 2014](https://doi.org/10.5194/isprsarchives-XL-5-363-2014) assumes, for spheres also used as calibration points, that the offset "is mostly compensated by the parameters of radial distortion".
 [Abbasbhay 2026](https://hal.science/hal-05852034v1) (preprint, T): "A low RPE can hide wrong parameters, but the causes are rarely measured"; it treats chessboards and trade-offs between parameters.
 [Ricolfe-Viala 2024](https://arxiv.org/abs/2402.04686) T shows the same for focus changes, [Hagemann 2021](https://doi.org/10.1007/s11263-021-01528-x) T estimates the systematic part of residuals.
 The shift formula is standard adjustment theory.
-*Open:* one comparison of perspective, distortion and defocus by hidden energy and ray error, against equal random noise.
+*Open:* one comparison of perspective, distortion and defocus by hidden energy and ray error, against equal random noise; and the consequence that the reprojection error can prefer the worse of two detectors.
+None of the sources read says the latter.
 
 **b. Distortion pull: known. Its absorption: visible in published tables, not explained.**
 Lenz and Fritsch eq. 18 gives the pull as 3 r k3 a², and says "Both errors increase with the square of point image size". Their 1990 journal version is unread.
 [Mallon and Whelan 2007](https://doi.org/10.1016/j.patrec.2006.12.008) T: distortion bias is "heavily dependent on the size of the feature"; they stop at control points and run no calibration.
 [Song 2024](https://arxiv.org/abs/2403.04583) T gives an exact centroid model. In its table 1 the biased conic method moves the focal length by 0.6 and 1.2 % and k1 by only 0.01.
 Steger's table 1 starts from a bias of about 0.5 px (SD) and ends at 0.074 px RMS. Neither comments on absorption.
+[Wei 2024](https://doi.org/10.3390/app14051813) T corrects the pull for concentric circles in a loop of calibrations, without a formula and without discussing absorption. It judges real images by the
+reprojection error, the measure that this error can mislead.
 Counter-evidence: Song's fig. 5 shows high reprojection errors for biased methods when the distance varies.
 *Open:* the explanation, and when the bias becomes visible.
 
@@ -96,4 +103,5 @@ Förstner and Gülch 1987 (I) locate circle centres from gradients. Cite them; c
 
 1. **Closed form of the distortion pull ([C1](questions/c1-hidden-bias.md)).** The k1 case is known: Lenz and Fritsch eq. 18 has our factor 3. We found neither the general operator, nor the formula for higher terms, nor the remark that each term looks like the next lower one. Song's papers give moments, not this expansion. Claim the consequence, not the k1 formula.
 2. **Two circles extrapolated to radius zero ([C2](questions/c2-two-rims.md)).** The formula is known for perspective. We found no statement that it also cancels distortion, but it follows in one line from Lenz and Fritsch, where both errors scale with a². Call it an observation. He 2013 and Bu 2021 remain unread.
+   Nor is the procedure of C2 new: Wei 2024 also calibrates, corrects and calibrates again. Ours fits both rims jointly through the lens; what we can claim is the measured effect on the rays.
 3. **Affine blur of a plane.** Known: [Langer's lecture notes](https://cim.mcgill.ca/~langer/558/2009/lecture4.pdf) p. 4 T say that for a plane "the blur width would vary linearly across the image". A resulting affine centre bias, absorbed by pose and intrinsics, was not found.

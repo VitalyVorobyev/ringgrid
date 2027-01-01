@@ -15,6 +15,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the outer ellipse could follow the ring's edge on one side and the code band on
   the other. Such a fit is now repaired from the image, or the ring is not
   reported.
+- `Photometric` centres with a lens model or self-undistort follow the bend of
+  the lens across the marker. Before, they were pulled towards the image centre
+  by an amount that grew with the squared ring size: 0.014 px on average for
+  rings of 20 px radius under a strong lens (k1 = −0.35), now below 0.001 px. A
+  calibration hid the error in its residuals while its rays were off by 0.04 px.
+  Results without a lens model do not change.
 
 ## [0.21.0] - 2026-12-30
 

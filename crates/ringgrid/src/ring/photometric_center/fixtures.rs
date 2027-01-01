@@ -5,6 +5,8 @@
 use image::{GrayImage, Luma};
 use rand::{RngExt, SeedableRng};
 
+#[cfg(test)]
+use super::LensRemainder;
 use super::{InkDisc, Mat3, PhotometricProblem, PrintRadii, mat3_inverse};
 use crate::homography::homography_project_rows;
 
@@ -123,8 +125,20 @@ pub(crate) fn render(
 
 /// Noise-free radiance of the patch, row-major.
 pub(crate) fn radiance(map: &Mat3, size: u32, blur: f64, code: Option<u16>) -> Vec<f64> {
-    let nbs = neighbors();
     let inv = mat3_inverse(map).unwrap();
+    let to_board = |x| homography_project_rows(&inv, x).unwrap();
+    radiance_through(to_board, size, blur, code)
+}
+
+/// [`radiance`] of a patch whose image point `x` sees the board-local point
+/// `to_board(x)` (mm): a marker behind any lens.
+pub(crate) fn radiance_through(
+    to_board: impl Fn([f64; 2]) -> [f64; 2],
+    size: u32,
+    blur: f64,
+    code: Option<u16>,
+) -> Vec<f64> {
+    let nbs = neighbors();
     let pad = (5.0 * blur).ceil() as i64 + 2;
     let n = size as i64 + 2 * pad;
     let mut cov = vec![0.0f64; (n * n) as usize];
@@ -136,7 +150,7 @@ pub(crate) fn radiance(map: &Mat3, size: u32, blur: f64, code: Option<u16>) -> V
                 for sx in 0..ss {
                     let px = (x - pad) as f64 + (sx as f64 + 0.5) / ss as f64 - 0.5;
                     let py = (y - pad) as f64 + (sy as f64 + 0.5) / ss as f64 - 0.5;
-                    acc += ink(homography_project_rows(&inv, [px, py]).unwrap(), code, &nbs);
+                    acc += ink(to_board([px, py]), code, &nbs);
                 }
             }
             cov[(y * n + x) as usize] = acc / (ss * ss) as f64;
@@ -215,6 +229,26 @@ pub(crate) fn perturbed(map: &Mat3) -> Mat3 {
     out
 }
 
+/// The bend of an extreme lens: 2 px at 24 px from the marker centre, several
+/// times that of k1 = −0.35 half a focal length from the image centre.
+#[cfg(test)]
+pub(crate) fn strong_bend() -> LensRemainder {
+    let pairs: Vec<_> = (0..25)
+        .map(|k| {
+            let (x, y) = (
+                12.0 * f64::from(k % 5) - 24.0,
+                12.0 * f64::from(k / 5) - 24.0,
+            );
+            let bend = [
+                3e-3 * x * x + 1e-3 * y * y,
+                -2e-3 * x * y + 1e-5 * y * y * y,
+            ];
+            ([x, y], [x + bend[0], y + bend[1]])
+        })
+        .collect();
+    LensRemainder::fit(&pairs).unwrap()
+}
+
 pub(crate) fn problem<'a>(
     gray: &'a GrayImage,
     map: Mat3,
@@ -224,6 +258,7 @@ pub(crate) fn problem<'a>(
     PhotometricProblem {
         gray,
         local_map: map,
+        remainder: None,
         center_seed: seed,
         codeword: Some(CODEWORD),
         radii: RADII,

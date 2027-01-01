@@ -15,14 +15,13 @@ use crate::detector::MarkerRecord;
 use crate::detector::id_correction::{affine_to_image, fit_local_affine};
 use crate::detector::marker_build::DetectionSource;
 use crate::homography::homography_project as project;
-use crate::ring::edge_sample::EdgeSampleResult;
+use crate::ring::edge_sample::{DistortionAwareSampler, EdgeSampleResult};
 
 use super::{
     CompletionConfig, DetectConfig, OuterFitCandidate,
     fit_outer_candidate_from_prior_for_completion,
     marker_build::{fit_support_score, marker_from_outer_fit},
     median_neighbor_outer_radius_px,
-    outer_fit::max_outer_edge_radius_px,
 };
 
 #[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
@@ -667,17 +666,36 @@ fn assemble_completion_marker(
     }
 }
 
-/// Check whether a projected center is valid and inside the image with margin.
-///
-/// Returns `true` if the center is finite and at least `safe_margin` pixels
-/// away from every image edge.
-fn is_center_in_bounds(center: [f64; 2], img_w: f64, img_h: f64, safe_margin: f64) -> bool {
-    center[0].is_finite()
-        && center[1].is_finite()
-        && center[0] >= safe_margin
-        && center[0] < (img_w - safe_margin)
-        && center[1] >= safe_margin
-        && center[1] < (img_h - safe_margin)
+/// Whether the working-frame point `center` is at least `margin` pixels away
+/// from every edge of the image (in image coordinates).
+fn is_center_in_bounds(center: [f64; 2], margin: f32, sampler: DistortionAwareSampler<'_>) -> bool {
+    let (w, h) = sampler.image_size();
+    sampler
+        .working_to_image_xy([center[0] as f32, center[1] as f32])
+        .is_some_and(|[x, y]| {
+            (margin..w as f32 - margin).contains(&x) && (margin..h as f32 - margin).contains(&y)
+        })
+}
+
+/// Whether the working-frame `outline` lies completely in the image.
+fn is_outline_in_image(outline: &Ellipse, sampler: DistortionAwareSampler<'_>) -> bool {
+    const POINTS: usize = 64;
+    outline
+        .sample_points(POINTS)
+        .iter()
+        .all(|p| sampler.sample_checked(p[0] as f32, p[1] as f32).is_some())
+}
+
+/// The ring expected at `seed`, a circle of `r_expected` px.
+fn expected_outline(seed: [f64; 2], r_expected: f32) -> Ellipse {
+    let r = f64::from(r_expected);
+    Ellipse {
+        cx: seed[0],
+        cy: seed[1],
+        a: r,
+        b: r,
+        angle: 0.0,
+    }
 }
 
 /// Expected outer radius (px) of the ring at `seed`: the median of the
@@ -716,6 +734,10 @@ fn try_complete_marker(
             return None;
         }
     };
+    if !is_outline_in_image(&cand.outer, DistortionAwareSampler::new(gray, mapper)) {
+        stats.n_failed_gate += 1;
+        return None;
+    }
 
     let quality = match evaluate_completion_candidate(
         target_cell,
@@ -792,8 +814,7 @@ pub(crate) fn complete_with_h(
         return CompletionStats::default();
     }
 
-    let (w, h_img) = gray.dimensions();
-    let image_margin = f64::from(params.image_margin_px);
+    let sampler = DistortionAwareSampler::new(gray, mapper);
 
     let mut stats = CompletionStats::default();
     let mut tried: HashSet<Coord> = HashSet::new();
@@ -824,11 +845,12 @@ pub(crate) fn complete_with_h(
                 added_this_round += 1;
                 continue;
             }
-            // The refit samples the ring's edge out to the sampler's reach
-            // around the seed; that disc must lie inside the image.
+            // Only rings that are completely visible: the lattice says where
+            // to look, not where the hidden part of a cut ring is.
             let r_expected = expected_outer_radius_px(seed, markers, config);
-            let safe_margin = f64::from(max_outer_edge_radius_px(r_expected)) + image_margin;
-            if !is_center_in_bounds(seed, f64::from(w), f64::from(h_img), safe_margin) {
+            if !is_center_in_bounds(seed, params.image_margin_px, sampler)
+                || !is_outline_in_image(&expected_outline(seed, r_expected), sampler)
+            {
                 continue;
             }
             if scope.needs_local_support(cell)
@@ -994,14 +1016,39 @@ mod tests {
     }
 
     #[test]
-    fn center_in_bounds_respects_safe_margin() {
-        // Comfortably inside a 100x100 image with a 10 px margin.
-        assert!(is_center_in_bounds([50.0, 50.0], 100.0, 100.0, 10.0));
-        // Too close to the left / bottom edges.
-        assert!(!is_center_in_bounds([5.0, 50.0], 100.0, 100.0, 10.0));
-        assert!(!is_center_in_bounds([50.0, 95.0], 100.0, 100.0, 10.0));
-        // Non-finite centers are always rejected.
-        assert!(!is_center_in_bounds([f64::NAN, 50.0], 100.0, 100.0, 10.0));
+    fn center_in_bounds_respects_the_margin() {
+        let img = GrayImage::new(100, 100);
+        let inside = |c| is_center_in_bounds(c, 10.0, DistortionAwareSampler::new(&img, None));
+        assert!(inside([50.0, 50.0]));
+        assert!(!inside([5.0, 50.0]));
+        assert!(!inside([50.0, 95.0]));
+        assert!(!inside([f64::NAN, 50.0]));
+    }
+
+    /// With a lens model, seeds are in undistorted coordinates: a ring there
+    /// can lie beyond the image's size and still be visible.
+    #[test]
+    fn bounds_are_those_of_the_image_not_of_the_working_frame() {
+        let img = GrayImage::new(200, 200);
+        let lens = crate::pixelmap::DivisionModel::new(-1e-5, 100.0, 100.0);
+        let to_working = |x, y| {
+            use crate::pixelmap::PixelMapper;
+            lens.image_to_working_pixel([x, y]).unwrap()
+        };
+        let at = |c: [f64; 2], mapper| {
+            let sampler = DistortionAwareSampler::new(&img, mapper);
+            is_center_in_bounds(c, 10.0, sampler)
+                && is_outline_in_image(&expected_outline(c, 12.0), sampler)
+        };
+        let near_corner = to_working(15.0, 15.0);
+        assert!(near_corner[0] < 12.0, "{near_corner:?}");
+        assert!(at(near_corner, Some(&lens)));
+        assert!(!at(near_corner, None));
+        let cut = expected_outline(to_working(6.0, 100.0), 12.0);
+        let sampler = DistortionAwareSampler::new(&img, Some(&lens));
+        assert!(!is_outline_in_image(&cut, sampler));
+        assert!(at([13.0, 100.0], None));
+        assert!(!at([11.0, 100.0], None));
     }
 
     #[test]

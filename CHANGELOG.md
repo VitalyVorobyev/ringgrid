@@ -11,6 +11,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Rings near the image border. Completion skipped every cell within about 1.4
+  ring radii plus 10 px of the border; it now tries every ring that is
+  completely visible, also where a lens model moves it beyond the image's pixel
+  range. In sharp views with a mild lens and its model, recall of rings 2–20 px
+  from the border rises from 0.32 to 0.92.
+  `completion.image_margin_px` is the distance of the ring's centre from the
+  border, as documented.
 - Centres 2–3 px off on rings with the right ID. From a start a few pixels off,
   the outer ellipse could follow the ring's edge on one side and the code band on
   the other. Such a fit is now repaired from the image, or the ring is not

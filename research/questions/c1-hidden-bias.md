@@ -9,6 +9,8 @@
   [e06](../experiments/e06-image-calibration/README.md)
 - A second implementation, written to refute this, finds the same in 13 of 13 sequences, also with another focal length, half-size rings, a lens of opposite sign and no noise.
   [e08](../experiments/e08-replication/README.md)
+- **Removing the cause proves it.** With the bend of the lens in the photometric model, the ray error falls by a factor of 8 to 112 in the same images, and the reprojection error with noise by at most 7 %.
+  [e08](../experiments/e08-replication/README.md#after-the-repair-of-the-photometric-centres)
 
 **What is known already** ([literature](../literature.md)). Disc centres are biased by perspective and by distortion; the $k_1$ case below, factor 3
 included, is in Lenz and Fritsch (1988). Photogrammetry knows that camera pose and focal length absorb most of the perspective offset (Otepka and

@@ -35,8 +35,7 @@ C1 and C2 are the paper, C5 a side result. C3 and C4 stay out of it.
 1. **Baselines (e09, in progress):** discs, ChArUco and PuzzleBoard (both from `calib-targets`) with the camera, poses, board area and number of points of e06. Discs are calibrated naively and with the exact
    model of their shift, which stands for published unbiased methods. Their program [`discocal`](https://github.com/chaehyeonsong/discocal) is at most an extra check: it wants few large discs, and its licence is
    non-commercial, so run it only as an external program. C2 fails if ringgrid's rays are not better than those of discs with the exact model.
-2. Two repairs in ringgrid: without a lens model about 1 centre in 10,000 is 2 to 3 px off; and the photometric centre replaces the lens around a marker by a homography,
-   which leaves a fifth of the error ([C2](questions/c2-two-rims.md)).
+2. A repair in ringgrid: without a lens model about 1 centre in 10,000 is 2 to 3 px off. (Done: photometric centres follow the lens, `e57df4b8`.)
 3. Markers near the image edge: ringgrid misses most of them, and the calibration needs them ([C5](questions/c5-coverage.md)).
 4. Tilted sensors, and a calibration whose lens model is not the true one.
 5. Frozen evaluation on new seeds, then the [manuscript](paper/README.md).

@@ -25,8 +25,9 @@ Without a lens model the joint fit reports about 1 centre in 10,000 under the st
 
 - **Joint fit** ([joint rims](../../docs/studies/joint-rims.md)): the homography supplies only the perspective offset of each rim, and the rims are
   followed through the lens. Without a lens model a small part of the distortion pull is left.
-- **Photometric fit:** it replaces the lens around a marker by the best homography, which cannot hold the quadratic part of the distortion. A fifth of the
-  pull survives even with the true lens. This can be repaired in ringgrid.
+- **Photometric fit:** it used to replace the lens around a marker by the best homography, which cannot hold the quadratic part of the distortion, so a fifth of the
+  pull survived even with the true lens. Since `e57df4b8` the model bends with the lens. Its rays are then better than those of the joint fit in 11 of 13 sequences
+  ([e08](../experiments/e08-replication/README.md#after-the-repair-of-the-photometric-centres)). The table above is from before.
 - **Extrapolation** $c_0 = c_i + k\,(c_i - c_o)$, $k = r_i^2/(r_o^2 - r_i^2)$: cancels perspective and distortion to fourth order on exact contours
   ([e05](../experiments/e05-hidden-bias/README.md)), but fitted ellipses of blurred rims are off by about 0.1 px, and it amplifies their errors. Not a remedy.
 
@@ -39,6 +40,8 @@ Calibrated rays no better than with discs and an unbiased disc model, or an adva
 - Why ringgrid finds only 61 to 86 % of the visible markers in e06: steep views, the image edge, or the diameter range?
 - The baselines `discocal`, ChArUco and PuzzleBoard on the same poses.
 - The remaining error under defocus. It acts like $1.1\,\sigma\nabla\sigma$; can it be corrected from the measured blur?
-- The photometric fit with the lens itself. If it loses its pull it may become the best, since its random error is the smallest.
+- Discs with an exact model and chessboard corners: a pilot of the baselines puts them close to the joint fit. If that holds, two rims are one way among several, and this claim shrinks to
+  "model the lens inside the detector".
+- The repaired photometric fit under defocus.
 - A check for real images, where the truth is unknown: calibrations from two estimators or two ring sizes must agree.
 - Read before claiming anything: Bu et al. 2021 (concentric grids with lens distortion) and He et al. 2013; only their abstracts were checked.

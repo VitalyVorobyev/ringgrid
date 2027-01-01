@@ -1,0 +1,35 @@
+"camera calibration" AND ("coded targets" OR "concentric circles" OR "coded markers" OR "ring markers" OR "calibration pattern")
+"fiducial" AND ("circular markers" OR "concentric rings" OR "concentric circles" OR "ring-shaped")
+
+https://arxiv.org/abs/2512.05171
+https://arxiv.org/abs/1907.04104
+https://arxiv.org/abs/1812.11445
+https://arxiv.org/abs/1803.09058
+https://arxiv.org/abs/2502.18012
+https://arxiv.org/abs/1904.13187
+https://arxiv.org/abs/1903.06811
+https://arxiv.org/abs/1804.04922
+https://arxiv.org/abs/1902.04541
+https://arxiv.org/abs/1809.02834
+https://arxiv.org/abs/1903.02122
+https://arxiv.org/abs/1808.03337
+https://arxiv.org/abs/2501.15505
+https://arxiv.org/abs/2110.07322
+https://arxiv.org/abs/2105.05800
+https://arxiv.org/abs/2606.27566
+https://arxiv.org/abs/2410.07700
+https://arxiv.org/abs/1801.08863
+https://arxiv.org/abs/2410.12015
+https://arxiv.org/abs/2012.09217
+https://arxiv.org/abs/1810.07055
+https://arxiv.org/abs/2507.16621
+https://arxiv.org/abs/2409.20127
+https://arxiv.org/abs/2102.02216
+https://arxiv.org/abs/1909.08750
+https://arxiv.org/abs/2612.04602
+https://arxiv.org/abs/2505.10398
+https://arxiv.org/abs/2511.06611
+https://arxiv.org/abs/2303.11554
+https://arxiv.org/abs/2610.07561
+https://arxiv.org/abs/2608.15490
+https://arxiv.org/abs/1905.00430

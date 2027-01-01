@@ -1,0 +1,29 @@
+id	query.title	query.author	hits_returned
+0	coded concentric ring camera calibration		60
+1	circular coded target photogrammetry		60
+2	coded ring marker calibration		60
+3	coded annular target photogrammetry		60
+4	circular coded marker calibration		60
+5	coded ring target camera		60
+6	concentric circle centers camera calibration		60
+7	coded targets industrial photogrammetry		60
+8	fiducial marker circular binary ring		60
+9	eccentricity concentric coded targets		60
+10	photometric camera calibration target subpixel localization		60
+11	calibration pattern partial visibility coded grid		60
+12	calibration display screen camera sampling		60
+13	bias circular control points camera calibration		60
+14	circular coded targets	Cui	60
+15	ring coded marker	Zhao Cui	60
+16	coded marker camera	Zeng Zhai	60
+17	coded targets	Peng Zeng	60
+18	coded targets photogrammetry	Schneider	60
+19	circular ring coded targets	Zhang	60
+20	concentric circular coded targets		60
+21	camera calibration rings defocus		60
+22	coded marker target photogrammetry ring center		60
+23	ring marker pose estimation coded annular		60
+24	camera calibration circular dots coded patterns		60
+25	subpixel calibration markers blur uncertainty		60
+26	fiducial markers calibration pattern dense grids		60
+27	camera calibration circular patterns distortion bias blur		60

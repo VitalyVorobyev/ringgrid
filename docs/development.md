@@ -37,6 +37,7 @@ builds, the moved CMake package with its consumer, and the vcpkg ports.
   Split the function or write the doc; do not add to `tools/ci/maintainability_baseline.json`.
   `--check-user-docs` keeps developer references and version history out of the user docs, `--check-doc-links` finds dead
   links and missing files.
+- **Research wiki** (`research/check.py`): links, experiment headers, and an index that lists every experiment and question.
 - **Regression gate and precision sweep**: the `/regression-gate` skill.
 
 ## Running the detector

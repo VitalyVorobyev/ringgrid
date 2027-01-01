@@ -27,6 +27,7 @@ crate with a CLI, and as Python, WebAssembly and C/C++ bindings. Pre-1.0. Its pr
 | Why it is built this way | `docs/decisions/README.md` (index, one line per ADR) |
 | Was this idea tried already? | `docs/studies/negative-results.md`, then the study of the topic |
 | Open work | `docs/backlog.md` |
+| Research towards a paper: claims, evidence, next step | `research/README.md` |
 | Speed: how to measure, where time goes | `docs/performance.md` |
 
 `crates/ringgrid` is the library and the published CLI (`src/bin/ringgrid.rs`), `crates/ringgrid-cli` the

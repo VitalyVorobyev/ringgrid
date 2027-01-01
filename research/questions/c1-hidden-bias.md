@@ -1,0 +1,49 @@
+# C1: Which centre errors does a calibration hide?
+
+**Answer so far.** On exact correspondences, the centre errors caused by perspective, lens distortion and defocus disappear from the
+reprojection error almost completely (98 to 99.9 % of their energy) and reappear in the camera model. At equal size they damage
+the calibrated rays 10 to 35 times more than random noise. [e05](../experiments/e05-hidden-bias/README.md)
+
+**What is known already** ([literature](../literature.md)). Disc centres are biased by perspective and by distortion; the $k_1$ case below, factor 3
+included, is in Lenz and Fritsch (1988). Photogrammetry knows that camera pose and focal length absorb most of the perspective offset (Otepka and
+Fraser 2004). **What we did not find:** the rule for higher distortion terms, the defocus case, and a comparison of all three against
+noise of equal size in one calibration.
+
+## Why
+
+A calibration with observations $u$ and Jacobian $J$ over camera and poses turns a small error field $b$ into the parameter shift
+$(J^\top J)^{-1}J^\top b$ and leaves only $(I - JJ^+)b$ in the residuals. An error is hidden if it lies in the column space of $J$.
+Three common ones nearly do.
+
+**Distortion.** Let $D$ be the lens map in normalized coordinates and take a disc of small image radius $R$. To second order in $R$,
+and first order in the distortion, the centroid of its image is off by
+
+$$b = \tfrac{R^2}{8}\left(\nabla^2 D + 2\,\nabla(\nabla\cdot D)\right).$$
+
+For one radial term $D = k\,x\,r^{2n}$ this is $\tfrac{3}{2}n(n+1)\,k R^2\, x\, r^{2n-2}$: **a radial term of the next lower order.** The
+pull of $k_1$ is a change of focal length by the factor $1 + 3k_1R^2$; the pull of $k_2$ is a change of $k_1$ by $9k_2R^2$. If all
+markers had the same image size, the biased data would be exact data of another camera with the same model. Only the variation of $R$ over the views
+can reveal it, and much of that variation goes into the distance of each board.
+
+**Defocus.** With a thin lens the signed blur of a board point is affine in its inverse depth, and the inverse depth of a plane is
+affine in ideal image coordinates. So $\sigma = a + g\cdot x$ in each view. A centre bias $\kappa\,\sigma\nabla\sigma$ is then
+$\kappa(a\,g + g\,g^\top x)$, an affine map per view, which board pose and camera absorb between them.
+
+**Perspective.** For a disc of radius $\rho$ seen with foreshortening $w = 1 + qX$, the ellipse centre is off by about
+$-q\rho^2/w^3$ along the tilt. Its leading parts are a translation and a scale of the view.
+
+Errors that differ from marker to marker, such as a shift that depends on the code, are not hidden and do little harm.
+
+## What would prove it wrong
+
+Full calibrations that disagree with the first-order shift, or rendered images in which the estimators do not show these fields.
+
+## Open
+
+- Rendered images and the real estimators (e06).
+- Tilted sensors, several cameras, fixed or shared parameters, and more distortion terms: which of them expose the bias?
+- Practical consequence: reprojection error cannot rank target types or detectors. Which check can, without ground truth? Two ring sizes, or the
+  two rims of one ring, are candidates.
+- Song et al. (2024) see high reprojection errors for biased methods when the distance varies. This fits: with discs of 60 px radius the
+  reprojection error reaches 0.17 px, while the rays are 3.3 px off ([e05](../experiments/e05-hidden-bias/README.md)). Check with their setup.
+- Read before writing: Dold 1996 and Lenz and Fritsch 1990.

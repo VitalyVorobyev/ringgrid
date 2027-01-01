@@ -6,8 +6,17 @@ Start here. One screen: what we claim, how sure we are, what comes next.
 reprojection error. The reprojection error can therefore prefer the worse detector. Fitting both edges of each ring, with the lens from a first
 calibration, avoids nearly all of it.*
 
-**State, 2027-01-01.** Holds on exact points and in rendered images, and survived a second implementation that also varied camera and ring size. Parts are known:
-[what is new](literature.md#is-the-claim-new). No real-image evidence beyond repeatability, and no new captures soon.
+**State, 2027-01-01.** Holds on exact points and in rendered images, and survived a second implementation that also varied camera and ring size. Some of it was published before; the page on
+[what is new](literature.md#is-the-claim-new) separates the two. No real-image evidence beyond repeatability, and no new captures soon.
+
+## Terms
+
+- **Ray error:** how far the calibrated camera's viewing rays are from the true ones, over the whole image, in px. It is what a user of the calibration suffers; it needs the
+  truth, so only simulations show it. The **reprojection error** is what a real calibration reports.
+- **Hidden:** the part of a centre error that the calibration absorbs, so that it is missing from the reprojection error but present in the rays.
+- **Joint fit:** ringgrid's default centre (`ProjectiveCenter`), fitted to the inner and outer edge (*rim*) of a ring together. **Photometric:** ringgrid's other centre, fitted to the grey values.
+- **With lens:** the image is detected a second time, using the lens of a first calibration.
+- **Placing** (anchoring) a board: finding which part of it is seen. A code is **weak** when blur or size leaves its bits uncertain.
 
 ## Claims
 
@@ -23,9 +32,11 @@ C1 and C2 are the paper, C5 a side result. C3 and C4 stay out of it.
 
 ## Next
 
-1. **Baselines:** ChArUco, PuzzleBoard and the published unbiased disc method (`discocal`, run as an external program: its
-   licence is non-commercial).
-2. ringgrid itself: a few centres 2 to 3 px off without a lens model; photometric centres should use the lens itself around a marker instead of a homography ([C2](questions/c2-two-rims.md)).
+1. **Baselines (e09, in progress):** discs, ChArUco and PuzzleBoard (both from `calib-targets`) with the camera, poses, board area and number of points of e06. Discs are calibrated naively and with the exact
+   model of their shift, which stands for published unbiased methods. Their program [`discocal`](https://github.com/chaehyeonsong/discocal) is at most an extra check: it wants few large discs, and its licence is
+   non-commercial, so run it only as an external program. C2 fails if ringgrid's rays are not better than those of discs with the exact model.
+2. Two repairs in ringgrid: without a lens model about 1 centre in 10,000 is 2 to 3 px off; and the photometric centre replaces the lens around a marker by a homography,
+   which leaves a fifth of the error ([C2](questions/c2-two-rims.md)).
 3. Markers near the image edge: ringgrid misses most of them, and the calibration needs them ([C5](questions/c5-coverage.md)).
 4. Tilted sensors, and a calibration whose lens model is not the true one.
 5. Frozen evaluation on new seeds, then the [manuscript](paper/README.md).
@@ -57,6 +68,8 @@ The files are at the git tag `research-astra-2027-01`.
 
 ## How to continue
 
+- Camera, lenses and poses of all simulations are defined in [e05](experiments/e05-hidden-bias/README.md), the renderer in [e06](experiments/e06-image-calibration/README.md).
+  Python is `.venv/bin/python` of the repository; how to set it up is in [docs/development.md](../docs/development.md).
 - Read this page, the page of the claim you work on, and the README of its experiments. That is enough to start.
 - What others have done and what we must not claim: [literature](literature.md).
 - Results on shipped behaviour are in [docs/studies](../docs/studies/negative-results.md); look there before trying an idea.

@@ -52,4 +52,4 @@ Full calibrations that disagree with the first-order shift (they agree), or othe
   two rims of one ring, are candidates.
 - Song et al. (2024) see high reprojection errors for biased methods when the distance varies. This fits: with discs of 60 px radius the
   reprojection error reaches 0.17 px, while the rays are 3.3 px off ([e05](../experiments/e05-hidden-bias/README.md)). Check with their setup.
-- Read before writing: Dold 1996 and Lenz and Fritsch 1990.
+- Read before writing: Lenz and Fritsch 1990. Dold 1996 is read: he shows the hiding for the perspective offset.

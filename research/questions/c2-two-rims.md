@@ -15,6 +15,7 @@ ray error is then 1 to 2 times that of purely random centre errors of the same s
 | white noise, size of the joint fit with lens | 0.001 | 0.001 | 0.002 | 0.002 |
 
 So the procedure is: detect, calibrate, detect again with that lens, calibrate again. The joint fit is ringgrid's default centre.
+The loop itself is known for concentric circles ([Wei 2024](../literature.md#is-the-claim-new)); what we add is the measured effect on the rays and why the reprojection error cannot show it.
 
 A second implementation confirms the strong, sharp column and extends it to other cameras and ring sizes: [e08](../experiments/e08-replication/README.md).
 

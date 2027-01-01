@@ -112,14 +112,44 @@ def kernel(n, s, sigma):
     return csr_matrix((w / np.bincount(i, w)[i], (i, j)), (n, n * s), dtype=np.float32)
 
 
-def render(cam, R, t, bits, blur, rng, cols=COLS, pitch=PITCH, s=8):
+def past(r, edge, width):
+    """Covered part of a sample of the given width around r, beyond the edge."""
+    return np.clip((r - edge) / width + 0.5, 0, 1)
+
+
+def rings(bits, cols=COLS, pitch=PITCH):
+    """Printed pattern of coded rings: ink from 0 to 1 at board points x, y in mm."""
+    rows = len(bits) // cols
+
+    def ink_at(x, y, width):
+        x = (x / pitch + (cols - 1) / 2).astype(np.float32)
+        y = (y / pitch + (rows - 1) / 2).astype(np.float32)
+        iu, iv = np.rint(x).astype(np.int32), np.rint(y).astype(np.int32)
+        x, y = (x - iu) * pitch, (y - iv) * pitch
+        r = np.sqrt(x * x + y * y)
+        ink = past(r, RI, width) * (1 - past(r, RO, width)) * ((iu >= 0) & (iu < cols) & (iv >= 0) & (iv < rows))
+        band = past(r, R_SMALL + WIDTH / 2, width) * (1 - past(r, R_LINE - WIDTH / 2, width))
+        k = np.flatnonzero(band * ink)
+        word, rk = bits[iv.ravel()[k] * cols + iu.ravel()[k]], r.ravel()[k]
+        phase = (np.arctan2(y.ravel()[k], x.ravel()[k]) / (2 * np.pi) + 0.5) * 16
+        edge = np.rint(phase).astype(int)  # the nearest border between two sectors
+        right = np.clip((phase - edge) * (np.pi / 8) * rk / width.ravel()[k] + 0.5, 0, 1)
+        row = np.arange(len(k))
+        white = word[row, (edge - 1) % 16] * (1 - right) + word[row, edge % 16] * right
+        ink.ravel()[k] *= 1 - band.ravel()[k] * white
+        return ink
+
+    return ink_at
+
+
+def render(cam, R, t, pattern, blur, rng, s=8):
     """Noise-free image. `blur` is the defocus in pixels per unit of relative defocus.
 
     Every sample is one ray: through the lens distortion, through one point of a Gaussian-weighted
-    aperture, bent so that all rays of an image point meet at the focus distance.
+    aperture, bent so that all rays of an image point meet at the focus distance. `pattern(x, y, width)`
+    gives the ink of samples of that width at board points, all in mm.
     """
     corner = corner_rays(tuple(cam))
-    rows = len(bits) // cols
     f = (np.arange(s) + 0.5) / s
     shift = rng.random(2)
     jx = np.arange(W * s)
@@ -143,24 +173,10 @@ def render(cam, R, t, bits, blur, rng, cols=COLS, pitch=PITCH, s=8):
         a, b, m = R.T
         z = (m @ t - m[0] * ox - m[1] * oy) / (m[0] * dx + m[1] * dy + m[2])
         px, py, pz = ox + dx * z - t[0], oy + dy * z - t[1], z - t[2]
-        x = ((a[0] * px + a[1] * py + a[2] * pz) / pitch + (cols - 1) / 2).astype(np.float32)
-        y = ((b[0] * px + b[1] * py + b[2] * pz) / pitch + (rows - 1) / 2).astype(np.float32)
-        iu, iv = np.rint(x).astype(np.int32), np.rint(y).astype(np.int32)
-        x, y = (x - iu) * pitch, (y - iv) * pitch
-        r = np.sqrt(x * x + y * y)
+        x = a[0] * px + a[1] * py + a[2] * pz
+        y = b[0] * px + b[1] * py + b[2] * pz
         # A sample on an edge counts by the covered part of its own width, which is about z / F / s.
-        width = (z / (F * s)).astype(np.float32)
-        past = lambda edge: np.clip((r - edge) / width + 0.5, 0, 1)
-        ink = past(RI) * (1 - past(RO)) * ((iu >= 0) & (iu < cols) & (iv >= 0) & (iv < rows))
-        band = past(R_SMALL + WIDTH / 2) * (1 - past(R_LINE - WIDTH / 2))
-        k = np.flatnonzero(band * ink)
-        word, rk = bits[iv.ravel()[k] * cols + iu.ravel()[k]], r.ravel()[k]
-        phase = (np.arctan2(y.ravel()[k], x.ravel()[k]) / (2 * np.pi) + 0.5) * 16
-        edge = np.rint(phase).astype(int)  # the nearest border between two sectors
-        right = np.clip((phase - edge) * (np.pi / 8) * rk / width.ravel()[k] + 0.5, 0, 1)
-        row = np.arange(len(k))
-        white = word[row, (edge - 1) % 16] * (1 - right) + word[row, edge % 16] * right
-        ink.ravel()[k] *= 1 - band.ravel()[k] * white
+        ink = pattern(x, y, (z / (F * s)).astype(np.float32))
         out += ky[:, y0 * s : y0 * s + len(q)] @ (kx @ ink.T).T
     return PAPER - (PAPER - INK) * out.astype(float)
 
@@ -177,7 +193,7 @@ def render_view(job):
     path.parent.mkdir(parents=True, exist_ok=True)
     rng = np.random.default_rng([6, rep, i, list(hb.LENSES).index(lens), CONDITIONS.index(cond)])
     blur = aperture(lens, rep) if cond == "defocus" else 0
-    g = render(camera(lens), *views(rep)[i], words(COLS * ROWS), blur, rng, s=SAMPLES[cond])
+    g = render(camera(lens), *views(rep)[i], rings(words(COLS * ROWS)), blur, rng, s=SAMPLES[cond])
     g = np.clip(np.rint(g + rng.normal(0, NOISE, g.shape)), 0, 255).astype(np.uint8)
     Image.fromarray(g).save(path.with_suffix(".tmp"), "PNG")
     path.with_suffix(".tmp").rename(path)

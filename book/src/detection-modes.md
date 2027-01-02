@@ -97,7 +97,7 @@ count and `applied`. On the test image (`book_modes` example):
 ```console
 $ cargo run --release --example book_modes -- testdata/board_ringgrid.json testdata/target_3_split_00.png
 ...
-lambda -2.861e-7, applied true, objective 1.6523 -> 0.6459
+lambda -2.940e-7, applied true, objective 1.7402 -> 0.6112
 ...
 ```
 

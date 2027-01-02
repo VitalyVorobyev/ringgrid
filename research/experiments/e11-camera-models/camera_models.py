@@ -122,7 +122,8 @@ def one(job):
         first, _ = hb.solve(ref, V, pts, b, B)
         e = est - ref
         rows.append(common | dict(field=field, reproj=rms([r - l for r, l in zip(res, left)]), ray=hb.ray_error(est, ref)[0],
-                                  ray_first_order=hb.ray_error(ref + first, ref)[0], last_step=step,
+                                  # Linear in the rays as well: a weakly determined parameter moves far.
+                                  ray_first_order=1e3 * hb.ray_error(ref + 1e-3 * first, ref)[0], last_step=step,
                                   dfx=e[0], dcx=e[2], dcy=e[3], dtx=np.rad2deg(e[12]), dty=np.rad2deg(e[13])))
     rank = common | dict(field="ranking")
     for key, noise, pull in (("biased", NOISE_BIASED, PULL[lens]), ("unbiased", NOISE_UNBIASED, 0)):

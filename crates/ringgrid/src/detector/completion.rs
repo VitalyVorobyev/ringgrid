@@ -15,7 +15,7 @@ use crate::detector::MarkerRecord;
 use crate::detector::id_correction::{affine_to_image, fit_local_affine};
 use crate::detector::marker_build::DetectionSource;
 use crate::homography::homography_project as project;
-use crate::ring::edge_sample::EdgeSampleResult;
+use crate::ring::edge_sample::{DistortionAwareSampler, EdgeSampleResult};
 
 use super::{
     CompletionConfig, DetectConfig, OuterFitCandidate,
@@ -197,6 +197,12 @@ pub(crate) enum CompletionScope {
     /// neighbouring ring (synthetic plain rect, 12 px rings at 30° tilt: 327
     /// refits one column off, which the final homography then absorbed).
     BoardPatch,
+    /// Board anchored by decoded IDs: the cells whose rings are completely
+    /// visible but too near the image border for the other scopes, whose edge
+    /// sampler must fit into the image's pixel range. Swept once, last, so
+    /// that a refit here cannot shift the seed of any other; the caller keeps
+    /// only what the decoded neighbours confirm.
+    Border,
     /// Unanchored plain labeling: grow the labeled patch in the relative
     /// assignment frame, like [`BoardPatch`](Self::BoardPatch). The grid labeler may
     /// recover only an interior core (hex boundary cells in particular), and
@@ -211,7 +217,7 @@ impl CompletionScope {
     /// relative assignment frame. `None` for a coordinate off the board.
     fn cell_xy(self, target: &TargetLayout, coord: Coord) -> Option<[f64; 2]> {
         match self {
-            Self::Board | Self::BoardPatch => target
+            Self::Board | Self::BoardPatch | Self::Border => target
                 .lattice_cell_xy_mm(coord)
                 .map(|xy| [f64::from(xy[0]), f64::from(xy[1])]),
             Self::Relative => Some(crate::pipeline::frame_xy_mm(target, coord)),
@@ -222,7 +228,7 @@ impl CompletionScope {
     /// (if it carries one); anywhere in the relative frame, without.
     fn cell(self, target: &TargetLayout, coord: Coord) -> Option<CompletionCell> {
         match self {
-            Self::Board | Self::BoardPatch => {
+            Self::Board | Self::BoardPatch | Self::Border => {
                 target.lattice_cell_xy_mm(coord).map(|_| CompletionCell {
                     coord,
                     id: target.lattice_id_of(coord),
@@ -241,7 +247,7 @@ impl CompletionScope {
         present: &HashSet<Coord>,
     ) -> Option<Vec<CompletionCell>> {
         match self {
-            Self::Board => Some(
+            Self::Board | Self::Border => Some(
                 target
                     .cells()
                     .iter()
@@ -266,7 +272,7 @@ impl CompletionScope {
     /// The board-cell sweep has a fixed candidate set, so one pass covers it.
     fn max_rounds(self) -> usize {
         match self {
-            Self::Board => 1,
+            Self::Board | Self::Border => 1,
             Self::BoardPatch | Self::Relative => MAX_GROWTH_ROUNDS,
         }
     }
@@ -284,7 +290,24 @@ impl CompletionScope {
     /// by the anchor), as on plain targets, where the gate cost a third of the
     /// distorted-view recall.
     fn needs_local_support(self, cell: CompletionCell) -> bool {
-        self == Self::Board || cell.id.is_some()
+        matches!(self, Self::Board | Self::Border) || cell.id.is_some()
+    }
+
+    /// Whether this scope tries a ring of `r_expected` px expected at `seed`.
+    fn covers(
+        self,
+        seed: [f64; 2],
+        r_expected: f32,
+        margin: f32,
+        sampler: DistortionAwareSampler<'_>,
+    ) -> bool {
+        let interior = is_sampler_in_range(seed, r_expected, margin, sampler.image_size());
+        if self != Self::Border {
+            return interior;
+        }
+        !interior
+            && is_center_in_bounds(seed, margin, sampler)
+            && is_outline_in_image(&expected_outline(seed, r_expected), sampler)
     }
 }
 
@@ -667,17 +690,44 @@ fn assemble_completion_marker(
     }
 }
 
-/// Check whether a projected center is valid and inside the image with margin.
-///
-/// Returns `true` if the center is finite and at least `safe_margin` pixels
-/// away from every image edge.
-fn is_center_in_bounds(center: [f64; 2], img_w: f64, img_h: f64, safe_margin: f64) -> bool {
-    center[0].is_finite()
-        && center[1].is_finite()
-        && center[0] >= safe_margin
-        && center[0] < (img_w - safe_margin)
-        && center[1] >= safe_margin
-        && center[1] < (img_h - safe_margin)
+/// Whether the edge sampler of a ring expected at `seed` stays, with `margin`
+/// pixels to spare, within the image's pixel range (in the working frame).
+fn is_sampler_in_range(seed: [f64; 2], r_expected: f32, margin: f32, (w, h): (u32, u32)) -> bool {
+    let reach = f64::from(max_outer_edge_radius_px(r_expected)) + f64::from(margin);
+    (reach..f64::from(w) - reach).contains(&seed[0])
+        && (reach..f64::from(h) - reach).contains(&seed[1])
+}
+
+/// Whether the working-frame point `center` is at least `margin` pixels away
+/// from every edge of the image (in image coordinates).
+fn is_center_in_bounds(center: [f64; 2], margin: f32, sampler: DistortionAwareSampler<'_>) -> bool {
+    let (w, h) = sampler.image_size();
+    sampler
+        .working_to_image_xy([center[0] as f32, center[1] as f32])
+        .is_some_and(|[x, y]| {
+            (margin..w as f32 - margin).contains(&x) && (margin..h as f32 - margin).contains(&y)
+        })
+}
+
+/// Whether the working-frame `outline` lies completely in the image.
+fn is_outline_in_image(outline: &Ellipse, sampler: DistortionAwareSampler<'_>) -> bool {
+    const POINTS: usize = 64;
+    outline
+        .sample_points(POINTS)
+        .iter()
+        .all(|p| sampler.sample_checked(p[0] as f32, p[1] as f32).is_some())
+}
+
+/// The ring expected at `seed`, a circle of `r_expected` px.
+fn expected_outline(seed: [f64; 2], r_expected: f32) -> Ellipse {
+    let r = f64::from(r_expected);
+    Ellipse {
+        cx: seed[0],
+        cy: seed[1],
+        a: r,
+        b: r,
+        angle: 0.0,
+    }
 }
 
 /// Expected outer radius (px) of the ring at `seed`: the median of the
@@ -792,8 +842,7 @@ pub(crate) fn complete_with_h(
         return CompletionStats::default();
     }
 
-    let (w, h_img) = gray.dimensions();
-    let image_margin = f64::from(params.image_margin_px);
+    let sampler = DistortionAwareSampler::new(gray, mapper);
 
     let mut stats = CompletionStats::default();
     let mut tried: HashSet<Coord> = HashSet::new();
@@ -824,11 +873,8 @@ pub(crate) fn complete_with_h(
                 added_this_round += 1;
                 continue;
             }
-            // The refit samples the ring's edge out to the sampler's reach
-            // around the seed; that disc must lie inside the image.
             let r_expected = expected_outer_radius_px(seed, markers, config);
-            let safe_margin = f64::from(max_outer_edge_radius_px(r_expected)) + image_margin;
-            if !is_center_in_bounds(seed, f64::from(w), f64::from(h_img), safe_margin) {
+            if !scope.covers(seed, r_expected, params.image_margin_px, sampler) {
                 continue;
             }
             if scope.needs_local_support(cell)
@@ -853,6 +899,16 @@ pub(crate) fn complete_with_h(
             else {
                 continue;
             };
+            // The border cuts the fitted ring: its hidden part is a guess.
+            if scope == CompletionScope::Border
+                && !marker
+                    .ellipse_outer
+                    .as_ref()
+                    .is_some_and(|e| is_outline_in_image(e, sampler))
+            {
+                stats.n_failed_gate += 1;
+                continue;
+            }
             if ring_is_labeled(marker.center, f64::from(r_expected), markers) {
                 stats.n_ring_taken += 1;
                 continue;
@@ -994,14 +1050,39 @@ mod tests {
     }
 
     #[test]
-    fn center_in_bounds_respects_safe_margin() {
-        // Comfortably inside a 100x100 image with a 10 px margin.
-        assert!(is_center_in_bounds([50.0, 50.0], 100.0, 100.0, 10.0));
-        // Too close to the left / bottom edges.
-        assert!(!is_center_in_bounds([5.0, 50.0], 100.0, 100.0, 10.0));
-        assert!(!is_center_in_bounds([50.0, 95.0], 100.0, 100.0, 10.0));
-        // Non-finite centers are always rejected.
-        assert!(!is_center_in_bounds([f64::NAN, 50.0], 100.0, 100.0, 10.0));
+    fn center_in_bounds_respects_the_margin() {
+        let img = GrayImage::new(100, 100);
+        let inside = |c| is_center_in_bounds(c, 10.0, DistortionAwareSampler::new(&img, None));
+        assert!(inside([50.0, 50.0]));
+        assert!(!inside([5.0, 50.0]));
+        assert!(!inside([50.0, 95.0]));
+        assert!(!inside([f64::NAN, 50.0]));
+    }
+
+    /// With a lens model, seeds are in undistorted coordinates: a ring there
+    /// can lie beyond the image's size and still be visible.
+    #[test]
+    fn bounds_are_those_of_the_image_not_of_the_working_frame() {
+        let img = GrayImage::new(200, 200);
+        let lens = crate::pixelmap::DivisionModel::new(-1e-5, 100.0, 100.0);
+        let to_working = |x, y| {
+            use crate::pixelmap::PixelMapper;
+            lens.image_to_working_pixel([x, y]).unwrap()
+        };
+        let at = |c: [f64; 2], mapper| {
+            let sampler = DistortionAwareSampler::new(&img, mapper);
+            is_center_in_bounds(c, 10.0, sampler)
+                && is_outline_in_image(&expected_outline(c, 12.0), sampler)
+        };
+        let near_corner = to_working(15.0, 15.0);
+        assert!(near_corner[0] < 12.0, "{near_corner:?}");
+        assert!(at(near_corner, Some(&lens)));
+        assert!(!at(near_corner, None));
+        let cut = expected_outline(to_working(6.0, 100.0), 12.0);
+        let sampler = DistortionAwareSampler::new(&img, Some(&lens));
+        assert!(!is_outline_in_image(&cut, sampler));
+        assert!(at([13.0, 100.0], None));
+        assert!(!at([11.0, 100.0], None));
     }
 
     #[test]

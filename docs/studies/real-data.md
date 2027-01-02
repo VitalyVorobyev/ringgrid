@@ -72,8 +72,9 @@ None of these can rule out a wrong ID.
    fail the outer estimate (`OuterEstimateNoPolarityCandidates`) within one ring radius of the tile
    border. Re-centring proposals cannot help, because the completion seed is the lattice prediction.
    Loosening the per-ray agreement from 0.75 px to 0.2 R recovers 7 of 37 such cells and creates 3
-   refits that fail the 3 px reprojection gate, so it is not adopted. The open idea is to truncate
-   the radial scan at the border (`ALGO-037`).
+   refits that fail the 3 px reprojection gate, so it is not adopted. Completion now tries the
+   rings that are completely visible and keeps those their neighbours confirm
+   ([ADR-028](../decisions/028-plain-recall-tail.md)); rings that the border cuts stay missing.
 3. **Inner fits on defocused rings.** The remaining failures are mostly `ThetaInconsistent`: rays
    disagree on the inner edge. The blur-aware window of
    [ADR-026](../decisions/026-large-plain-ring-recall.md) handles only an inner edge that blur pulls

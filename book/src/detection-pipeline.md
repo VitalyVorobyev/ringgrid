@@ -72,7 +72,10 @@ already-fitted ring that lies where the homography predicts, then tries a
 conservative fit at the predicted position. Only cells next to the patch are
 tried, and a ring that already has a cell never gets a second one. A completed
 ring must decode to its cell's ID on a cell that has one, and must not decode
-on a cell that has none. Completion gates: `min_arc_coverage` 0.35, `min_fit_confidence` 0.45,
+on a cell that has none. On coded targets a last sweep tries the complete rings
+near the image border, where the edge search leaves the image. Such a ring is
+kept only if at least eight decoded markers around it predict its centre to
+0.7 px. Completion gates: `min_arc_coverage` 0.35, `min_fit_confidence` 0.45,
 `reproj_gate_px` 3.0, `image_margin_px` 10.
 
 **11. Final homography and verify.** The board-to-image homography is refit

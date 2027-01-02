@@ -11,6 +11,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Rings near the image border of coded targets. Completion skipped every cell
+  within about 1.4 ring radii plus 10 px of the border. It now also tries the
+  complete rings there, last, and reports those that at least eight decoded
+  markers around them confirm to 0.7 px. In rendered views with the camera's
+  model, recall within 20 px of the border rises from 0.61 to 0.95 (mild lens)
+  and from 0.41 to 0.93 (strong lens). Plain targets do not change.
 - Rings lost with a lens model or self-undistort. The first pass knows no lens,
   so its geometric check rejected good rings, and they did not seed the second
   pass. Now they do; the second pass checks them with the lens. In rendered

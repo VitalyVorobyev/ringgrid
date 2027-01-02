@@ -183,6 +183,12 @@ const K_SHAPE: f64 = 6.0;
 const UNCONFIRMED_RADIUS: i32 = 3;
 const UNCONFIRMED_MIN_SUPPORT: usize = 8;
 const UNCONFIRMED_MAX_PX: f64 = 2.0;
+/// Limit of the same test for a refit near the image border, which must pass
+/// it ([`drop_unconfirmed_border_refits`]). On one half of the rtv3d tiles,
+/// 1 px let 2 of 77 refits through that were more than 1 px from their
+/// photometric centres, 0.7 px none of 66; on the other half none of 58. In
+/// rendered views with their lens model every correct refit is within 0.35 px.
+const BORDER_REFIT_MAX_PX: f64 = 0.7;
 
 /// Outcome of [`geometric_verify_filter`].
 #[derive(Debug, Default, Clone)]
@@ -529,60 +535,92 @@ fn unconfirmed_outliers(
     target: &TargetLayout,
     rejected: &HashSet<Coord>,
 ) -> HashSet<usize> {
-    // Board position → centre, by cell, of every confirmed marker that may
-    // lend support.
-    let confirmed: HashMap<Coord, ([f64; 2], [f64; 2])> = markers
-        .iter()
-        .filter(|m| code_confirmed(m))
-        .filter_map(|m| {
-            let c = marker_cell_coord(m, target)?;
-            let xy = m.board_xy_mm?;
-            (!rejected.contains(&c)).then_some((c, (xy, m.center)))
-        })
-        .collect();
-    if confirmed.len() < UNCONFIRMED_MIN_SUPPORT {
-        return HashSet::new();
-    }
-    let lattice = target.lattice();
-    let r = UNCONFIRMED_RADIUS;
-    let origin = Coord::new(0, 0);
-    let ball: Vec<Coord> = (-r..=r)
-        .flat_map(|u| (-r..=r).map(move |v| Coord::new(u, v)))
-        .filter(|&d| (1..=r).contains(&lattice.cell_distance(d, origin)))
-        .collect();
-
-    let mut flagged = HashSet::new();
-    let (mut src, mut dst) = (
-        Vec::with_capacity(ball.len()),
-        Vec::with_capacity(ball.len()),
+    let neighbours = ConfirmedNeighbours::new(
+        markers
+            .iter()
+            .filter(|m| marker_cell_coord(m, target).is_some_and(|c| !rejected.contains(&c))),
+        target,
     );
-    for (i, m) in markers.iter().enumerate() {
-        if m.decode.is_some() {
-            continue;
-        }
-        let (Some(c), Some(xy)) = (marker_cell_coord(m, target), m.board_xy_mm) else {
-            continue;
-        };
-        src.clear();
-        dst.clear();
-        for d in &ball {
-            if let Some(&(s, p)) = confirmed.get(&Coord::new(c.u + d.u, c.v + d.v)) {
-                src.push(s);
-                dst.push(p);
-            }
-        }
-        if src.len() < UNCONFIRMED_MIN_SUPPORT {
-            continue;
-        }
-        let Ok(h) = estimate_homography_dlt(&src, &dst) else {
-            continue;
-        };
-        let p = homography_project(&h, xy[0], xy[1]);
-        if (m.center[0] - p[0]).hypot(m.center[1] - p[1]) > UNCONFIRMED_MAX_PX {
-            flagged.insert(i);
-        }
+    markers
+        .iter()
+        .enumerate()
+        .filter(|(_, m)| m.decode.is_none())
+        .filter(|(_, m)| {
+            neighbours
+                .distance_px(m, target)
+                .is_some_and(|d| d > UNCONFIRMED_MAX_PX)
+        })
+        .map(|(i, _)| i)
+        .collect()
+}
+
+/// The code-confirmed markers, which predict where a ring near them must be.
+struct ConfirmedNeighbours {
+    /// Board position and centre by cell.
+    confirmed: HashMap<Coord, ([f64; 2], [f64; 2])>,
+    /// Lattice offsets within [`UNCONFIRMED_RADIUS`] steps, without the origin.
+    ball: Vec<Coord>,
+}
+
+impl ConfirmedNeighbours {
+    fn new<'a>(markers: impl Iterator<Item = &'a MarkerRecord>, target: &TargetLayout) -> Self {
+        let confirmed = markers
+            .filter(|m| code_confirmed(m))
+            .filter_map(|m| Some((marker_cell_coord(m, target)?, (m.board_xy_mm?, m.center))))
+            .collect();
+        let lattice = target.lattice();
+        let r = UNCONFIRMED_RADIUS;
+        let origin = Coord::new(0, 0);
+        let ball = (-r..=r)
+            .flat_map(|u| (-r..=r).map(move |v| Coord::new(u, v)))
+            .filter(|&d| (1..=r).contains(&lattice.cell_distance(d, origin)))
+            .collect();
+        Self { confirmed, ball }
     }
-    flagged
+
+    /// Distance (px) of `m` from where the homography of its confirmed
+    /// neighbours puts its cell; `None` with fewer than
+    /// [`UNCONFIRMED_MIN_SUPPORT`] of them.
+    fn distance_px(&self, m: &MarkerRecord, target: &TargetLayout) -> Option<f64> {
+        let (c, xy) = (marker_cell_coord(m, target)?, m.board_xy_mm?);
+        let (src, dst): (Vec<_>, Vec<_>) = self
+            .ball
+            .iter()
+            .filter_map(|d| {
+                self.confirmed
+                    .get(&Coord::new(c.u + d.u, c.v + d.v))
+                    .copied()
+            })
+            .unzip();
+        if src.len() < UNCONFIRMED_MIN_SUPPORT {
+            return None;
+        }
+        let h = estimate_homography_dlt(&src, &dst).ok()?;
+        let p = homography_project(&h, xy[0], xy[1]);
+        Some((m.center[0] - p[0]).hypot(m.center[1] - p[1]))
+    }
+}
+
+/// Of the refits near the image border, `markers[n_before..]`, keep those that
+/// the code-confirmed markers before them confirm: within
+/// [`BORDER_REFIT_MAX_PX`] of the neighbours' prediction, with at least
+/// [`UNCONFIRMED_MIN_SUPPORT`] neighbours to ask.
+///
+/// Near the border part of the edge sampler leaves the image, and a fit can be
+/// off without its residuals showing it. A decode does not tell either: a ring
+/// 2–3 px off still reads its code.
+pub(super) fn drop_unconfirmed_border_refits(
+    markers: &mut Vec<MarkerRecord>,
+    n_before: usize,
+    target: &TargetLayout,
+) {
+    let refits = markers.split_off(n_before);
+    let neighbours = ConfirmedNeighbours::new(markers.iter(), target);
+    markers.extend(refits.into_iter().filter(|m| {
+        neighbours
+            .distance_px(m, target)
+            .is_some_and(|d| d <= BORDER_REFIT_MAX_PX)
+    }));
 }
 
 /// Axis ratio (minor / major) of the ellipse `h` maps a small circle at board
@@ -1213,5 +1251,36 @@ mod tests {
         let stats = geometric_verify_filter(&mut markers, Some(&h), &board);
         assert_eq!(stats.n_removed_unconfirmed, 0, "{stats:?}");
         assert_eq!(markers.len(), n, "{stats:?}");
+    }
+
+    /// A refit at the image border stays only when decoded neighbours put its
+    /// cell where it lies.
+    #[test]
+    fn border_refits_need_confirmation() {
+        let board = board();
+        let h = affine_h(5.0, 100.0, 100.0);
+        let kept = |off: f64, n_decoded: usize| {
+            let refit = most_interior_id(&board, &h);
+            let (near, _) = distorted_view(&board, |_| false);
+            let mut markers = clean_lattice(&board, &h);
+            let at = markers.iter().position(|m| m.id == Some(refit)).unwrap();
+            let last = markers.len() - 1;
+            markers.swap(at, last);
+            let c = markers[last].center;
+            markers[..last].sort_by(|a, b| {
+                let d = |m: &MarkerRecord| (m.center[0] - c[0]).hypot(m.center[1] - c[1]);
+                d(a).total_cmp(&d(b))
+            });
+            for m in &mut markers[..n_decoded] {
+                m.decode = near.iter().find(|n| n.id == m.id).unwrap().decode.clone();
+            }
+            shift(&mut markers, refit, off);
+            drop_unconfirmed_border_refits(&mut markers, last, &board);
+            markers.len() == last + 1
+        };
+        assert!(kept(0.0, 30));
+        assert!(kept(0.5, 30));
+        assert!(!kept(1.0, 30), "off its neighbours");
+        assert!(!kept(0.0, 7), "too few to ask");
     }
 }

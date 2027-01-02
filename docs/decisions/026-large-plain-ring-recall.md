@@ -34,7 +34,6 @@ unanchored on sheared labels, and adaptive detection chose candidates that repor
   alone 67, both 69–73.
 - Drop the per-ray expected-radius gate when re-sampling: no ring gained, 8 double-size fits.
 - Oriented evidence for the labeller: needs neighbour estimates first; the check afterwards is exact.
-- Completion bounds from the predicted ellipse: only 36 rejected seeds in all views would qualify.
 - The wider inner window for every ring: the hole's blurred profile wins the peak (17 rings lost in one
   tile).
 - Loosen the outer estimate's ray agreement to 0.2 R at the border: recovers 7 of 37 cells, creates 3 bad

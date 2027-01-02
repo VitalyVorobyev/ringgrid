@@ -17,7 +17,7 @@ use image::GrayImage;
 use projective_grid::Coord;
 
 use super::common::{
-    drop_unmappable_markers_with_warning, map_centers_to_image, phase_final_h,
+    complete_at_border, drop_unmappable_markers_with_warning, map_centers_to_image, phase_final_h,
     phase_geometric_verify, sync_marker_board_correspondence_with_logging,
 };
 use super::fallback::{finalize_decode_anchored_fallback, finalize_unlabeled_result};
@@ -231,6 +231,8 @@ fn reanchor_completed(
 /// cells beyond it). Every board cell is a target; one that carries an ID
 /// gives it to its refit.
 ///
+/// The cells near the image border come last ([`complete_at_border`]).
+///
 /// A plain target keeps its own completion, deliberately: an anchored one
 /// (origin dots) only grows, without the pool and without the sweep; an
 /// unanchored one grows in its relative frame. Pool and sweep would change
@@ -288,7 +290,10 @@ fn phase_grid_completion(
     if n_refit > 0 {
         apply_projective_centers(gray, mapper, &mut added[..n_refit], config);
     }
-    let n_added = added.len();
+    if anchored {
+        complete_at_border(gray, h_current, markers, config, mapper);
+    }
+    let n_added = markers.len() - n_before;
     restore_unreportable(markers, unreportable, &config.target);
     n_added
 }

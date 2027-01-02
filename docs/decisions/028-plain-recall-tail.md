@@ -52,5 +52,5 @@ local test; and a homography fitted to every centre leans towards a bad one.
 - **Border rings with a lens model** (720 rendered views): recall within 20 px of the border rises from
   0.61 to 0.95 (mild lens) and from 0.41 to 0.93 (strong), no centre beyond 1 px.
 - **Without a lens model** border refits can tilt the homography of a strongly distorted view, and correct
-  rings on the other side then fail verification (test image: up to 4 of 108). Over 175 such views the
+  rings on the other side then fail verification (test image: up to 5 of 117). Over 175 such views the
   rings still increase slightly.

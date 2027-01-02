@@ -483,8 +483,8 @@ fn split_marker_record(record: MarkerRecord) -> (DetectedMarker, MarkerDiagnosti
     (marker, diagnostics)
 }
 
-/// Build pass-2 seed proposals from every ring pass 1 found, those that failed
-/// its geometric verification included. Only positions are handed over: pass 2
+/// Build pass-2 seed proposals from the rings pass 1 reported and those that
+/// failed its geometric verification. Only positions are handed over: pass 2
 /// fits, decodes, labels and verifies them anew, in the lens's frame.
 ///
 /// Ordering is deterministic and confidence-ranked:

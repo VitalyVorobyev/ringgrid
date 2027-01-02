@@ -532,7 +532,7 @@ dependencies = [
 
 [[package]]
 name = "ringgrid"
-version = "0.21.0"
+version = "0.21.1"
 dependencies = [
  "image",
  "nalgebra",
@@ -549,7 +549,7 @@ dependencies = [
 
 [[package]]
 name = "ringgrid-c"
-version = "0.21.0"
+version = "0.21.1"
 dependencies = [
  "image",
  "ringgrid",

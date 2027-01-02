@@ -9,29 +9,34 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.21.1] - 2027-01-02
+
+Detection fixes. Nothing to change in your code: the API, the configuration, and
+the target, lens and result JSON are those of 0.21.0. Detection results do
+change, mostly by rings that were missing before. If you calibrated with
+`Photometric` centres and a lens model, calibrate again.
+
 ### Fixed
 
-- Rings near the image border of coded targets. Completion skipped every cell
-  within about 1.4 ring radii plus 10 px of the border. It now also tries the
-  complete rings there, last, and reports those that at least eight decoded
-  markers around them confirm to 0.7 px. In rendered views with the camera's
-  model, recall within 20 px of the border rises from 0.61 to 0.95 (mild lens)
-  and from 0.41 to 0.93 (strong lens). Plain targets do not change.
-- Rings lost with a lens model or self-undistort. The first pass knows no lens,
-  so its geometric check rejected good rings, and they did not seed the second
-  pass. Now they do; the second pass checks them with the lens. In rendered
-  views with the camera's model, recall rises from 0.86 to 0.94 (strong lens) and
-  from 0.94 to 0.97 (mild lens). `Photometric` was not affected.
-- Centres 2–3 px off on rings with the right ID. From a start a few pixels off,
-  the outer ellipse could follow the ring's edge on one side and the code band on
-  the other. Such a fit is now repaired from the image, or the ring is not
-  reported.
-- `Photometric` centres with a lens model or self-undistort follow the bend of
-  the lens across the marker. Before, they were pulled towards the image centre
-  by an amount that grew with the squared ring size: 0.014 px on average for
-  rings of 20 px radius under a strong lens (k1 = −0.35), now below 0.001 px. A
-  calibration hid the error in its residuals while its rays were off by 0.04 px.
-  Results without a lens model do not change.
+- **Photometric centres with a lens model or self-undistort** were pulled towards
+  the image centre: by 0.014 px on average for rings of 20 px radius under a
+  strong lens (k1 = −0.35), growing with the squared ring size. Now the average is
+  below 0.001 px. A calibration hid the error: its residuals looked normal while
+  its rays were off by 0.04 px.
+- **Centres 2–3 px off on rings with the right ID.** The outer ellipse could
+  follow the ring's edge on one side and the code band on the other. Such a fit is
+  now repaired from the image, or the ring is not reported.
+- **Rings missing with a lens model or self-undistort.** Good rings that only the
+  lens explains were dropped before the lens was applied. In rendered views with
+  the camera's model, recall rises from 0.94 to 0.97 (mild lens) and from 0.86 to
+  0.94 (strong lens). `Photometric` was not affected.
+- **Rings missing near the image border of coded targets.** Complete rings there
+  are now tried too, and reported when at least eight decoded markers around them
+  confirm their position to 0.7 px. Together with the previous fix, recall within
+  20 px of the border rises from 0.41 to 0.95 (mild lens) and from 0.25 to 0.93
+  (strong lens) in the same views. Plain targets do not gain from this one. In a
+  strongly distorted image detected without a lens model, a few rings elsewhere
+  can be lost for those gained at the border.
 
 ## [0.21.0] - 2026-12-30
 

@@ -70,8 +70,13 @@ fn view(radial_lambda: f64, seed: u64) -> (TargetLayout, Scene) {
     (target, render(&board, &spec))
 }
 
-fn detector(target: &TargetLayout) -> Detector {
-    let scale = ScaleMode::Fixed(MarkerScalePrior::new(22.0, 64.0));
+/// Rings are 32 px wide, and one proposal pass covers diameters of 2:1.
+const PRIOR: [f32; 2] = [22.0, 44.0];
+/// With this prior proposals miss many rings, so completion must find them.
+const WIDE_PRIOR: [f32; 2] = [22.0, 64.0];
+
+fn detector(target: &TargetLayout, [min, max]: [f32; 2]) -> Detector {
+    let scale = ScaleMode::Fixed(MarkerScalePrior::new(min, max));
     Detector::with_config(DetectConfig::from_target(target.clone()).with_scale(scale))
 }
 
@@ -91,7 +96,9 @@ fn complete_rings_at_the_border_are_found() {
     let tallies: Vec<Tally> = (1..=4)
         .map(|seed| {
             let (target, scene) = view(0.0, seed);
-            let result = detector(&target).detect(&scene.image).expect("detect");
+            let result = detector(&target, WIDE_PRIOR)
+                .detect(&scene.image)
+                .expect("detect");
             tally(&scene, &target, &result)
         })
         .collect();
@@ -99,22 +106,20 @@ fn complete_rings_at_the_border_are_found() {
 }
 
 /// The bounds are those of the image, not of the undistorted frame, which
-/// reaches beyond it under barrel distortion. The share is lower than without
-/// a lens, and falls further for a stronger one: a refit needs labelled rings
-/// nearby that are not refits, and there are fewer of them at the border.
+/// reaches far beyond it under this barrel distortion.
 #[test]
 fn complete_rings_at_the_border_are_found_with_a_lens_model() {
     let tallies: Vec<Tally> = (1..=4)
         .map(|seed| {
-            let (target, scene) = view(-0.08, seed);
+            let (target, scene) = view(-0.2, seed);
             let lens = scene.distortion.expect("lens");
             let [cx, cy] = lens.center;
             let mapper = DivisionModel::new(lens.lambda / (lens.scale * lens.scale), cx, cy);
-            let result = detector(&target)
+            let result = detector(&target, PRIOR)
                 .detect_with_mapper(&scene.image, &mapper)
                 .expect("detect");
             tally(&scene, &target, &result)
         })
         .collect();
-    check("lens model", &tallies, 0.75);
+    check("lens model", &tallies, 0.9);
 }

@@ -14,7 +14,7 @@ use crate::pipeline::time_compat::{Instant, duration_ms};
 
 use image::GrayImage;
 
-use super::common::phase_final_h;
+use super::common::{complete_at_border, phase_final_h};
 use super::common::{
     drop_unmappable_markers_with_warning, map_centers_to_image, phase_geometric_verify,
     sync_marker_board_correspondence_with_logging,
@@ -217,7 +217,6 @@ pub(super) fn finalize_decode_anchored_fallback(
         mapper,
     );
     let completion_elapsed = completion_start.elapsed();
-    let markers_after_completion = final_markers.len();
     if final_markers.len() > n_before_completion {
         apply_projective_centers(
             gray,
@@ -226,6 +225,8 @@ pub(super) fn finalize_decode_anchored_fallback(
             config,
         );
     }
+    complete_at_border(gray, &h_current, &mut final_markers, config, mapper);
+    let markers_after_completion = final_markers.len();
 
     apply_marker_fixup(
         gray,

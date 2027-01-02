@@ -3,13 +3,16 @@
 use crate::detector::MarkerRecord;
 use crate::homography::{RansacStats, homography_project};
 use crate::pipeline::geometric_verify::{
-    GeometricVerifyStats, annotate_h_reproj_err_px, geometric_verify_filter, local_pitch_px,
+    GeometricVerifyStats, annotate_h_reproj_err_px, drop_unconfirmed_border_refits,
+    geometric_verify_filter, local_pitch_px,
 };
 use crate::pipeline::{
-    BoardFrameKind, DetectConfig, compute_h_stats, mean_reproj_error_px, refit_homography,
+    BoardFrameKind, CompletionScope, DetectConfig, apply_projective_centers, complete_with_h,
+    compute_h_stats, mean_reproj_error_px, refit_homography,
 };
 use crate::pixelmap::PixelMapper;
 use crate::target::TargetLayout;
+use image::GrayImage;
 use projective_grid::Coord;
 
 /// Run the geometric verification gate, or — when it is disabled — only annotate
@@ -31,6 +34,33 @@ pub(super) fn phase_geometric_verify(
         annotate_h_reproj_err_px(markers, final_h);
         GeometricVerifyStats::default()
     }
+}
+
+/// Complete the cells near the image border, once every other cell is settled
+/// and corrected, and keep the refits that decoded neighbours confirm. A board
+/// without codes has nothing that could confirm one and is left alone.
+pub(super) fn complete_at_border(
+    gray: &GrayImage,
+    h: &nalgebra::Matrix3<f64>,
+    markers: &mut Vec<MarkerRecord>,
+    config: &DetectConfig,
+    mapper: Option<&dyn PixelMapper>,
+) {
+    if !config.target.is_coded() {
+        return;
+    }
+    let n_before = markers.len();
+    complete_with_h(
+        gray,
+        h,
+        markers,
+        &mut Vec::new(),
+        config,
+        CompletionScope::Border,
+        mapper,
+    );
+    apply_projective_centers(gray, mapper, &mut markers[n_before..], config);
+    drop_unconfirmed_border_refits(markers, n_before, &config.target);
 }
 
 /// Whether the refit `h_new` puts most rings the detection labeled itself

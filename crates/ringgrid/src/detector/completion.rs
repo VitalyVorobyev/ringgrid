@@ -22,6 +22,7 @@ use super::{
     fit_outer_candidate_from_prior_for_completion,
     marker_build::{fit_support_score, marker_from_outer_fit},
     median_neighbor_outer_radius_px,
+    outer_fit::max_outer_edge_radius_px,
 };
 
 #[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
@@ -196,6 +197,12 @@ pub(crate) enum CompletionScope {
     /// neighbouring ring (synthetic plain rect, 12 px rings at 30° tilt: 327
     /// refits one column off, which the final homography then absorbed).
     BoardPatch,
+    /// Board anchored by decoded IDs: the cells whose rings are completely
+    /// visible but too near the image border for the other scopes, whose edge
+    /// sampler must fit into the image's pixel range. Swept once, last, so
+    /// that a refit here cannot shift the seed of any other; the caller keeps
+    /// only what the decoded neighbours confirm.
+    Border,
     /// Unanchored plain labeling: grow the labeled patch in the relative
     /// assignment frame, like [`BoardPatch`](Self::BoardPatch). The grid labeler may
     /// recover only an interior core (hex boundary cells in particular), and
@@ -210,7 +217,7 @@ impl CompletionScope {
     /// relative assignment frame. `None` for a coordinate off the board.
     fn cell_xy(self, target: &TargetLayout, coord: Coord) -> Option<[f64; 2]> {
         match self {
-            Self::Board | Self::BoardPatch => target
+            Self::Board | Self::BoardPatch | Self::Border => target
                 .lattice_cell_xy_mm(coord)
                 .map(|xy| [f64::from(xy[0]), f64::from(xy[1])]),
             Self::Relative => Some(crate::pipeline::frame_xy_mm(target, coord)),
@@ -221,7 +228,7 @@ impl CompletionScope {
     /// (if it carries one); anywhere in the relative frame, without.
     fn cell(self, target: &TargetLayout, coord: Coord) -> Option<CompletionCell> {
         match self {
-            Self::Board | Self::BoardPatch => {
+            Self::Board | Self::BoardPatch | Self::Border => {
                 target.lattice_cell_xy_mm(coord).map(|_| CompletionCell {
                     coord,
                     id: target.lattice_id_of(coord),
@@ -240,7 +247,7 @@ impl CompletionScope {
         present: &HashSet<Coord>,
     ) -> Option<Vec<CompletionCell>> {
         match self {
-            Self::Board => Some(
+            Self::Board | Self::Border => Some(
                 target
                     .cells()
                     .iter()
@@ -265,7 +272,7 @@ impl CompletionScope {
     /// The board-cell sweep has a fixed candidate set, so one pass covers it.
     fn max_rounds(self) -> usize {
         match self {
-            Self::Board => 1,
+            Self::Board | Self::Border => 1,
             Self::BoardPatch | Self::Relative => MAX_GROWTH_ROUNDS,
         }
     }
@@ -283,7 +290,24 @@ impl CompletionScope {
     /// by the anchor), as on plain targets, where the gate cost a third of the
     /// distorted-view recall.
     fn needs_local_support(self, cell: CompletionCell) -> bool {
-        self == Self::Board || cell.id.is_some()
+        matches!(self, Self::Board | Self::Border) || cell.id.is_some()
+    }
+
+    /// Whether this scope tries a ring of `r_expected` px expected at `seed`.
+    fn covers(
+        self,
+        seed: [f64; 2],
+        r_expected: f32,
+        margin: f32,
+        sampler: DistortionAwareSampler<'_>,
+    ) -> bool {
+        let interior = is_sampler_in_range(seed, r_expected, margin, sampler.image_size());
+        if self != Self::Border {
+            return interior;
+        }
+        !interior
+            && is_center_in_bounds(seed, margin, sampler)
+            && is_outline_in_image(&expected_outline(seed, r_expected), sampler)
     }
 }
 
@@ -666,6 +690,14 @@ fn assemble_completion_marker(
     }
 }
 
+/// Whether the edge sampler of a ring expected at `seed` stays, with `margin`
+/// pixels to spare, within the image's pixel range (in the working frame).
+fn is_sampler_in_range(seed: [f64; 2], r_expected: f32, margin: f32, (w, h): (u32, u32)) -> bool {
+    let reach = f64::from(max_outer_edge_radius_px(r_expected)) + f64::from(margin);
+    (reach..f64::from(w) - reach).contains(&seed[0])
+        && (reach..f64::from(h) - reach).contains(&seed[1])
+}
+
 /// Whether the working-frame point `center` is at least `margin` pixels away
 /// from every edge of the image (in image coordinates).
 fn is_center_in_bounds(center: [f64; 2], margin: f32, sampler: DistortionAwareSampler<'_>) -> bool {
@@ -734,10 +766,6 @@ fn try_complete_marker(
             return None;
         }
     };
-    if !is_outline_in_image(&cand.outer, DistortionAwareSampler::new(gray, mapper)) {
-        stats.n_failed_gate += 1;
-        return None;
-    }
 
     let quality = match evaluate_completion_candidate(
         target_cell,
@@ -845,12 +873,8 @@ pub(crate) fn complete_with_h(
                 added_this_round += 1;
                 continue;
             }
-            // Only rings that are completely visible: the lattice says where
-            // to look, not where the hidden part of a cut ring is.
             let r_expected = expected_outer_radius_px(seed, markers, config);
-            if !is_center_in_bounds(seed, params.image_margin_px, sampler)
-                || !is_outline_in_image(&expected_outline(seed, r_expected), sampler)
-            {
+            if !scope.covers(seed, r_expected, params.image_margin_px, sampler) {
                 continue;
             }
             if scope.needs_local_support(cell)
@@ -875,6 +899,16 @@ pub(crate) fn complete_with_h(
             else {
                 continue;
             };
+            // The border cuts the fitted ring: its hidden part is a guess.
+            if scope == CompletionScope::Border
+                && !marker
+                    .ellipse_outer
+                    .as_ref()
+                    .is_some_and(|e| is_outline_in_image(e, sampler))
+            {
+                stats.n_failed_gate += 1;
+                continue;
+            }
             if ring_is_labeled(marker.center, f64::from(r_expected), markers) {
                 stats.n_ring_taken += 1;
                 continue;

@@ -55,6 +55,7 @@ C1 and C2 are the paper, C5 a side result. C3 and C4 stay out of it.
 | [e08](experiments/e08-replication/README.md) | Does e06 survive a second implementation? | settled |
 | [e09](experiments/e09-baselines/README.md) | Are rays from rings better than from discs, ChArUco and PuzzleBoard? | diagnostic |
 | [e10](experiments/e10-self-check/README.md) | Can a calibration find the bias of its own detector, without the truth? | diagnostic |
+| [e11](experiments/e11-camera-models/README.md) | Does the hiding of a bias depend on the camera model? | planned |
 
 ## Dropped, and why
 

@@ -1,0 +1,505 @@
+lens,cond,points_of,arm,quantity,difference,low,high
+mild,sharp,common,"R0 rings, projective",centre,0.00017978,0.00014123,0.00019581
+mild,sharp,common,"R0 rings, projective",radial,-0.00046443,-0.00054025,-0.00043858
+mild,sharp,common,"R0 rings, projective",reproj,2.9058e-05,2.4651e-05,4.9646e-05
+mild,sharp,common,"R0 rings, projective",ray,0.013894,0.012851,0.015787
+mild,sharp,common,"R0 rings, projective",ray_p95,0.0179,0.016546,0.020542
+mild,sharp,common,"R0 rings, projective",df,-0.046627,-0.05047,-0.04295
+mild,sharp,common,"R0 rings, projective",ray_trim,0.014655,0.013149,0.015787
+mild,sharp,common,"R2 rings, photometric + lens",centre,-0.0002884,-0.00035806,-9.5164e-05
+mild,sharp,common,"R2 rings, photometric + lens",radial,-0.0040709,-0.0042472,-0.003904
+mild,sharp,common,"R2 rings, photometric + lens",reproj,-0.0018929,-0.0019129,-0.0018666
+mild,sharp,common,"R2 rings, photometric + lens",ray,0.0090729,0.0082052,0.009832
+mild,sharp,common,"R2 rings, photometric + lens",ray_p95,0.011988,0.011172,0.013584
+mild,sharp,common,"R2 rings, photometric + lens",df,0.032923,0.030253,0.037508
+mild,sharp,common,"R2 rings, photometric + lens",ray_trim,0.0093538,0.008718,0.0098871
+mild,sharp,common,"R3 rings, photometric + lens, repaired",centre,-0.0019591,-0.0019837,-0.0019316
+mild,sharp,common,"R3 rings, photometric + lens, repaired",radial,-0.00043677,-0.00052214,-0.00038357
+mild,sharp,common,"R3 rings, photometric + lens, repaired",reproj,-0.0019077,-0.0019269,-0.0018799
+mild,sharp,common,"R3 rings, photometric + lens, repaired",ray,-0.0008079,-0.0012179,8.2136e-05
+mild,sharp,common,"R3 rings, photometric + lens, repaired",ray_p95,-0.0011549,-0.0018263,0.00011203
+mild,sharp,common,"R3 rings, photometric + lens, repaired",df,0.0022274,-0.0020324,0.0041074
+mild,sharp,common,"R3 rings, photometric + lens, repaired",ray_trim,-0.00036061,-0.0010379,0.00010562
+mild,sharp,common,"D1 discs, centroid",centre,0.11051,0.10742,0.11957
+mild,sharp,common,"D1 discs, centroid",radial,-0.0036279,-0.010895,0.0007662
+mild,sharp,common,"D1 discs, centroid",reproj,0.004669,0.0046056,0.0047885
+mild,sharp,common,"D1 discs, centroid",ray,0.080874,0.076116,0.091818
+mild,sharp,common,"D1 discs, centroid",ray_p95,0.10779,0.10098,0.12293
+mild,sharp,common,"D1 discs, centroid",df,-0.2501,-0.2864,-0.23993
+mild,sharp,common,"D1 discs, centroid",ray_trim,0.081301,0.078433,0.091818
+mild,sharp,common,"D2 discs, exact model",centre,0.0044141,0.0043163,0.0044821
+mild,sharp,common,"D2 discs, exact model",radial,-0.00051782,-0.00060701,-0.00044351
+mild,sharp,common,"D2 discs, exact model",reproj,0.0044444,0.0043526,0.004521
+mild,sharp,common,"D2 discs, exact model",ray,-0.00046851,-0.0013035,0.0023312
+mild,sharp,common,"D2 discs, exact model",ray_p95,-0.00071019,-0.0015697,0.0030983
+mild,sharp,common,"D2 discs, exact model",df,0.00063952,-0.0073023,0.0056052
+mild,sharp,common,"D2 discs, exact model",ray_trim,0.00060294,-0.0012195,0.0023312
+mild,sharp,common,C1 ChArUco,centre,0.017352,0.017256,0.0178
+mild,sharp,common,C1 ChArUco,radial,-0.000475,-0.0006332,-0.00024592
+mild,sharp,common,C1 ChArUco,reproj,0.017332,0.017239,0.017767
+mild,sharp,common,C1 ChArUco,ray,0.00069212,-0.00048142,0.0044412
+mild,sharp,common,C1 ChArUco,ray_p95,0.0016089,2.9749e-05,0.0073549
+mild,sharp,common,C1 ChArUco,df,0.00092489,-0.0037417,0.015968
+mild,sharp,common,C1 ChArUco,ray_trim,0.0014043,-0.00040052,0.0044412
+mild,sharp,common,"C2 ChArUco, joint refiner",centre,0.0033718,0.0029852,0.0036895
+mild,sharp,common,"C2 ChArUco, joint refiner",radial,-0.0074134,-0.0077222,-0.0071161
+mild,sharp,common,"C2 ChArUco, joint refiner",reproj,-0.00087343,-0.0009313,-0.00079987
+mild,sharp,common,"C2 ChArUco, joint refiner",ray,0.015422,0.013967,0.016146
+mild,sharp,common,"C2 ChArUco, joint refiner",ray_p95,0.021453,0.018973,0.021989
+mild,sharp,common,"C2 ChArUco, joint refiner",df,0.052329,0.04915,0.057944
+mild,sharp,common,"C2 ChArUco, joint refiner",ray_trim,0.015628,0.014341,0.016549
+mild,sharp,common,P1 PuzzleBoard,centre,0.017353,0.017255,0.017788
+mild,sharp,common,P1 PuzzleBoard,radial,-0.00047511,-0.00063419,-0.00025545
+mild,sharp,common,P1 PuzzleBoard,reproj,0.017332,0.017239,0.017764
+mild,sharp,common,P1 PuzzleBoard,ray,0.00069343,-0.00048743,0.0044345
+mild,sharp,common,P1 PuzzleBoard,ray_p95,0.0016094,-0.00032089,0.0073518
+mild,sharp,common,P1 PuzzleBoard,df,0.00092492,-0.0037395,0.015915
+mild,sharp,common,P1 PuzzleBoard,ray_trim,0.0014014,-0.00038332,0.0044345
+mild,sharp,common,"P2 PuzzleBoard, joint refiner",centre,0.0027295,0.0025566,0.0028836
+mild,sharp,common,"P2 PuzzleBoard, joint refiner",radial,-0.0053513,-0.0055146,-0.0051519
+mild,sharp,common,"P2 PuzzleBoard, joint refiner",reproj,0.00084284,0.00079346,0.00085535
+mild,sharp,common,"P2 PuzzleBoard, joint refiner",ray,0.010364,0.0090329,0.011333
+mild,sharp,common,"P2 PuzzleBoard, joint refiner",ray_p95,0.014361,0.01244,0.015763
+mild,sharp,common,"P2 PuzzleBoard, joint refiner",df,0.037842,0.033185,0.045036
+mild,sharp,common,"P2 PuzzleBoard, joint refiner",ray_trim,0.010685,0.009786,0.011691
+mild,defocus,common,"R0 rings, projective",centre,5.3772e-05,2.6737e-05,8.691e-05
+mild,defocus,common,"R0 rings, projective",radial,-0.00059618,-0.00068737,-0.00052802
+mild,defocus,common,"R0 rings, projective",reproj,-2.7099e-06,-2.3167e-05,3.6033e-05
+mild,defocus,common,"R0 rings, projective",ray,0.013621,0.012986,0.015106
+mild,defocus,common,"R0 rings, projective",ray_p95,0.01754,0.016493,0.019562
+mild,defocus,common,"R0 rings, projective",df,-0.042637,-0.047853,-0.041287
+mild,defocus,common,"R0 rings, projective",ray_trim,0.013475,0.013078,0.015155
+mild,defocus,common,"R2 rings, photometric + lens",centre,-0.0014789,-0.0017251,-0.0012807
+mild,defocus,common,"R2 rings, photometric + lens",radial,-0.0044493,-0.0047091,-0.0043388
+mild,defocus,common,"R2 rings, photometric + lens",reproj,-0.0025157,-0.0025907,-0.0023402
+mild,defocus,common,"R2 rings, photometric + lens",ray,0.0036181,0.002656,0.0050162
+mild,defocus,common,"R2 rings, photometric + lens",ray_p95,0.005668,0.0035456,0.0069477
+mild,defocus,common,"R2 rings, photometric + lens",df,0.060516,0.054743,0.063998
+mild,defocus,common,"R2 rings, photometric + lens",ray_trim,0.0037314,0.0027715,0.0049867
+mild,defocus,common,"R3 rings, photometric + lens, repaired",centre,-0.0027934,-0.002934,-0.0025666
+mild,defocus,common,"R3 rings, photometric + lens, repaired",radial,-0.00083798,-0.00098357,-0.00075311
+mild,defocus,common,"R3 rings, photometric + lens, repaired",reproj,-0.0025311,-0.0026038,-0.0023525
+mild,defocus,common,"R3 rings, photometric + lens, repaired",ray,-0.006207,-0.0079,-0.0055038
+mild,defocus,common,"R3 rings, photometric + lens, repaired",ray_p95,-0.0084537,-0.010311,-0.007716
+mild,defocus,common,"R3 rings, photometric + lens, repaired",df,0.02822,0.023675,0.033547
+mild,defocus,common,"R3 rings, photometric + lens, repaired",ray_trim,-0.0063302,-0.0075267,-0.0054067
+mild,defocus,common,"D1 discs, centroid",centre,0.10862,0.10505,0.11679
+mild,defocus,common,"D1 discs, centroid",radial,-0.0056216,-0.012797,-5.8575e-05
+mild,defocus,common,"D1 discs, centroid",reproj,0.0031246,0.002868,0.0034124
+mild,defocus,common,"D1 discs, centroid",ray,0.078059,0.075623,0.085501
+mild,defocus,common,"D1 discs, centroid",ray_p95,0.10374,0.10038,0.11432
+mild,defocus,common,"D1 discs, centroid",df,-0.24091,-0.26358,-0.23355
+mild,defocus,common,"D1 discs, centroid",ray_trim,0.077817,0.075555,0.085389
+mild,defocus,common,"D2 discs, exact model",centre,0.0026747,0.0024002,0.0030423
+mild,defocus,common,"D2 discs, exact model",radial,-0.00076999,-0.00085452,-0.00074251
+mild,defocus,common,"D2 discs, exact model",reproj,0.0028816,0.0026225,0.0032133
+mild,defocus,common,"D2 discs, exact model",ray,-0.003333,-0.0048008,-0.0012212
+mild,defocus,common,"D2 discs, exact model",ray_p95,-0.0041831,-0.0060242,-0.0021832
+mild,defocus,common,"D2 discs, exact model",df,0.010386,0.0037463,0.016077
+mild,defocus,common,"D2 discs, exact model",ray_trim,-0.0033534,-0.0047986,-0.0013794
+mild,defocus,common,C1 ChArUco,centre,0.023622,0.022641,0.02556
+mild,defocus,common,C1 ChArUco,radial,-0.00078002,-0.00094623,-0.0006148
+mild,defocus,common,C1 ChArUco,reproj,0.023715,0.022743,0.025711
+mild,defocus,common,C1 ChArUco,ray,-0.00043809,-0.0036332,0.001431
+mild,defocus,common,C1 ChArUco,ray_p95,-0.00050191,-0.0046381,0.0027319
+mild,defocus,common,C1 ChArUco,df,0.0014878,-0.0056737,0.012068
+mild,defocus,common,C1 ChArUco,ray_trim,-0.00012022,-0.0039227,0.0012325
+mild,defocus,common,"C2 ChArUco, joint refiner",centre,0.0012417,0.00090383,0.0019046
+mild,defocus,common,"C2 ChArUco, joint refiner",radial,-0.007616,-0.0080163,-0.0072704
+mild,defocus,common,"C2 ChArUco, joint refiner",reproj,-0.0018505,-0.0020719,-0.0016816
+mild,defocus,common,"C2 ChArUco, joint refiner",ray,0.001813,-8.3116e-05,0.0055235
+mild,defocus,common,"C2 ChArUco, joint refiner",ray_p95,0.0024186,0.0005318,0.0082736
+mild,defocus,common,"C2 ChArUco, joint refiner",df,0.052788,0.049585,0.056825
+mild,defocus,common,"C2 ChArUco, joint refiner",ray_trim,0.0019983,-0.00028295,0.0056755
+mild,defocus,common,P1 PuzzleBoard,centre,0.023609,0.022394,0.025245
+mild,defocus,common,P1 PuzzleBoard,radial,-0.00078078,-0.00095667,-0.00058783
+mild,defocus,common,P1 PuzzleBoard,reproj,0.023702,0.022511,0.025401
+mild,defocus,common,P1 PuzzleBoard,ray,-0.0005665,-0.0035595,0.0010706
+mild,defocus,common,P1 PuzzleBoard,ray_p95,-0.00058965,-0.0043869,0.002723
+mild,defocus,common,P1 PuzzleBoard,df,0.0017592,-0.0017933,0.011933
+mild,defocus,common,P1 PuzzleBoard,ray_trim,-0.00017044,-0.0037219,0.0013646
+mild,defocus,common,"P2 PuzzleBoard, joint refiner",centre,0.0021081,0.0019636,0.0023579
+mild,defocus,common,"P2 PuzzleBoard, joint refiner",radial,-0.0054697,-0.0057362,-0.0052705
+mild,defocus,common,"P2 PuzzleBoard, joint refiner",reproj,0.0010583,0.00079112,0.001267
+mild,defocus,common,"P2 PuzzleBoard, joint refiner",ray,-0.0029482,-0.0042249,-2.4738e-05
+mild,defocus,common,"P2 PuzzleBoard, joint refiner",ray_p95,-0.0041387,-0.0055624,0.000237
+mild,defocus,common,"P2 PuzzleBoard, joint refiner",df,0.037,0.035416,0.043757
+mild,defocus,common,"P2 PuzzleBoard, joint refiner",ray_trim,-0.0027794,-0.0044148,0.00022978
+strong,sharp,common,"R0 rings, projective",centre,0.0036925,0.0029538,0.015715
+strong,sharp,common,"R0 rings, projective",radial,-0.0061132,-0.0065437,-0.0057034
+strong,sharp,common,"R0 rings, projective",reproj,0.00018822,0.0001111,0.013248
+strong,sharp,common,"R0 rings, projective",ray,0.040251,0.037613,0.044032
+strong,sharp,common,"R0 rings, projective",ray_p95,0.062348,0.056631,0.066358
+strong,sharp,common,"R0 rings, projective",df,-0.08103,-0.091806,-0.071759
+strong,sharp,common,"R0 rings, projective",ray_trim,0.042577,0.039095,0.044317
+strong,sharp,common,"R2 rings, photometric + lens",centre,0.010031,0.0088512,0.010775
+strong,sharp,common,"R2 rings, photometric + lens",radial,-0.014405,-0.01505,-0.013464
+strong,sharp,common,"R2 rings, photometric + lens",reproj,-0.0017195,-0.001769,-0.0016892
+strong,sharp,common,"R2 rings, photometric + lens",ray,0.041171,0.039032,0.045535
+strong,sharp,common,"R2 rings, photometric + lens",ray_p95,0.056053,0.053311,0.061669
+strong,sharp,common,"R2 rings, photometric + lens",df,0.13619,0.13069,0.14324
+strong,sharp,common,"R2 rings, photometric + lens",ray_trim,0.041171,0.039032,0.045535
+strong,sharp,common,"R3 rings, photometric + lens, repaired",centre,-0.0020648,-0.0020833,-0.002033
+strong,sharp,common,"R3 rings, photometric + lens, repaired",radial,-0.0009559,-0.0010275,-0.00086487
+strong,sharp,common,"R3 rings, photometric + lens, repaired",reproj,-0.0019013,-0.0019326,-0.0018744
+strong,sharp,common,"R3 rings, photometric + lens, repaired",ray,-0.00086639,-0.0019014,-0.00049079
+strong,sharp,common,"R3 rings, photometric + lens, repaired",ray_p95,-0.0016982,-0.0026365,-0.00083764
+strong,sharp,common,"R3 rings, photometric + lens, repaired",df,0.004977,0.0029836,0.0085484
+strong,sharp,common,"R3 rings, photometric + lens, repaired",ray_trim,-0.00086639,-0.0019014,-0.00049079
+strong,sharp,common,"D1 discs, centroid",centre,0.12385,0.11676,0.13155
+strong,sharp,common,"D1 discs, centroid",radial,-0.067612,-0.078672,-0.064389
+strong,sharp,common,"D1 discs, centroid",reproj,0.0057457,0.0056281,0.0060196
+strong,sharp,common,"D1 discs, centroid",ray,0.069124,0.063858,0.071235
+strong,sharp,common,"D1 discs, centroid",ray_p95,0.11371,0.10846,0.11758
+strong,sharp,common,"D1 discs, centroid",df,0.19543,0.18629,0.20117
+strong,sharp,common,"D1 discs, centroid",ray_trim,0.069124,0.063858,0.071235
+strong,sharp,common,"D2 discs, exact model",centre,0.0042557,0.0041814,0.0043376
+strong,sharp,common,"D2 discs, exact model",radial,-0.0011074,-0.0011663,-0.0010338
+strong,sharp,common,"D2 discs, exact model",reproj,0.0043741,0.0043178,0.0044693
+strong,sharp,common,"D2 discs, exact model",ray,0.00020969,-0.00082181,0.00086724
+strong,sharp,common,"D2 discs, exact model",ray_p95,0.00034015,-0.00092714,0.0015886
+strong,sharp,common,"D2 discs, exact model",df,0.0033735,-0.00020389,0.0078022
+strong,sharp,common,"D2 discs, exact model",ray_trim,0.00020969,-0.00082181,0.00086724
+strong,sharp,common,C1 ChArUco,centre,0.017316,0.017052,0.017532
+strong,sharp,common,C1 ChArUco,radial,-0.0016733,-0.0018142,-0.0015405
+strong,sharp,common,C1 ChArUco,reproj,0.017385,0.017133,0.017605
+strong,sharp,common,C1 ChArUco,ray,0.0019705,0.0003772,0.0026573
+strong,sharp,common,C1 ChArUco,ray_p95,0.0039077,0.00099833,0.0054841
+strong,sharp,common,C1 ChArUco,df,0.0017691,-0.003176,0.011201
+strong,sharp,common,C1 ChArUco,ray_trim,0.0019705,0.0003772,0.0026573
+strong,sharp,common,"C2 ChArUco, joint refiner",centre,0.023651,0.021473,0.024974
+strong,sharp,common,"C2 ChArUco, joint refiner",radial,-0.025846,-0.0269,-0.02399
+strong,sharp,common,"C2 ChArUco, joint refiner",reproj,0.0030603,0.0025109,0.0033297
+strong,sharp,common,"C2 ChArUco, joint refiner",ray,0.066145,0.062736,0.068902
+strong,sharp,common,"C2 ChArUco, joint refiner",ray_p95,0.092016,0.088551,0.095449
+strong,sharp,common,"C2 ChArUco, joint refiner",df,0.20482,0.19887,0.21276
+strong,sharp,common,"C2 ChArUco, joint refiner",ray_trim,0.066145,0.062726,0.068561
+strong,sharp,common,P1 PuzzleBoard,centre,0.017315,0.017052,0.017532
+strong,sharp,common,P1 PuzzleBoard,radial,-0.0016741,-0.0018146,-0.0015403
+strong,sharp,common,P1 PuzzleBoard,reproj,0.017384,0.017133,0.017605
+strong,sharp,common,P1 PuzzleBoard,ray,0.001972,0.00038472,0.0026707
+strong,sharp,common,P1 PuzzleBoard,ray_p95,0.0039232,0.0010186,0.0055068
+strong,sharp,common,P1 PuzzleBoard,df,0.0017259,-0.003145,0.011229
+strong,sharp,common,P1 PuzzleBoard,ray_trim,0.001972,0.00038472,0.0026707
+strong,sharp,common,"P2 PuzzleBoard, joint refiner",centre,0.015532,0.014092,0.016508
+strong,sharp,common,"P2 PuzzleBoard, joint refiner",radial,-0.018362,-0.019047,-0.017069
+strong,sharp,common,"P2 PuzzleBoard, joint refiner",reproj,0.0025039,0.0023395,0.0026751
+strong,sharp,common,"P2 PuzzleBoard, joint refiner",ray,0.045608,0.041994,0.049397
+strong,sharp,common,"P2 PuzzleBoard, joint refiner",ray_p95,0.063831,0.057874,0.068483
+strong,sharp,common,"P2 PuzzleBoard, joint refiner",df,0.14567,0.13845,0.1569
+strong,sharp,common,"P2 PuzzleBoard, joint refiner",ray_trim,0.045608,0.041994,0.049397
+strong,defocus,common,"R0 rings, projective",centre,0.0026263,0.0021082,0.0029832
+strong,defocus,common,"R0 rings, projective",radial,-0.006511,-0.0072642,-0.0058851
+strong,defocus,common,"R0 rings, projective",reproj,3.6412e-05,-2.9053e-05,0.00010423
+strong,defocus,common,"R0 rings, projective",ray,0.037666,0.03509,0.039511
+strong,defocus,common,"R0 rings, projective",ray_p95,0.05674,0.053141,0.060738
+strong,defocus,common,"R0 rings, projective",df,-0.071945,-0.077472,-0.066216
+strong,defocus,common,"R0 rings, projective",ray_trim,0.037335,0.034982,0.039646
+strong,defocus,common,"R2 rings, photometric + lens",centre,0.0078187,0.0069135,0.0091832
+strong,defocus,common,"R2 rings, photometric + lens",radial,-0.014735,-0.015951,-0.013985
+strong,defocus,common,"R2 rings, photometric + lens",reproj,-0.0023068,-0.0024521,-0.0021009
+strong,defocus,common,"R2 rings, photometric + lens",ray,0.030534,0.029169,0.041468
+strong,defocus,common,"R2 rings, photometric + lens",ray_p95,0.042662,0.040583,0.055938
+strong,defocus,common,"R2 rings, photometric + lens",df,0.15278,0.14568,0.17216
+strong,defocus,common,"R2 rings, photometric + lens",ray_trim,0.03022,0.029012,0.04185
+strong,defocus,common,"R3 rings, photometric + lens, repaired",centre,-0.0027294,-0.0029311,-0.0025134
+strong,defocus,common,"R3 rings, photometric + lens, repaired",radial,-0.0013848,-0.0014905,-0.0012997
+strong,defocus,common,"R3 rings, photometric + lens, repaired",reproj,-0.0024165,-0.0025826,-0.0022254
+strong,defocus,common,"R3 rings, photometric + lens, repaired",ray,-0.0084043,-0.012013,-0.00097749
+strong,defocus,common,"R3 rings, photometric + lens, repaired",ray_p95,-0.011066,-0.015593,-0.0018163
+strong,defocus,common,"R3 rings, photometric + lens, repaired",df,0.036547,0.01799,0.040363
+strong,defocus,common,"R3 rings, photometric + lens, repaired",ray_trim,-0.0085228,-0.012374,-0.00059539
+strong,defocus,common,"D1 discs, centroid",centre,0.12202,0.11348,0.13025
+strong,defocus,common,"D1 discs, centroid",radial,-0.067532,-0.087506,-0.063778
+strong,defocus,common,"D1 discs, centroid",reproj,0.0041989,0.0037359,0.0049118
+strong,defocus,common,"D1 discs, centroid",ray,0.058189,0.052687,0.064996
+strong,defocus,common,"D1 discs, centroid",ray_p95,0.10076,0.090455,0.10842
+strong,defocus,common,"D1 discs, centroid",df,0.20297,0.18176,0.23949
+strong,defocus,common,"D1 discs, centroid",ray_trim,0.058085,0.052753,0.064957
+strong,defocus,common,"D2 discs, exact model",centre,0.0026615,0.0024126,0.0031104
+strong,defocus,common,"D2 discs, exact model",radial,-0.0016134,-0.0016566,-0.0015195
+strong,defocus,common,"D2 discs, exact model",reproj,0.0029383,0.0026541,0.0033888
+strong,defocus,common,"D2 discs, exact model",ray,-0.0072934,-0.011741,-0.0016423
+strong,defocus,common,"D2 discs, exact model",ray_p95,-0.009623,-0.015512,-0.0030217
+strong,defocus,common,"D2 discs, exact model",df,0.021958,0.014744,0.040069
+strong,defocus,common,"D2 discs, exact model",ray_trim,-0.0074576,-0.012035,-0.0012602
+strong,defocus,common,C1 ChArUco,centre,0.022702,0.021615,0.024627
+strong,defocus,common,C1 ChArUco,radial,-0.0019056,-0.0020164,-0.0018316
+strong,defocus,common,C1 ChArUco,reproj,0.022922,0.021803,0.024766
+strong,defocus,common,C1 ChArUco,ray,-0.001892,-0.0072987,0.0026709
+strong,defocus,common,C1 ChArUco,ray_p95,-0.0016513,-0.0069839,0.005995
+strong,defocus,common,C1 ChArUco,df,0.01382,-0.0088484,0.040266
+strong,defocus,common,C1 ChArUco,ray_trim,-0.0023024,-0.0082776,0.0037758
+strong,defocus,common,"C2 ChArUco, joint refiner",centre,0.021242,0.019155,0.023252
+strong,defocus,common,"C2 ChArUco, joint refiner",radial,-0.026208,-0.028052,-0.024521
+strong,defocus,common,"C2 ChArUco, joint refiner",reproj,0.0013921,0.00098953,0.002382
+strong,defocus,common,"C2 ChArUco, joint refiner",ray,0.054703,0.04859,0.063695
+strong,defocus,common,"C2 ChArUco, joint refiner",ray_p95,0.076194,0.067494,0.090363
+strong,defocus,common,"C2 ChArUco, joint refiner",df,0.2065,0.19666,0.25142
+strong,defocus,common,"C2 ChArUco, joint refiner",ray_trim,0.055047,0.04837,0.063439
+strong,defocus,common,P1 PuzzleBoard,centre,0.022624,0.021614,0.024618
+strong,defocus,common,P1 PuzzleBoard,radial,-0.0019051,-0.002025,-0.001846
+strong,defocus,common,P1 PuzzleBoard,reproj,0.022842,0.021803,0.024757
+strong,defocus,common,P1 PuzzleBoard,ray,-0.0020788,-0.007257,0.0030801
+strong,defocus,common,P1 PuzzleBoard,ray_p95,-0.0013138,-0.007186,0.0060543
+strong,defocus,common,P1 PuzzleBoard,df,0.013818,-0.010148,0.039561
+strong,defocus,common,P1 PuzzleBoard,ray_trim,-0.0024812,-0.0082389,0.0037808
+strong,defocus,common,"P2 PuzzleBoard, joint refiner",centre,0.014021,0.012656,0.015287
+strong,defocus,common,"P2 PuzzleBoard, joint refiner",radial,-0.018723,-0.01995,-0.017596
+strong,defocus,common,"P2 PuzzleBoard, joint refiner",reproj,0.0026232,0.002373,0.0032583
+strong,defocus,common,"P2 PuzzleBoard, joint refiner",ray,0.032738,0.028493,0.042129
+strong,defocus,common,"P2 PuzzleBoard, joint refiner",ray_p95,0.047048,0.039091,0.058542
+strong,defocus,common,"P2 PuzzleBoard, joint refiner",df,0.15464,0.14121,0.17708
+strong,defocus,common,"P2 PuzzleBoard, joint refiner",ray_trim,0.032301,0.028398,0.04251
+mild,sharp,own,"R0 rings, projective",centre,0.00016154,0.00014308,0.000177
+mild,sharp,own,"R0 rings, projective",radial,-0.00039645,-0.00047199,-0.00036404
+mild,sharp,own,"R0 rings, projective",reproj,-2.7636e-05,-4.0313e-05,-1.5812e-05
+mild,sharp,own,"R0 rings, projective",ray,0.015125,0.013759,0.017343
+mild,sharp,own,"R0 rings, projective",ray_p95,0.019295,0.017678,0.022768
+mild,sharp,own,"R0 rings, projective",df,-0.049234,-0.054806,-0.043937
+mild,sharp,own,"R0 rings, projective",ray_trim,0.015125,0.014147,0.016223
+mild,sharp,own,"R2 rings, photometric + lens",centre,-0.00015594,-0.00025826,3.9926e-05
+mild,sharp,own,"R2 rings, photometric + lens",radial,-0.0041398,-0.0043571,-0.0039793
+mild,sharp,own,"R2 rings, photometric + lens",reproj,-0.0017914,-0.0018327,-0.0017491
+mild,sharp,own,"R2 rings, photometric + lens",ray,0.0086552,0.0079986,0.009362
+mild,sharp,own,"R2 rings, photometric + lens",ray_p95,0.012222,0.011057,0.013053
+mild,sharp,own,"R2 rings, photometric + lens",df,0.031689,0.028331,0.035425
+mild,sharp,own,"R2 rings, photometric + lens",ray_trim,0.0088534,0.0080788,0.0095573
+mild,sharp,own,"R3 rings, photometric + lens, repaired",centre,-0.0018722,-0.0019197,-0.0018317
+mild,sharp,own,"R3 rings, photometric + lens, repaired",radial,-0.00038702,-0.00046208,-0.00032279
+mild,sharp,own,"R3 rings, photometric + lens, repaired",reproj,-0.0018224,-0.0018609,-0.0017845
+mild,sharp,own,"R3 rings, photometric + lens, repaired",ray,-0.00051687,-0.001219,4.6104e-05
+mild,sharp,own,"R3 rings, photometric + lens, repaired",ray_p95,-0.00086875,-0.0017228,-8.2259e-05
+mild,sharp,own,"R3 rings, photometric + lens, repaired",df,0.0013786,-0.001107,0.0042738
+mild,sharp,own,"R3 rings, photometric + lens, repaired",ray_trim,-0.00033523,-0.00091717,4.2756e-05
+mild,sharp,own,"D1 discs, centroid",centre,0.10796,0.10321,0.11463
+mild,sharp,own,"D1 discs, centroid",radial,-0.01276,-0.016742,-0.010196
+mild,sharp,own,"D1 discs, centroid",reproj,0.0050144,0.0048188,0.0052597
+mild,sharp,own,"D1 discs, centroid",ray,0.084283,0.076606,0.094157
+mild,sharp,own,"D1 discs, centroid",ray_p95,0.11243,0.10141,0.12579
+mild,sharp,own,"D1 discs, centroid",df,-0.25648,-0.28973,-0.23678
+mild,sharp,own,"D1 discs, centroid",ray_trim,0.088048,0.077739,0.09463
+mild,sharp,own,"D2 discs, exact model",centre,0.004447,0.0043737,0.0044885
+mild,sharp,own,"D2 discs, exact model",radial,-0.00059276,-0.00064697,-0.00045145
+mild,sharp,own,"D2 discs, exact model",reproj,0.0045044,0.004405,0.0045302
+mild,sharp,own,"D2 discs, exact model",ray,-9.9058e-05,-0.00083883,0.0016718
+mild,sharp,own,"D2 discs, exact model",ray_p95,-0.00019131,-0.0010327,0.0020002
+mild,sharp,own,"D2 discs, exact model",df,0.00073162,-0.0060563,0.0041943
+mild,sharp,own,"D2 discs, exact model",ray_trim,0.00032792,-0.00044608,0.0016718
+mild,sharp,own,C1 ChArUco,centre,0.029368,0.025341,0.042154
+mild,sharp,own,C1 ChArUco,radial,-0.0003908,-0.00064133,-0.0002102
+mild,sharp,own,C1 ChArUco,reproj,0.029296,0.025324,0.042043
+mild,sharp,own,C1 ChArUco,ray,0.0039138,0.0011637,0.0059244
+mild,sharp,own,C1 ChArUco,ray_p95,0.0063854,0.0017863,0.0087524
+mild,sharp,own,C1 ChArUco,df,0.0013449,-0.0073684,0.030939
+mild,sharp,own,C1 ChArUco,ray_trim,0.0014993,-0.00026013,0.0022934
+mild,sharp,own,"C2 ChArUco, joint refiner",centre,0.0038314,0.0033699,0.0041505
+mild,sharp,own,"C2 ChArUco, joint refiner",radial,-0.0071201,-0.0075901,-0.0069213
+mild,sharp,own,"C2 ChArUco, joint refiner",reproj,0.0002701,0.00017111,0.00039279
+mild,sharp,own,"C2 ChArUco, joint refiner",ray,0.012088,0.011322,0.012721
+mild,sharp,own,"C2 ChArUco, joint refiner",ray_p95,0.017719,0.016827,0.018847
+mild,sharp,own,"C2 ChArUco, joint refiner",df,0.041979,0.037761,0.047149
+mild,sharp,own,"C2 ChArUco, joint refiner",ray_trim,0.01358,0.012428,0.014149
+mild,sharp,own,P1 PuzzleBoard,centre,0.017517,0.017297,0.017963
+mild,sharp,own,P1 PuzzleBoard,radial,-0.00051617,-0.000786,-0.00033072
+mild,sharp,own,P1 PuzzleBoard,reproj,0.017532,0.017278,0.017969
+mild,sharp,own,P1 PuzzleBoard,ray,0.00019771,-0.00042346,0.0019483
+mild,sharp,own,P1 PuzzleBoard,ray_p95,0.00059493,-0.00010433,0.0031637
+mild,sharp,own,P1 PuzzleBoard,df,0.0036919,-0.0044791,0.0065449
+mild,sharp,own,P1 PuzzleBoard,ray_trim,0.00040735,-0.00032282,0.0020139
+mild,sharp,own,"P2 PuzzleBoard, joint refiner",centre,0.0032335,0.0029862,0.0033077
+mild,sharp,own,"P2 PuzzleBoard, joint refiner",radial,-0.0049878,-0.0054261,-0.004878
+mild,sharp,own,"P2 PuzzleBoard, joint refiner",reproj,0.0015677,0.001495,0.0016161
+mild,sharp,own,"P2 PuzzleBoard, joint refiner",ray,0.0083427,0.0080039,0.0088438
+mild,sharp,own,"P2 PuzzleBoard, joint refiner",ray_p95,0.012196,0.011801,0.012811
+mild,sharp,own,"P2 PuzzleBoard, joint refiner",df,0.030962,0.026774,0.035951
+mild,sharp,own,"P2 PuzzleBoard, joint refiner",ray_trim,0.0091288,0.0086699,0.0096136
+mild,defocus,own,"R0 rings, projective",centre,-7.4241e-05,-0.00018798,-4.9072e-06
+mild,defocus,own,"R0 rings, projective",radial,-0.00060845,-0.0006648,-0.0004924
+mild,defocus,own,"R0 rings, projective",reproj,-0.00017418,-0.00028181,-0.00011424
+mild,defocus,own,"R0 rings, projective",ray,0.014504,0.013647,0.016331
+mild,defocus,own,"R0 rings, projective",ray_p95,0.018627,0.017145,0.021081
+mild,defocus,own,"R0 rings, projective",df,-0.04579,-0.051453,-0.042991
+mild,defocus,own,"R0 rings, projective",ray_trim,0.014369,0.013781,0.016289
+mild,defocus,own,"R2 rings, photometric + lens",centre,-0.0013485,-0.0016475,-0.0011407
+mild,defocus,own,"R2 rings, photometric + lens",radial,-0.0045872,-0.0048835,-0.0044512
+mild,defocus,own,"R2 rings, photometric + lens",reproj,-0.0024347,-0.0025083,-0.0022417
+mild,defocus,own,"R2 rings, photometric + lens",ray,0.0029567,0.0011675,0.0039457
+mild,defocus,own,"R2 rings, photometric + lens",ray_p95,0.0049787,0.0018582,0.0058796
+mild,defocus,own,"R2 rings, photometric + lens",df,0.056818,0.049628,0.06155
+mild,defocus,own,"R2 rings, photometric + lens",ray_trim,0.0029337,0.0016686,0.0038676
+mild,defocus,own,"R3 rings, photometric + lens, repaired",centre,-0.0027387,-0.0028685,-0.0025105
+mild,defocus,own,"R3 rings, photometric + lens, repaired",radial,-0.00080575,-0.00096685,-0.000704
+mild,defocus,own,"R3 rings, photometric + lens, repaired",reproj,-0.0024598,-0.0025381,-0.0022664
+mild,defocus,own,"R3 rings, photometric + lens, repaired",ray,-0.0069999,-0.0076707,-0.0060429
+mild,defocus,own,"R3 rings, photometric + lens, repaired",ray_p95,-0.0092998,-0.010362,-0.0081444
+mild,defocus,own,"R3 rings, photometric + lens, repaired",df,0.025651,0.020501,0.03222
+mild,defocus,own,"R3 rings, photometric + lens, repaired",ray_trim,-0.0068528,-0.007474,-0.0060628
+mild,defocus,own,"D1 discs, centroid",centre,0.10606,0.10013,0.11251
+mild,defocus,own,"D1 discs, centroid",radial,-0.013135,-0.016911,-0.010363
+mild,defocus,own,"D1 discs, centroid",reproj,0.004181,0.0039077,0.0048038
+mild,defocus,own,"D1 discs, centroid",ray,0.086735,0.082058,0.089381
+mild,defocus,own,"D1 discs, centroid",ray_p95,0.11546,0.10881,0.11914
+mild,defocus,own,"D1 discs, centroid",df,-0.26283,-0.27213,-0.24864
+mild,defocus,own,"D1 discs, centroid",ray_trim,0.08483,0.080584,0.089161
+mild,defocus,own,"D2 discs, exact model",centre,0.0035195,0.0030125,0.0037451
+mild,defocus,own,"D2 discs, exact model",radial,-0.00076646,-0.00091586,-0.00069587
+mild,defocus,own,"D2 discs, exact model",reproj,0.0037174,0.0032448,0.0039174
+mild,defocus,own,"D2 discs, exact model",ray,-0.001859,-0.0031691,0.0025149
+mild,defocus,own,"D2 discs, exact model",ray_p95,-0.0023668,-0.0040573,0.0035758
+mild,defocus,own,"D2 discs, exact model",df,0.0062197,-0.0044254,0.01031
+mild,defocus,own,"D2 discs, exact model",ray_trim,-0.0023574,-0.003331,0.00078779
+mild,defocus,own,C1 ChArUco,centre,0.065687,0.049328,0.070887
+mild,defocus,own,C1 ChArUco,radial,-0.00098578,-0.0012076,-0.00088565
+mild,defocus,own,C1 ChArUco,reproj,0.065749,0.049458,0.070854
+mild,defocus,own,C1 ChArUco,ray,0.0096299,0.0017437,0.014857
+mild,defocus,own,C1 ChArUco,ray_p95,0.013649,0.0032003,0.0203
+mild,defocus,own,C1 ChArUco,df,-0.027763,-0.045972,0.0081072
+mild,defocus,own,C1 ChArUco,ray_trim,-0.0033184,-0.0049836,0.001502
+mild,defocus,own,"C2 ChArUco, joint refiner",centre,0.0021381,0.0018542,0.0030096
+mild,defocus,own,"C2 ChArUco, joint refiner",radial,-0.00728,-0.0078451,-0.0070218
+mild,defocus,own,"C2 ChArUco, joint refiner",reproj,-0.00034212,-0.00059542,-0.00013325
+mild,defocus,own,"C2 ChArUco, joint refiner",ray,0.00014503,-0.0039973,0.0031781
+mild,defocus,own,"C2 ChArUco, joint refiner",ray_p95,0.0021132,-0.0041426,0.0062154
+mild,defocus,own,"C2 ChArUco, joint refiner",df,0.04382,0.038944,0.052556
+mild,defocus,own,"C2 ChArUco, joint refiner",ray_trim,0.0011228,-0.0018719,0.0044275
+mild,defocus,own,P1 PuzzleBoard,centre,0.025636,0.02412,0.02855
+mild,defocus,own,P1 PuzzleBoard,radial,-0.000739,-0.00089948,-0.0003294
+mild,defocus,own,P1 PuzzleBoard,reproj,0.025774,0.024283,0.028653
+mild,defocus,own,P1 PuzzleBoard,ray,-0.0038696,-0.0058633,-0.00087419
+mild,defocus,own,P1 PuzzleBoard,ray_p95,-0.0046907,-0.0073136,-0.00096506
+mild,defocus,own,P1 PuzzleBoard,df,0.015698,0.00091167,0.022771
+mild,defocus,own,P1 PuzzleBoard,ray_trim,-0.0037764,-0.00528,6.0509e-05
+mild,defocus,own,"P2 PuzzleBoard, joint refiner",centre,0.0033607,0.0030469,0.0039106
+mild,defocus,own,"P2 PuzzleBoard, joint refiner",radial,-0.0050245,-0.005551,-0.0047846
+mild,defocus,own,"P2 PuzzleBoard, joint refiner",reproj,0.0025451,0.0022301,0.0032431
+mild,defocus,own,"P2 PuzzleBoard, joint refiner",ray,-0.0040071,-0.0068527,-0.0028678
+mild,defocus,own,"P2 PuzzleBoard, joint refiner",ray_p95,-0.0040552,-0.0087872,-0.0031175
+mild,defocus,own,"P2 PuzzleBoard, joint refiner",df,0.032937,0.028778,0.040951
+mild,defocus,own,"P2 PuzzleBoard, joint refiner",ray_trim,-0.0034037,-0.0068592,-0.0011604
+strong,sharp,own,"R0 rings, projective",centre,0.026442,0.0034594,0.033397
+strong,sharp,own,"R0 rings, projective",radial,-0.0063947,-0.0069778,-0.0061763
+strong,sharp,own,"R0 rings, projective",reproj,0.025558,6.1422e-05,0.032533
+strong,sharp,own,"R0 rings, projective",ray,0.040418,0.037753,0.044068
+strong,sharp,own,"R0 rings, projective",ray_p95,0.06416,0.059955,0.069025
+strong,sharp,own,"R0 rings, projective",df,-0.081042,-0.093544,-0.060606
+strong,sharp,own,"R0 rings, projective",ray_trim,0.043627,0.039902,0.045938
+strong,sharp,own,"R2 rings, photometric + lens",centre,0.010571,0.0095229,0.011488
+strong,sharp,own,"R2 rings, photometric + lens",radial,-0.014983,-0.015858,-0.014211
+strong,sharp,own,"R2 rings, photometric + lens",reproj,-0.0015245,-0.0015558,-0.0014758
+strong,sharp,own,"R2 rings, photometric + lens",ray,0.040556,0.036767,0.043908
+strong,sharp,own,"R2 rings, photometric + lens",ray_p95,0.056589,0.05082,0.060462
+strong,sharp,own,"R2 rings, photometric + lens",df,0.13004,0.12559,0.143
+strong,sharp,own,"R2 rings, photometric + lens",ray_trim,0.040458,0.036772,0.043899
+strong,sharp,own,"R3 rings, photometric + lens, repaired",centre,-0.0019781,-0.0019892,-0.0019657
+strong,sharp,own,"R3 rings, photometric + lens, repaired",radial,-0.00090706,-0.0009895,-0.00083751
+strong,sharp,own,"R3 rings, photometric + lens, repaired",reproj,-0.0018255,-0.0018493,-0.0018008
+strong,sharp,own,"R3 rings, photometric + lens, repaired",ray,-0.001499,-0.0022012,-0.0004098
+strong,sharp,own,"R3 rings, photometric + lens, repaired",ray_p95,-0.00213,-0.0029149,-0.0005171
+strong,sharp,own,"R3 rings, photometric + lens, repaired",df,0.0056481,0.002318,0.0076143
+strong,sharp,own,"R3 rings, photometric + lens, repaired",ray_trim,-0.0015991,-0.0021937,-0.00038945
+strong,sharp,own,"D1 discs, centroid",centre,0.11859,0.1107,0.12583
+strong,sharp,own,"D1 discs, centroid",radial,-0.076285,-0.084779,-0.072643
+strong,sharp,own,"D1 discs, centroid",reproj,0.0078373,0.0070064,0.0084378
+strong,sharp,own,"D1 discs, centroid",ray,0.023801,0.020184,0.036008
+strong,sharp,own,"D1 discs, centroid",ray_p95,0.043731,0.038207,0.062049
+strong,sharp,own,"D1 discs, centroid",df,0.07527,0.06663,0.11902
+strong,sharp,own,"D1 discs, centroid",ray_trim,0.023626,0.019912,0.03609
+strong,sharp,own,"D2 discs, exact model",centre,0.0043103,0.0042509,0.004356
+strong,sharp,own,"D2 discs, exact model",radial,-0.0011474,-0.0012037,-0.0011094
+strong,sharp,own,"D2 discs, exact model",reproj,0.0044499,0.0044015,0.0045063
+strong,sharp,own,"D2 discs, exact model",ray,-0.00079245,-0.001949,0.00030737
+strong,sharp,own,"D2 discs, exact model",ray_p95,-0.0010989,-0.0026247,0.00042591
+strong,sharp,own,"D2 discs, exact model",df,0.0087466,0.0041788,0.010664
+strong,sharp,own,"D2 discs, exact model",ray_trim,-0.00079245,-0.001949,0.00030737
+strong,sharp,own,C1 ChArUco,centre,0.045635,0.039616,0.055537
+strong,sharp,own,C1 ChArUco,radial,-0.0022169,-0.0025372,-0.001809
+strong,sharp,own,C1 ChArUco,reproj,0.045616,0.039644,0.055583
+strong,sharp,own,C1 ChArUco,ray,0.0080212,0.0052522,0.0097939
+strong,sharp,own,C1 ChArUco,ray_p95,0.011421,0.0080063,0.015459
+strong,sharp,own,C1 ChArUco,df,-0.0089929,-0.025881,0.030273
+strong,sharp,own,C1 ChArUco,ray_trim,0.0010366,-0.0013323,0.0026085
+strong,sharp,own,"C2 ChArUco, joint refiner",centre,0.024057,0.02213,0.025548
+strong,sharp,own,"C2 ChArUco, joint refiner",radial,-0.025482,-0.027217,-0.024209
+strong,sharp,own,"C2 ChArUco, joint refiner",reproj,0.004485,0.0036757,0.0049019
+strong,sharp,own,"C2 ChArUco, joint refiner",ray,0.056695,0.055228,0.060679
+strong,sharp,own,"C2 ChArUco, joint refiner",ray_p95,0.083268,0.080844,0.089495
+strong,sharp,own,"C2 ChArUco, joint refiner",df,0.18418,0.17502,0.19177
+strong,sharp,own,"C2 ChArUco, joint refiner",ray_trim,0.057217,0.054277,0.060716
+strong,sharp,own,P1 PuzzleBoard,centre,0.017565,0.017262,0.01813
+strong,sharp,own,P1 PuzzleBoard,radial,-0.0017919,-0.0018762,-0.0016791
+strong,sharp,own,P1 PuzzleBoard,reproj,0.017676,0.017366,0.018223
+strong,sharp,own,P1 PuzzleBoard,ray,0.0013768,-0.00051732,0.0028748
+strong,sharp,own,P1 PuzzleBoard,ray_p95,0.002414,-0.00038551,0.004383
+strong,sharp,own,P1 PuzzleBoard,df,0.0097912,0.0052393,0.017982
+strong,sharp,own,P1 PuzzleBoard,ray_trim,0.00036702,-0.0012053,0.0018531
+strong,sharp,own,"P2 PuzzleBoard, joint refiner",centre,0.015673,0.014282,0.016591
+strong,sharp,own,"P2 PuzzleBoard, joint refiner",radial,-0.017661,-0.019022,-0.016768
+strong,sharp,own,"P2 PuzzleBoard, joint refiner",reproj,0.0035042,0.0033397,0.0038007
+strong,sharp,own,"P2 PuzzleBoard, joint refiner",ray,0.038386,0.036427,0.042134
+strong,sharp,own,"P2 PuzzleBoard, joint refiner",ray_p95,0.056182,0.05317,0.061432
+strong,sharp,own,"P2 PuzzleBoard, joint refiner",df,0.1304,0.11927,0.13979
+strong,sharp,own,"P2 PuzzleBoard, joint refiner",ray_trim,0.038394,0.036248,0.042502
+strong,defocus,own,"R0 rings, projective",centre,0.0026546,0.0019918,0.016124
+strong,defocus,own,"R0 rings, projective",radial,-0.0067388,-0.0075165,-0.0061437
+strong,defocus,own,"R0 rings, projective",reproj,-0.00018236,-0.00032409,0.014175
+strong,defocus,own,"R0 rings, projective",ray,0.037436,0.030834,0.039066
+strong,defocus,own,"R0 rings, projective",ray_p95,0.056659,0.047617,0.059403
+strong,defocus,own,"R0 rings, projective",df,-0.071803,-0.074228,-0.048675
+strong,defocus,own,"R0 rings, projective",ray_trim,0.037686,0.03714,0.039014
+strong,defocus,own,"R2 rings, photometric + lens",centre,0.0085227,0.0076019,0.0098341
+strong,defocus,own,"R2 rings, photometric + lens",radial,-0.015354,-0.016912,-0.014879
+strong,defocus,own,"R2 rings, photometric + lens",reproj,-0.0020535,-0.0022473,-0.0019237
+strong,defocus,own,"R2 rings, photometric + lens",ray,0.031545,0.029203,0.035734
+strong,defocus,own,"R2 rings, photometric + lens",ray_p95,0.04394,0.041206,0.049258
+strong,defocus,own,"R2 rings, photometric + lens",df,0.14262,0.13818,0.16585
+strong,defocus,own,"R2 rings, photometric + lens",ray_trim,0.031342,0.029372,0.035987
+strong,defocus,own,"R3 rings, photometric + lens, repaired",centre,-0.0025667,-0.0028368,-0.0024145
+strong,defocus,own,"R3 rings, photometric + lens, repaired",radial,-0.0013871,-0.001464,-0.0012392
+strong,defocus,own,"R3 rings, photometric + lens, repaired",reproj,-0.0022638,-0.0024973,-0.0021253
+strong,defocus,own,"R3 rings, photometric + lens, repaired",ray,-0.0074924,-0.010496,-0.0040915
+strong,defocus,own,"R3 rings, photometric + lens, repaired",ray_p95,-0.0098027,-0.013904,-0.0060699
+strong,defocus,own,"R3 rings, photometric + lens, repaired",df,0.029808,0.018756,0.033023
+strong,defocus,own,"R3 rings, photometric + lens, repaired",ray_trim,-0.0074426,-0.010759,-0.003992
+strong,defocus,own,"D1 discs, centroid",centre,0.11623,0.10826,0.1244
+strong,defocus,own,"D1 discs, centroid",radial,-0.075134,-0.093313,-0.072416
+strong,defocus,own,"D1 discs, centroid",reproj,0.0075097,0.00527,0.0081899
+strong,defocus,own,"D1 discs, centroid",ray,0.013251,0.005241,0.033063
+strong,defocus,own,"D1 discs, centroid",ray_p95,0.02802,0.015379,0.058629
+strong,defocus,own,"D1 discs, centroid",df,0.073047,0.056301,0.1577
+strong,defocus,own,"D1 discs, centroid",ray_trim,0.014144,0.0071807,0.032861
+strong,defocus,own,"D2 discs, exact model",centre,0.0038344,0.0026908,0.0048058
+strong,defocus,own,"D2 discs, exact model",radial,-0.0017569,-0.0018523,-0.0016259
+strong,defocus,own,"D2 discs, exact model",reproj,0.0041321,0.0029644,0.0050529
+strong,defocus,own,"D2 discs, exact model",ray,-0.0014729,-0.0071957,0.001919
+strong,defocus,own,"D2 discs, exact model",ray_p95,-0.0011184,-0.010342,0.0037826
+strong,defocus,own,"D2 discs, exact model",df,0.0079851,-0.0015787,0.026684
+strong,defocus,own,"D2 discs, exact model",ray_trim,-0.0021807,-0.0074721,-0.00016031
+strong,defocus,own,C1 ChArUco,centre,0.072972,0.04174,0.077748
+strong,defocus,own,C1 ChArUco,radial,-0.0017656,-0.0022119,-0.0015748
+strong,defocus,own,C1 ChArUco,reproj,0.073067,0.041937,0.077876
+strong,defocus,own,C1 ChArUco,ray,-0.0010027,-0.0027161,0.010447
+strong,defocus,own,C1 ChArUco,ray_p95,0.00025442,-0.0016894,0.015891
+strong,defocus,own,C1 ChArUco,df,0.01662,-0.001561,0.06775
+strong,defocus,own,C1 ChArUco,ray_trim,-0.0036867,-0.0049601,0.0023229
+strong,defocus,own,"C2 ChArUco, joint refiner",centre,0.022298,0.019829,0.026559
+strong,defocus,own,"C2 ChArUco, joint refiner",radial,-0.02599,-0.028822,-0.024706
+strong,defocus,own,"C2 ChArUco, joint refiner",reproj,0.0033814,0.0028858,0.009071
+strong,defocus,own,"C2 ChArUco, joint refiner",ray,0.045612,0.040974,0.050371
+strong,defocus,own,"C2 ChArUco, joint refiner",ray_p95,0.068703,0.062418,0.074583
+strong,defocus,own,"C2 ChArUco, joint refiner",df,0.176,0.17139,0.21394
+strong,defocus,own,"C2 ChArUco, joint refiner",ray_trim,0.046541,0.040982,0.052444
+strong,defocus,own,P1 PuzzleBoard,centre,0.026757,0.0243,0.032173
+strong,defocus,own,P1 PuzzleBoard,radial,-0.0018858,-0.0019269,-0.0016379
+strong,defocus,own,P1 PuzzleBoard,reproj,0.026953,0.024518,0.032439
+strong,defocus,own,P1 PuzzleBoard,ray,-0.0035784,-0.0066802,0.0012318
+strong,defocus,own,P1 PuzzleBoard,ray_p95,-0.0048376,-0.0081489,0.0027343
+strong,defocus,own,P1 PuzzleBoard,df,0.025586,0.0030598,0.035885
+strong,defocus,own,P1 PuzzleBoard,ray_trim,-0.0048938,-0.00681,0.00028753
+strong,defocus,own,"P2 PuzzleBoard, joint refiner",centre,0.014651,0.013438,0.015952
+strong,defocus,own,"P2 PuzzleBoard, joint refiner",radial,-0.017942,-0.020445,-0.017104
+strong,defocus,own,"P2 PuzzleBoard, joint refiner",reproj,0.0048283,0.0039692,0.0049938
+strong,defocus,own,"P2 PuzzleBoard, joint refiner",ray,0.026897,0.021578,0.03007
+strong,defocus,own,"P2 PuzzleBoard, joint refiner",ray_p95,0.040569,0.033785,0.04425
+strong,defocus,own,"P2 PuzzleBoard, joint refiner",df,0.12248,0.11898,0.15229
+strong,defocus,own,"P2 PuzzleBoard, joint refiner",ray_trim,0.027181,0.021143,0.02987

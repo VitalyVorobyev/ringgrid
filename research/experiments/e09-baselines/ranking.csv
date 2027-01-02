@@ -1,0 +1,65 @@
+points_of,choice,lens,cond,sequences,agree,lowest_reproj,lowest_ray,pairs,pairs_in_order
+common,"rings, released",mild,sharp,12,1,R2:12,R1:11 R2:1,36,23
+common,"rings, released",mild,defocus,12,0,R2:12,R1:12,36,18
+common,"rings, released",strong,sharp,12,0,R2:12,R1:12,36,17
+common,"rings, released",strong,defocus,6,0,R2:6,R1:6,18,8
+common,"rings, with the repair",mild,sharp,12,9,R3:12,R3:9 R1:3,72,56
+common,"rings, with the repair",mild,defocus,12,12,R3:12,R3:12,72,54
+common,"rings, with the repair",strong,sharp,12,10,R3:12,R3:10 R1:2,72,51
+common,"rings, with the repair",strong,defocus,6,5,R3:6,R3:5 R1:1,36,25
+common,discs,mild,sharp,12,12,D2:12,D2:12,12,12
+common,discs,mild,defocus,12,12,D2:12,D2:12,12,12
+common,discs,strong,sharp,12,12,D2:12,D2:12,12,12
+common,discs,strong,defocus,6,6,D2:6,D2:6,6,6
+common,ChArUco,mild,sharp,12,0,C2:12,C1:12,12,0
+common,ChArUco,mild,defocus,12,4,C2:12,C1:8 C2:4,12,4
+common,ChArUco,strong,sharp,12,0,C2:12,C1:12,12,0
+common,ChArUco,strong,defocus,6,0,C2:6,C1:6,6,0
+common,PuzzleBoard,mild,sharp,12,0,P2:12,P1:12,12,0
+common,PuzzleBoard,mild,defocus,12,7,P2:12,P2:7 P1:5,12,7
+common,PuzzleBoard,strong,sharp,12,0,P2:12,P1:12,12,0
+common,PuzzleBoard,strong,defocus,6,0,P2:6,P1:6,6,0
+common,"targets, default estimators",mild,sharp,12,5,R1:12,D2:7 R1:5,72,45
+common,"targets, default estimators",mild,defocus,12,1,R1:12,D2:9 C1:2 R1:1,72,36
+common,"targets, default estimators",strong,sharp,12,6,R1:12,R1:6 D2:5 P1:1,72,49
+common,"targets, default estimators",strong,defocus,6,1,R1:6,D2:5 R1:1,36,22
+common,"targets, with the repair",mild,sharp,12,8,R3:12,R3:8 D2:4,72,54
+common,"targets, with the repair",mild,defocus,12,9,R3:12,R3:9 D2:3,72,57
+common,"targets, with the repair",strong,sharp,12,12,R3:12,R3:12,72,61
+common,"targets, with the repair",strong,defocus,6,4,R3:6,R3:4 D2:2,36,31
+common,"all arms, pairs of different targets",mild,sharp,12,6,R3:12,R3:6 D2:4 R1:2,432,207
+common,"all arms, pairs of different targets",mild,defocus,12,8,R3:11 C2:1,R3:9 D2:3,432,212
+common,"all arms, pairs of different targets",strong,sharp,12,10,R3:12,R3:10 R1:2,432,258
+common,"all arms, pairs of different targets",strong,defocus,6,3,R3:6,R3:3 D2:2 R1:1,216,114
+own,"rings, released",mild,sharp,12,1,R2:12,R1:11 R2:1,36,14
+own,"rings, released",mild,defocus,12,0,R2:12,R1:12,36,12
+own,"rings, released",strong,sharp,12,0,R2:12,R1:12,36,15
+own,"rings, released",strong,defocus,6,0,R2:6,R1:6,18,7
+own,"rings, with the repair",mild,sharp,12,8,R3:12,R3:8 R1:4,72,46
+own,"rings, with the repair",mild,defocus,12,12,R3:12,R3:12,72,48
+own,"rings, with the repair",strong,sharp,12,11,R3:12,R3:11 R1:1,72,50
+own,"rings, with the repair",strong,defocus,6,6,R3:6,R3:6,36,25
+own,discs,mild,sharp,12,12,D2:12,D2:12,12,12
+own,discs,mild,defocus,12,12,D2:12,D2:12,12,12
+own,discs,strong,sharp,12,12,D2:12,D2:12,12,12
+own,discs,strong,defocus,6,5,D2:6,D2:5 D1:1,6,5
+own,ChArUco,mild,sharp,12,1,C2:12,C1:11 C2:1,12,1
+own,ChArUco,mild,defocus,12,8,C2:12,C2:8 C1:4,12,8
+own,ChArUco,strong,sharp,12,0,C2:12,C1:12,12,0
+own,ChArUco,strong,defocus,6,0,C2:6,C1:6,6,0
+own,PuzzleBoard,mild,sharp,12,0,P2:12,P1:12,12,0
+own,PuzzleBoard,mild,defocus,12,7,P2:12,P2:7 P1:5,12,7
+own,PuzzleBoard,strong,sharp,12,0,P2:12,P1:12,12,0
+own,PuzzleBoard,strong,defocus,6,0,P2:6,P1:6,6,0
+own,"targets, default estimators",mild,sharp,12,5,R1:12,R1:5 D2:5 P1:2,72,51
+own,"targets, default estimators",mild,defocus,12,1,R1:12,P1:8 D2:3 R1:1,72,44
+own,"targets, default estimators",strong,sharp,12,2,R1:12,D2:8 R1:2 P1:2,72,52
+own,"targets, default estimators",strong,defocus,6,0,R1:6,D2:3 P1:2 C1:1,36,16
+own,"targets, with the repair",mild,sharp,12,9,R3:12,R3:9 D2:3,72,60
+own,"targets, with the repair",mild,defocus,12,11,R3:12,R3:11 P1:1,72,62
+own,"targets, with the repair",strong,sharp,12,10,R3:12,R3:10 D2:1 P1:1,72,63
+own,"targets, with the repair",strong,defocus,6,5,R3:6,R3:5 D2:1,36,29
+own,"all arms, pairs of different targets",mild,sharp,12,7,R3:12,R3:7 R1:3 D2:2,432,227
+own,"all arms, pairs of different targets",mild,defocus,12,8,R3:12,R3:8 P2:3 P1:1,432,234
+own,"all arms, pairs of different targets",strong,sharp,12,9,R3:12,R3:9 R1:1 D2:1 P1:1,432,224
+own,"all arms, pairs of different targets",strong,defocus,6,5,R3:6,R3:5 D2:1,216,98

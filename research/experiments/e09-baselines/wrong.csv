@@ -1,0 +1,421 @@
+lens,cond,rep,arm,in_image,used,views,wrong_id,wrong_position,duplicate,max_error
+mild,defocus,0,"R0 rings, projective",8539,5943,16,0,0,0,0.04429
+mild,defocus,0,"R1 rings, projective + lens",8539,6482,16,0,0,0,0.041875
+mild,defocus,0,"R2 rings, photometric + lens",8539,6691,16,0,0,0,0.029367
+mild,defocus,0,"R3 rings, photometric + lens, repaired",8539,6691,16,0,0,0,0.029642
+mild,defocus,0,"D1 discs, centroid",8539,8014,16,0,0,0,0.40557
+mild,defocus,0,"D2 discs, exact model",8539,8014,16,0,0,0,0.40557
+mild,defocus,0,C1 ChArUco,8308,7820,16,0,11,0,1.8992
+mild,defocus,0,"C2 ChArUco, joint refiner",8308,7820,16,0,0,0,0.080395
+mild,defocus,0,P1 PuzzleBoard,8308,8151,16,0,0,0,0.24421
+mild,defocus,0,"P2 PuzzleBoard, joint refiner",8308,8151,16,0,0,0,0.080395
+mild,defocus,1,"R0 rings, projective",7784,6000,16,0,0,0,0.055163
+mild,defocus,1,"R1 rings, projective + lens",7784,6492,16,0,0,0,0.052239
+mild,defocus,1,"R2 rings, photometric + lens",7784,6745,16,0,0,0,0.041709
+mild,defocus,1,"R3 rings, photometric + lens, repaired",7784,6745,16,0,0,0,0.041908
+mild,defocus,1,"D1 discs, centroid",7784,7188,16,0,0,0,0.29611
+mild,defocus,1,"D2 discs, exact model",7784,7188,16,0,0,0,0.29611
+mild,defocus,1,C1 ChArUco,7624,7375,16,0,11,0,1.9068
+mild,defocus,1,"C2 ChArUco, joint refiner",7624,7375,16,0,0,0,0.085203
+mild,defocus,1,P1 PuzzleBoard,7624,7436,16,0,0,0,0.17607
+mild,defocus,1,"P2 PuzzleBoard, joint refiner",7624,7436,16,0,0,0,0.085203
+mild,defocus,2,"R0 rings, projective",8350,5488,16,0,0,0,0.043401
+mild,defocus,2,"R1 rings, projective + lens",8350,6083,16,0,0,0,0.037304
+mild,defocus,2,"R2 rings, photometric + lens",8350,6306,16,0,0,0,0.028203
+mild,defocus,2,"R3 rings, photometric + lens, repaired",8350,6306,16,0,0,0,0.02678
+mild,defocus,2,"D1 discs, centroid",8350,7793,16,0,0,0,0.42838
+mild,defocus,2,"D2 discs, exact model",8350,7793,16,0,0,0,0.42838
+mild,defocus,2,C1 ChArUco,8169,7538,16,0,14,0,2.0291
+mild,defocus,2,"C2 ChArUco, joint refiner",8169,7538,16,0,0,0,0.10283
+mild,defocus,2,P1 PuzzleBoard,8169,7959,16,0,0,0,0.45538
+mild,defocus,2,"P2 PuzzleBoard, joint refiner",8169,7959,16,0,0,0,0.10283
+mild,defocus,3,"R0 rings, projective",8237,5582,16,0,0,0,0.034401
+mild,defocus,3,"R1 rings, projective + lens",8237,6154,16,0,0,0,0.031044
+mild,defocus,3,"R2 rings, photometric + lens",8237,6346,16,0,0,0,0.023481
+mild,defocus,3,"R3 rings, photometric + lens, repaired",8237,6346,16,0,0,0,0.023271
+mild,defocus,3,"D1 discs, centroid",8237,7663,16,0,0,0,0.6549
+mild,defocus,3,"D2 discs, exact model",8237,7663,16,0,0,0,0.6549
+mild,defocus,3,C1 ChArUco,8041,7435,16,0,12,0,1.6585
+mild,defocus,3,"C2 ChArUco, joint refiner",8041,7435,16,0,0,0,0.093058
+mild,defocus,3,P1 PuzzleBoard,8041,7830,16,0,0,0,0.16067
+mild,defocus,3,"P2 PuzzleBoard, joint refiner",8041,7830,16,0,0,0,0.065546
+mild,defocus,4,"R0 rings, projective",7049,5762,16,0,0,0,0.046765
+mild,defocus,4,"R1 rings, projective + lens",7049,6118,16,0,0,0,0.045077
+mild,defocus,4,"R2 rings, photometric + lens",7049,6355,16,0,0,0,0.025332
+mild,defocus,4,"R3 rings, photometric + lens, repaired",7049,6355,16,0,0,0,0.028673
+mild,defocus,4,"D1 discs, centroid",7049,6467,16,0,0,0,0.37336
+mild,defocus,4,"D2 discs, exact model",7049,6467,16,0,0,0,0.37336
+mild,defocus,4,C1 ChArUco,6929,6743,16,0,1,0,1.0866
+mild,defocus,4,"C2 ChArUco, joint refiner",6929,6743,16,0,0,0,0.13096
+mild,defocus,4,P1 PuzzleBoard,6929,6751,16,0,0,0,0.18419
+mild,defocus,4,"P2 PuzzleBoard, joint refiner",6929,6751,16,0,0,0,0.13096
+mild,defocus,5,"R0 rings, projective",8526,6021,16,0,0,0,0.041644
+mild,defocus,5,"R1 rings, projective + lens",8526,6488,16,0,0,0,0.03836
+mild,defocus,5,"R2 rings, photometric + lens",8526,6748,16,0,0,0,0.02989
+mild,defocus,5,"R3 rings, photometric + lens, repaired",8526,6748,16,0,0,0,0.029512
+mild,defocus,5,"D1 discs, centroid",8526,7948,16,0,0,0,0.42105
+mild,defocus,5,"D2 discs, exact model",8526,7948,16,0,0,0,0.42105
+mild,defocus,5,C1 ChArUco,8347,7710,16,0,10,0,1.7999
+mild,defocus,5,"C2 ChArUco, joint refiner",8347,7710,16,0,0,0,0.081635
+mild,defocus,5,P1 PuzzleBoard,8347,8152,16,0,0,0,0.21939
+mild,defocus,5,"P2 PuzzleBoard, joint refiner",8347,8152,16,0,0,0,0.087283
+mild,defocus,6,"R0 rings, projective",8091,5888,16,0,0,0,0.043897
+mild,defocus,6,"R1 rings, projective + lens",8091,6351,16,0,0,0,0.047347
+mild,defocus,6,"R2 rings, photometric + lens",8091,6594,16,0,0,0,0.02727
+mild,defocus,6,"R3 rings, photometric + lens, repaired",8091,6594,16,0,0,0,0.025509
+mild,defocus,6,"D1 discs, centroid",8091,7513,16,0,0,0,0.41111
+mild,defocus,6,"D2 discs, exact model",8091,7513,16,0,0,0,0.41111
+mild,defocus,6,C1 ChArUco,7920,7403,16,0,12,0,1.6027
+mild,defocus,6,"C2 ChArUco, joint refiner",7920,7403,16,0,0,0,0.074243
+mild,defocus,6,P1 PuzzleBoard,7920,7741,16,0,0,0,0.16477
+mild,defocus,6,"P2 PuzzleBoard, joint refiner",7920,7741,16,0,0,0,0.056422
+mild,defocus,7,"R0 rings, projective",7362,5655,16,0,0,0,0.043031
+mild,defocus,7,"R1 rings, projective + lens",7362,6050,16,0,0,0,0.037438
+mild,defocus,7,"R2 rings, photometric + lens",7362,6278,16,0,0,0,0.026152
+mild,defocus,7,"R3 rings, photometric + lens, repaired",7362,6278,16,0,0,0,0.025642
+mild,defocus,7,"D1 discs, centroid",7362,6788,16,0,0,0,0.53856
+mild,defocus,7,"D2 discs, exact model",7362,6788,16,0,0,0,0.53856
+mild,defocus,7,C1 ChArUco,7235,6925,16,0,3,0,1.9844
+mild,defocus,7,"C2 ChArUco, joint refiner",7235,6925,16,0,0,0,0.068688
+mild,defocus,7,P1 PuzzleBoard,7235,7052,16,0,0,0,0.17129
+mild,defocus,7,"P2 PuzzleBoard, joint refiner",7235,7052,16,0,0,0,0.066419
+mild,defocus,8,"R0 rings, projective",8684,6380,16,0,0,0,0.065868
+mild,defocus,8,"R1 rings, projective + lens",8684,6884,16,0,0,0,0.064117
+mild,defocus,8,"R2 rings, photometric + lens",8684,7127,16,0,0,0,0.032639
+mild,defocus,8,"R3 rings, photometric + lens, repaired",8684,7127,16,0,0,0,0.033712
+mild,defocus,8,"D1 discs, centroid",8684,8092,16,0,0,0,0.35281
+mild,defocus,8,"D2 discs, exact model",8684,8092,16,0,0,0,0.35281
+mild,defocus,8,C1 ChArUco,8477,8001,16,0,5,0,1.8193
+mild,defocus,8,"C2 ChArUco, joint refiner",8477,8001,16,0,0,0,0.11853
+mild,defocus,8,P1 PuzzleBoard,8477,8295,16,0,0,0,0.21996
+mild,defocus,8,"P2 PuzzleBoard, joint refiner",8477,8295,16,0,0,0,0.081794
+mild,defocus,9,"R0 rings, projective",8231,6237,16,0,0,0,0.042703
+mild,defocus,9,"R1 rings, projective + lens",8231,6735,16,0,0,0,0.038073
+mild,defocus,9,"R2 rings, photometric + lens",8231,6957,16,0,0,0,0.031386
+mild,defocus,9,"R3 rings, photometric + lens, repaired",8231,6957,16,0,0,0,0.034815
+mild,defocus,9,"D1 discs, centroid",8231,7691,16,0,0,0,0.47279
+mild,defocus,9,"D2 discs, exact model",8231,7691,16,0,0,0,0.47279
+mild,defocus,9,C1 ChArUco,8036,7591,16,0,9,0,2.5074
+mild,defocus,9,"C2 ChArUco, joint refiner",8036,7591,16,0,0,0,0.064132
+mild,defocus,9,P1 PuzzleBoard,8036,7871,16,0,0,0,0.19643
+mild,defocus,9,"P2 PuzzleBoard, joint refiner",8036,7871,16,0,0,0,0.064132
+mild,defocus,10,"R0 rings, projective",8735,5986,16,0,0,0,0.040989
+mild,defocus,10,"R1 rings, projective + lens",8735,6595,16,0,0,0,0.04389
+mild,defocus,10,"R2 rings, photometric + lens",8735,6839,16,0,0,0,0.026606
+mild,defocus,10,"R3 rings, photometric + lens, repaired",8735,6839,16,0,0,0,0.02557
+mild,defocus,10,"D1 discs, centroid",8735,8141,16,0,0,0,0.44446
+mild,defocus,10,"D2 discs, exact model",8735,8141,16,0,0,0,0.44446
+mild,defocus,10,C1 ChArUco,8543,7983,16,0,15,0,2.6155
+mild,defocus,10,"C2 ChArUco, joint refiner",8543,7983,16,0,1,0,1.3302
+mild,defocus,10,P1 PuzzleBoard,8543,8342,16,0,0,0,0.2113
+mild,defocus,10,"P2 PuzzleBoard, joint refiner",8543,8342,16,0,0,0,0.068232
+mild,defocus,11,"R0 rings, projective",7776,5685,16,0,0,0,0.041683
+mild,defocus,11,"R1 rings, projective + lens",7776,6172,16,0,0,0,0.040758
+mild,defocus,11,"R2 rings, photometric + lens",7776,6404,16,0,0,0,0.027332
+mild,defocus,11,"R3 rings, photometric + lens, repaired",7776,6404,16,0,0,0,0.029673
+mild,defocus,11,"D1 discs, centroid",7776,7234,16,0,0,0,0.46065
+mild,defocus,11,"D2 discs, exact model",7776,7234,16,0,0,0,0.46065
+mild,defocus,11,C1 ChArUco,7621,7177,16,0,4,0,1.3889
+mild,defocus,11,"C2 ChArUco, joint refiner",7621,7177,16,0,0,0,0.062699
+mild,defocus,11,P1 PuzzleBoard,7621,7453,16,0,0,0,0.18555
+mild,defocus,11,"P2 PuzzleBoard, joint refiner",7621,7453,16,0,0,0,0.062699
+mild,sharp,0,"R0 rings, projective",8539,5788,16,0,0,0,0.019687
+mild,sharp,0,"R1 rings, projective + lens",8539,6411,16,0,0,0,0.019472
+mild,sharp,0,"R2 rings, photometric + lens",8539,6656,16,0,0,0,0.02382
+mild,sharp,0,"R3 rings, photometric + lens, repaired",8539,6656,16,0,0,0,0.027326
+mild,sharp,0,"D1 discs, centroid",8539,8014,16,0,0,0,0.4025
+mild,sharp,0,"D2 discs, exact model",8539,8014,16,0,0,0,0.4025
+mild,sharp,0,C1 ChArUco,8308,7732,16,0,2,0,1.3787
+mild,sharp,0,"C2 ChArUco, joint refiner",8308,7732,16,0,0,0,0.053872
+mild,sharp,0,P1 PuzzleBoard,8308,8152,16,0,0,0,0.077092
+mild,sharp,0,"P2 PuzzleBoard, joint refiner",8308,8152,16,0,0,0,0.047929
+mild,sharp,1,"R0 rings, projective",7784,5910,16,0,0,0,0.019428
+mild,sharp,1,"R1 rings, projective + lens",7784,6399,16,0,0,0,0.017523
+mild,sharp,1,"R2 rings, photometric + lens",7784,6623,16,0,0,0,0.020437
+mild,sharp,1,"R3 rings, photometric + lens, repaired",7784,6623,16,0,0,0,0.024906
+mild,sharp,1,"D1 discs, centroid",7784,7188,16,0,0,0,0.29108
+mild,sharp,1,"D2 discs, exact model",7784,7188,16,0,0,0,0.29108
+mild,sharp,1,C1 ChArUco,7624,7404,16,0,1,0,1.8252
+mild,sharp,1,"C2 ChArUco, joint refiner",7624,7404,16,0,0,0,0.052589
+mild,sharp,1,P1 PuzzleBoard,7624,7436,16,0,0,0,0.074748
+mild,sharp,1,"P2 PuzzleBoard, joint refiner",7624,7436,16,0,0,0,0.055742
+mild,sharp,2,"R0 rings, projective",8350,5362,16,0,0,0,0.019752
+mild,sharp,2,"R1 rings, projective + lens",8350,6020,16,0,0,0,0.019773
+mild,sharp,2,"R2 rings, photometric + lens",8350,6212,16,0,0,0,0.02094
+mild,sharp,2,"R3 rings, photometric + lens, repaired",8350,6212,16,0,0,0,0.023723
+mild,sharp,2,"D1 discs, centroid",8350,7793,16,0,0,0,0.42859
+mild,sharp,2,"D2 discs, exact model",8350,7793,16,0,0,0,0.42859
+mild,sharp,2,C1 ChArUco,8169,7460,16,0,0,0,0.88922
+mild,sharp,2,"C2 ChArUco, joint refiner",8169,7460,16,0,0,0,0.05345
+mild,sharp,2,P1 PuzzleBoard,8169,7969,16,0,0,0,0.54092
+mild,sharp,2,"P2 PuzzleBoard, joint refiner",8169,7969,16,0,0,0,0.042148
+mild,sharp,3,"R0 rings, projective",8237,5572,16,0,0,0,0.024972
+mild,sharp,3,"R1 rings, projective + lens",8237,6134,16,0,0,0,0.019506
+mild,sharp,3,"R2 rings, photometric + lens",8237,6316,16,0,0,0,0.027303
+mild,sharp,3,"R3 rings, photometric + lens, repaired",8237,6316,16,0,0,0,0.031714
+mild,sharp,3,"D1 discs, centroid",8237,7663,16,0,0,0,0.64561
+mild,sharp,3,"D2 discs, exact model",8237,7663,16,0,0,0,0.64561
+mild,sharp,3,C1 ChArUco,8041,7449,16,0,3,0,1.9761
+mild,sharp,3,"C2 ChArUco, joint refiner",8041,7449,16,0,0,0,0.062408
+mild,sharp,3,P1 PuzzleBoard,8041,7840,16,0,0,0,0.080699
+mild,sharp,3,"P2 PuzzleBoard, joint refiner",8041,7840,16,0,0,0,0.035009
+mild,sharp,4,"R0 rings, projective",7049,5740,16,0,0,0,0.019999
+mild,sharp,4,"R1 rings, projective + lens",7049,6067,16,0,0,0,0.018483
+mild,sharp,4,"R2 rings, photometric + lens",7049,6297,16,0,0,0,0.020517
+mild,sharp,4,"R3 rings, photometric + lens, repaired",7049,6297,16,0,0,0,0.026918
+mild,sharp,4,"D1 discs, centroid",7049,6467,16,0,0,0,0.36211
+mild,sharp,4,"D2 discs, exact model",7049,6467,16,0,0,0,0.36211
+mild,sharp,4,C1 ChArUco,6929,6746,16,0,0,0,0.22365
+mild,sharp,4,"C2 ChArUco, joint refiner",6929,6746,16,0,0,0,0.047995
+mild,sharp,4,P1 PuzzleBoard,6929,6750,16,0,0,0,0.0694
+mild,sharp,4,"P2 PuzzleBoard, joint refiner",6929,6750,16,0,0,0,0.047484
+mild,sharp,5,"R0 rings, projective",8526,5848,16,0,0,0,0.021634
+mild,sharp,5,"R1 rings, projective + lens",8526,6405,16,0,0,0,0.019881
+mild,sharp,5,"R2 rings, photometric + lens",8526,6623,16,0,0,0,0.016739
+mild,sharp,5,"R3 rings, photometric + lens, repaired",8526,6623,16,0,0,0,0.016862
+mild,sharp,5,"D1 discs, centroid",8526,7948,16,0,0,0,0.41631
+mild,sharp,5,"D2 discs, exact model",8526,7948,16,0,0,0,0.41631
+mild,sharp,5,C1 ChArUco,8347,7831,16,0,8,0,1.77
+mild,sharp,5,"C2 ChArUco, joint refiner",8347,7831,16,0,0,0,0.05414
+mild,sharp,5,P1 PuzzleBoard,8347,8156,16,0,0,0,0.078918
+mild,sharp,5,"P2 PuzzleBoard, joint refiner",8347,8156,16,0,0,0,0.035712
+mild,sharp,6,"R0 rings, projective",8091,5718,16,0,0,0,0.022048
+mild,sharp,6,"R1 rings, projective + lens",8091,6266,16,0,0,0,0.01807
+mild,sharp,6,"R2 rings, photometric + lens",8091,6503,16,0,0,0,0.01963
+mild,sharp,6,"R3 rings, photometric + lens, repaired",8091,6503,16,0,0,0,0.019066
+mild,sharp,6,"D1 discs, centroid",8091,7513,16,0,0,0,0.39893
+mild,sharp,6,"D2 discs, exact model",8091,7513,16,0,0,0,0.39893
+mild,sharp,6,C1 ChArUco,7920,7442,16,0,5,0,2.1824
+mild,sharp,6,"C2 ChArUco, joint refiner",7920,7442,16,0,0,0,0.048579
+mild,sharp,6,P1 PuzzleBoard,7920,7743,16,0,0,0,0.076569
+mild,sharp,6,"P2 PuzzleBoard, joint refiner",7920,7743,16,0,0,0,0.038902
+mild,sharp,7,"R0 rings, projective",7362,5615,16,0,0,0,0.22445
+mild,sharp,7,"R1 rings, projective + lens",7362,6058,16,0,0,0,0.33232
+mild,sharp,7,"R2 rings, photometric + lens",7362,6275,16,0,0,0,0.020766
+mild,sharp,7,"R3 rings, photometric + lens, repaired",7362,6275,16,0,0,0,0.024885
+mild,sharp,7,"D1 discs, centroid",7362,6788,16,0,0,0,0.54123
+mild,sharp,7,"D2 discs, exact model",7362,6788,16,0,0,0,0.54123
+mild,sharp,7,C1 ChArUco,7235,6938,16,0,1,0,1.1092
+mild,sharp,7,"C2 ChArUco, joint refiner",7235,6938,16,0,0,0,0.060494
+mild,sharp,7,P1 PuzzleBoard,7235,7053,16,0,0,0,0.069192
+mild,sharp,7,"P2 PuzzleBoard, joint refiner",7235,7053,16,0,0,0,0.060494
+mild,sharp,8,"R0 rings, projective",8684,6176,16,0,0,0,0.017795
+mild,sharp,8,"R1 rings, projective + lens",8684,6810,16,0,0,0,0.018503
+mild,sharp,8,"R2 rings, photometric + lens",8684,7000,16,0,0,0,0.025396
+mild,sharp,8,"R3 rings, photometric + lens, repaired",8684,7000,16,0,0,0,0.028737
+mild,sharp,8,"D1 discs, centroid",8684,8092,16,0,0,0,0.35638
+mild,sharp,8,"D2 discs, exact model",8684,8092,16,0,0,0,0.35638
+mild,sharp,8,C1 ChArUco,8477,8165,16,0,2,0,1.6556
+mild,sharp,8,"C2 ChArUco, joint refiner",8477,8165,16,0,0,0,0.059618
+mild,sharp,8,P1 PuzzleBoard,8477,8295,16,0,0,0,0.072697
+mild,sharp,8,"P2 PuzzleBoard, joint refiner",8477,8295,16,0,0,0,0.049955
+mild,sharp,9,"R0 rings, projective",8231,6141,16,0,0,0,0.022622
+mild,sharp,9,"R1 rings, projective + lens",8231,6675,16,0,0,0,0.020372
+mild,sharp,9,"R2 rings, photometric + lens",8231,6907,16,0,0,0,0.024975
+mild,sharp,9,"R3 rings, photometric + lens, repaired",8231,6907,16,0,0,0,0.029056
+mild,sharp,9,"D1 discs, centroid",8231,7691,16,0,0,0,0.47567
+mild,sharp,9,"D2 discs, exact model",8231,7691,16,0,0,0,0.47567
+mild,sharp,9,C1 ChArUco,8036,7622,16,0,2,0,1.4016
+mild,sharp,9,"C2 ChArUco, joint refiner",8036,7622,16,0,0,0,0.053401
+mild,sharp,9,P1 PuzzleBoard,8036,7871,16,0,0,0,0.078
+mild,sharp,9,"P2 PuzzleBoard, joint refiner",8036,7871,16,0,0,0,0.039643
+mild,sharp,10,"R0 rings, projective",8735,5841,16,0,0,0,0.21418
+mild,sharp,10,"R1 rings, projective + lens",8735,6486,16,0,0,0,0.023251
+mild,sharp,10,"R2 rings, photometric + lens",8735,6729,16,0,0,0,0.022207
+mild,sharp,10,"R3 rings, photometric + lens, repaired",8735,6729,16,0,0,0,0.02612
+mild,sharp,10,"D1 discs, centroid",8735,8141,16,0,0,0,0.44247
+mild,sharp,10,"D2 discs, exact model",8735,8141,16,0,0,0,0.44247
+mild,sharp,10,C1 ChArUco,8543,7925,16,0,1,0,1.0964
+mild,sharp,10,"C2 ChArUco, joint refiner",8543,7925,16,0,0,0,0.061873
+mild,sharp,10,P1 PuzzleBoard,8543,8340,16,0,0,0,0.075267
+mild,sharp,10,"P2 PuzzleBoard, joint refiner",8543,8340,16,0,0,0,0.040461
+mild,sharp,11,"R0 rings, projective",7776,5592,16,0,0,0,0.027036
+mild,sharp,11,"R1 rings, projective + lens",7776,6135,16,0,0,0,0.018909
+mild,sharp,11,"R2 rings, photometric + lens",7776,6318,16,0,0,0,0.023254
+mild,sharp,11,"R3 rings, photometric + lens, repaired",7776,6318,16,0,0,0,0.027615
+mild,sharp,11,"D1 discs, centroid",7776,7234,16,0,0,0,0.45421
+mild,sharp,11,"D2 discs, exact model",7776,7234,16,0,0,0,0.45421
+mild,sharp,11,C1 ChArUco,7621,7209,16,0,4,0,2.0557
+mild,sharp,11,"C2 ChArUco, joint refiner",7621,7209,16,0,0,0,0.055833
+mild,sharp,11,P1 PuzzleBoard,7621,7446,16,0,0,0,0.084999
+mild,sharp,11,"P2 PuzzleBoard, joint refiner",7621,7446,16,0,0,0,0.040527
+strong,defocus,0,"R0 rings, projective",9392,5459,16,0,0,0,0.047285
+strong,defocus,0,"R1 rings, projective + lens",9392,6263,16,0,0,0,0.03574
+strong,defocus,0,"R2 rings, photometric + lens",9392,6961,16,0,0,0,0.058317
+strong,defocus,0,"R3 rings, photometric + lens, repaired",9392,6961,16,0,0,0,0.02971
+strong,defocus,0,"D1 discs, centroid",9392,8869,16,0,0,0,0.27018
+strong,defocus,0,"D2 discs, exact model",9392,8869,16,0,0,0,0.27018
+strong,defocus,0,C1 ChArUco,9070,8418,16,0,16,0,1.8529
+strong,defocus,0,"C2 ChArUco, joint refiner",9070,8418,16,0,0,0,0.12832
+strong,defocus,0,P1 PuzzleBoard,9070,8888,16,0,0,0,0.23679
+strong,defocus,0,"P2 PuzzleBoard, joint refiner",9070,8888,16,0,0,0,0.096732
+strong,defocus,1,"R0 rings, projective",8746,5476,16,0,0,0,0.049821
+strong,defocus,1,"R1 rings, projective + lens",8746,6230,16,0,0,0,0.041166
+strong,defocus,1,"R2 rings, photometric + lens",8746,6896,16,0,0,0,0.058414
+strong,defocus,1,"R3 rings, photometric + lens, repaired",8746,6896,16,0,0,0,0.036368
+strong,defocus,1,"D1 discs, centroid",8746,8178,16,0,0,0,0.24337
+strong,defocus,1,"D2 discs, exact model",8746,8178,16,0,0,0,0.24337
+strong,defocus,1,C1 ChArUco,8504,8089,16,0,8,0,1.651
+strong,defocus,1,"C2 ChArUco, joint refiner",8504,8089,16,0,0,0,0.1148
+strong,defocus,1,P1 PuzzleBoard,8504,8299,16,0,0,0,0.16974
+strong,defocus,1,"P2 PuzzleBoard, joint refiner",8504,8299,16,0,0,0,0.099619
+strong,defocus,2,"R0 rings, projective",9336,4973,16,0,0,0,0.043628
+strong,defocus,2,"R1 rings, projective + lens",9336,5779,16,0,0,0,0.042818
+strong,defocus,2,"R2 rings, photometric + lens",9336,6436,16,0,0,0,0.051373
+strong,defocus,2,"R3 rings, photometric + lens, repaired",9336,6436,16,0,0,0,0.028614
+strong,defocus,2,"D1 discs, centroid",9336,8772,16,0,0,0,0.28518
+strong,defocus,2,"D2 discs, exact model",9336,8772,16,0,0,0,0.28518
+strong,defocus,2,C1 ChArUco,9079,8202,16,0,14,0,2.1228
+strong,defocus,2,"C2 ChArUco, joint refiner",9079,8202,16,0,1,0,1.7467
+strong,defocus,2,P1 PuzzleBoard,9079,8846,16,0,3,0,1.2385
+strong,defocus,2,"P2 PuzzleBoard, joint refiner",9079,8846,16,0,0,0,0.10859
+strong,defocus,3,"R0 rings, projective",9132,5233,16,0,1,0,2.5662
+strong,defocus,3,"R1 rings, projective + lens",9132,5946,16,0,0,0,0.029893
+strong,defocus,3,"R2 rings, photometric + lens",9132,6475,16,0,0,0,0.064234
+strong,defocus,3,"R3 rings, photometric + lens, repaired",9132,6475,16,0,0,0,0.031542
+strong,defocus,3,"D1 discs, centroid",9132,8609,16,0,0,0,0.36295
+strong,defocus,3,"D2 discs, exact model",9132,8609,16,0,0,0,0.36295
+strong,defocus,3,C1 ChArUco,8890,8040,16,0,11,0,1.7423
+strong,defocus,3,"C2 ChArUco, joint refiner",8890,8040,16,0,0,0,0.18188
+strong,defocus,3,P1 PuzzleBoard,8890,8684,16,0,1,0,1.0241
+strong,defocus,3,"P2 PuzzleBoard, joint refiner",8890,8684,16,0,0,0,0.10828
+strong,defocus,4,"R0 rings, projective",8001,5616,16,0,0,0,0.041676
+strong,defocus,4,"R1 rings, projective + lens",8001,6123,16,0,0,0,0.033955
+strong,defocus,4,"R2 rings, photometric + lens",8001,6696,16,0,0,0,0.061524
+strong,defocus,4,"R3 rings, photometric + lens, repaired",8001,6696,16,0,0,0,0.027679
+strong,defocus,4,"D1 discs, centroid",8001,7416,16,0,0,0,0.27993
+strong,defocus,4,"D2 discs, exact model",8001,7416,16,0,0,0,0.27993
+strong,defocus,4,C1 ChArUco,7810,7542,16,0,1,0,1.0768
+strong,defocus,4,"C2 ChArUco, joint refiner",7810,7542,16,0,0,0,0.13515
+strong,defocus,4,P1 PuzzleBoard,7810,7611,16,0,0,0,0.16554
+strong,defocus,4,"P2 PuzzleBoard, joint refiner",7810,7611,16,0,0,0,0.10981
+strong,defocus,5,"R0 rings, projective",9504,5442,16,0,0,0,0.045827
+strong,defocus,5,"R1 rings, projective + lens",9504,6288,16,0,0,0,0.041038
+strong,defocus,5,"R2 rings, photometric + lens",9504,7004,16,0,0,0,0.053048
+strong,defocus,5,"R3 rings, photometric + lens, repaired",9504,7004,16,0,0,0,0.038099
+strong,defocus,5,"D1 discs, centroid",9504,8919,16,0,0,0,0.25136
+strong,defocus,5,"D2 discs, exact model",9504,8919,16,0,0,0,0.25136
+strong,defocus,5,C1 ChArUco,9178,8346,16,0,15,0,1.8004
+strong,defocus,5,"C2 ChArUco, joint refiner",9178,8346,16,0,0,0,0.12108
+strong,defocus,5,P1 PuzzleBoard,9178,8979,16,0,0,0,0.72046
+strong,defocus,5,"P2 PuzzleBoard, joint refiner",9178,8979,16,0,0,0,0.12108
+strong,sharp,0,"R0 rings, projective",9392,5299,16,0,0,0,0.032369
+strong,sharp,0,"R1 rings, projective + lens",9392,6131,16,0,0,0,0.020157
+strong,sharp,0,"R2 rings, photometric + lens",9392,6838,16,0,0,0,0.047464
+strong,sharp,0,"R3 rings, photometric + lens, repaired",9392,6838,16,0,0,0,0.02446
+strong,sharp,0,"D1 discs, centroid",9392,8869,16,0,0,0,0.26818
+strong,sharp,0,"D2 discs, exact model",9392,8869,16,0,0,0,0.26818
+strong,sharp,0,C1 ChArUco,9070,8471,16,0,11,0,2.4294
+strong,sharp,0,"C2 ChArUco, joint refiner",9070,8471,16,0,0,0,0.12994
+strong,sharp,0,P1 PuzzleBoard,9070,8888,16,0,0,0,0.077975
+strong,sharp,0,"P2 PuzzleBoard, joint refiner",9070,8888,16,0,0,0,0.0948
+strong,sharp,1,"R0 rings, projective",8746,5472,16,0,1,0,2.3202
+strong,sharp,1,"R1 rings, projective + lens",8746,6182,16,0,0,0,0.018153
+strong,sharp,1,"R2 rings, photometric + lens",8746,6771,16,0,0,0,0.047189
+strong,sharp,1,"R3 rings, photometric + lens, repaired",8746,6771,16,0,0,0,0.032418
+strong,sharp,1,"D1 discs, centroid",8746,8178,16,0,0,0,0.23267
+strong,sharp,1,"D2 discs, exact model",8746,8178,16,0,0,0,0.23267
+strong,sharp,1,C1 ChArUco,8504,8099,16,0,3,0,2.4552
+strong,sharp,1,"C2 ChArUco, joint refiner",8504,8099,16,0,0,0,0.11885
+strong,sharp,1,P1 PuzzleBoard,8504,8298,16,0,0,0,0.070914
+strong,sharp,1,"P2 PuzzleBoard, joint refiner",8504,8298,16,0,0,0,0.088524
+strong,sharp,2,"R0 rings, projective",9336,4917,16,0,2,0,3.0521
+strong,sharp,2,"R1 rings, projective + lens",9336,5690,16,0,0,0,0.019096
+strong,sharp,2,"R2 rings, photometric + lens",9336,6329,16,0,0,0,0.056168
+strong,sharp,2,"R3 rings, photometric + lens, repaired",9336,6329,16,0,0,0,0.028879
+strong,sharp,2,"D1 discs, centroid",9336,8772,16,0,0,0,0.2702
+strong,sharp,2,"D2 discs, exact model",9336,8772,16,0,0,0,0.2702
+strong,sharp,2,C1 ChArUco,9079,8328,16,0,11,0,1.9975
+strong,sharp,2,"C2 ChArUco, joint refiner",9079,8328,16,0,0,0,0.14231
+strong,sharp,2,P1 PuzzleBoard,9079,8857,16,0,3,0,1.1452
+strong,sharp,2,"P2 PuzzleBoard, joint refiner",9079,8857,16,0,0,0,0.097061
+strong,sharp,3,"R0 rings, projective",9132,5100,16,0,0,0,0.034704
+strong,sharp,3,"R1 rings, projective + lens",9132,5851,16,0,0,0,0.019201
+strong,sharp,3,"R2 rings, photometric + lens",9132,6427,16,0,0,0,0.054063
+strong,sharp,3,"R3 rings, photometric + lens, repaired",9132,6427,16,0,0,0,0.032447
+strong,sharp,3,"D1 discs, centroid",9132,8609,16,0,0,0,0.35765
+strong,sharp,3,"D2 discs, exact model",9132,8609,16,0,0,0,0.35765
+strong,sharp,3,C1 ChArUco,8890,8063,16,0,10,0,2.3363
+strong,sharp,3,"C2 ChArUco, joint refiner",8890,8063,16,0,0,0,0.17151
+strong,sharp,3,P1 PuzzleBoard,8890,8684,16,0,1,0,1.4345
+strong,sharp,3,"P2 PuzzleBoard, joint refiner",8890,8684,16,0,0,0,0.12367
+strong,sharp,4,"R0 rings, projective",8001,5513,16,0,0,0,0.031931
+strong,sharp,4,"R1 rings, projective + lens",8001,6050,16,0,0,0,0.021968
+strong,sharp,4,"R2 rings, photometric + lens",8001,6646,16,0,0,0,0.056268
+strong,sharp,4,"R3 rings, photometric + lens, repaired",8001,6646,16,0,0,0,0.031555
+strong,sharp,4,"D1 discs, centroid",8001,7416,16,0,0,0,0.27854
+strong,sharp,4,"D2 discs, exact model",8001,7416,16,0,0,0,0.27854
+strong,sharp,4,C1 ChArUco,7810,7537,16,0,2,0,1.7907
+strong,sharp,4,"C2 ChArUco, joint refiner",7810,7537,16,0,0,0,0.1494
+strong,sharp,4,P1 PuzzleBoard,7810,7611,16,0,0,0,0.07343
+strong,sharp,4,"P2 PuzzleBoard, joint refiner",7810,7611,16,0,0,0,0.09913
+strong,sharp,5,"R0 rings, projective",9504,5406,16,0,1,0,2.2717
+strong,sharp,5,"R1 rings, projective + lens",9504,6185,16,0,0,0,0.019654
+strong,sharp,5,"R2 rings, photometric + lens",9504,6820,16,0,0,0,0.04974
+strong,sharp,5,"R3 rings, photometric + lens, repaired",9504,6820,16,0,0,0,0.03318
+strong,sharp,5,"D1 discs, centroid",9504,8919,16,0,0,0,0.23971
+strong,sharp,5,"D2 discs, exact model",9504,8919,16,0,0,0,0.23971
+strong,sharp,5,C1 ChArUco,9178,8458,16,0,10,0,2.3082
+strong,sharp,5,"C2 ChArUco, joint refiner",9178,8458,16,0,0,0,0.12725
+strong,sharp,5,P1 PuzzleBoard,9178,8986,16,0,0,0,0.29224
+strong,sharp,5,"P2 PuzzleBoard, joint refiner",9178,8986,16,0,0,0,0.08941
+strong,sharp,6,"R0 rings, projective",8991,5262,16,0,0,0,0.029241
+strong,sharp,6,"R1 rings, projective + lens",8991,6043,16,0,0,0,0.020046
+strong,sharp,6,"R2 rings, photometric + lens",8991,6643,16,0,0,0,0.068309
+strong,sharp,6,"R3 rings, photometric + lens, repaired",8991,6643,16,0,0,0,0.021129
+strong,sharp,6,"D1 discs, centroid",8991,8456,16,0,0,0,0.2782
+strong,sharp,6,"D2 discs, exact model",8991,8456,16,0,0,0,0.2782
+strong,sharp,6,C1 ChArUco,8721,8027,16,0,4,0,2.6349
+strong,sharp,6,"C2 ChArUco, joint refiner",8721,8027,16,0,0,0,0.14177
+strong,sharp,6,P1 PuzzleBoard,8721,8523,16,0,0,0,0.075747
+strong,sharp,6,"P2 PuzzleBoard, joint refiner",8721,8523,16,0,0,0,0.10985
+strong,sharp,7,"R0 rings, projective",8293,5234,16,0,1,0,3.0244
+strong,sharp,7,"R1 rings, projective + lens",8293,5884,16,0,0,0,0.019142
+strong,sharp,7,"R2 rings, photometric + lens",8293,6445,16,0,0,0,0.074261
+strong,sharp,7,"R3 rings, photometric + lens, repaired",8293,6445,16,0,0,0,0.026471
+strong,sharp,7,"D1 discs, centroid",8293,7735,16,0,0,0,0.3344
+strong,sharp,7,"D2 discs, exact model",8293,7735,16,0,0,0,0.3344
+strong,sharp,7,C1 ChArUco,8085,7678,16,0,2,0,1.3122
+strong,sharp,7,"C2 ChArUco, joint refiner",8085,7678,16,0,1,0,1.3122
+strong,sharp,7,P1 PuzzleBoard,8085,7892,16,0,0,0,0.073089
+strong,sharp,7,"P2 PuzzleBoard, joint refiner",8085,7892,16,0,0,0,0.11725
+strong,sharp,8,"R0 rings, projective",9604,5643,16,0,1,0,2.7636
+strong,sharp,8,"R1 rings, projective + lens",9604,6515,16,0,0,0,0.021315
+strong,sharp,8,"R2 rings, photometric + lens",9604,7141,16,0,0,0,0.049274
+strong,sharp,8,"R3 rings, photometric + lens, repaired",9604,7141,16,0,0,0,0.030032
+strong,sharp,8,"D1 discs, centroid",9604,9077,16,0,0,0,0.23451
+strong,sharp,8,"D2 discs, exact model",9604,9077,16,0,0,0,0.23451
+strong,sharp,8,C1 ChArUco,9333,8813,16,0,4,0,1.6451
+strong,sharp,8,"C2 ChArUco, joint refiner",9333,8813,16,0,0,0,0.10396
+strong,sharp,8,P1 PuzzleBoard,9333,9120,16,0,0,0,0.072016
+strong,sharp,8,"P2 PuzzleBoard, joint refiner",9333,9120,16,0,0,0,0.070363
+strong,sharp,9,"R0 rings, projective",9139,5485,16,0,1,0,2.4277
+strong,sharp,9,"R1 rings, projective + lens",9139,6333,16,0,0,0,0.024539
+strong,sharp,9,"R2 rings, photometric + lens",9139,6960,16,0,0,0,0.049431
+strong,sharp,9,"R3 rings, photometric + lens, repaired",9139,6960,16,0,0,0,0.016602
+strong,sharp,9,"D1 discs, centroid",9139,8626,16,0,0,0,0.31503
+strong,sharp,9,"D2 discs, exact model",9139,8626,16,0,0,0,0.31503
+strong,sharp,9,C1 ChArUco,8867,8252,16,0,6,0,2.5658
+strong,sharp,9,"C2 ChArUco, joint refiner",8867,8252,16,0,0,0,0.15514
+strong,sharp,9,P1 PuzzleBoard,8867,8670,16,0,0,0,0.10075
+strong,sharp,9,"P2 PuzzleBoard, joint refiner",8867,8670,16,0,0,0,0.097232
+strong,sharp,10,"R0 rings, projective",9754,5323,16,0,0,0,0.034131
+strong,sharp,10,"R1 rings, projective + lens",9754,6204,16,0,0,0,0.022433
+strong,sharp,10,"R2 rings, photometric + lens",9754,6853,16,0,0,0,0.068131
+strong,sharp,10,"R3 rings, photometric + lens, repaired",9754,6853,16,0,0,0,0.022651
+strong,sharp,10,"D1 discs, centroid",9754,9166,16,0,0,0,0.28725
+strong,sharp,10,"D2 discs, exact model",9754,9166,16,0,0,0,0.28725
+strong,sharp,10,C1 ChArUco,9443,8667,16,0,8,0,1.4599
+strong,sharp,10,"C2 ChArUco, joint refiner",9443,8667,16,0,0,0,0.16023
+strong,sharp,10,P1 PuzzleBoard,9443,9215,16,0,0,0,0.076514
+strong,sharp,10,"P2 PuzzleBoard, joint refiner",9443,9215,16,0,0,0,0.11846
+strong,sharp,11,"R0 rings, projective",8744,5013,16,0,1,0,2.8353
+strong,sharp,11,"R1 rings, projective + lens",8744,5779,16,0,0,0,0.019827
+strong,sharp,11,"R2 rings, photometric + lens",8744,6443,16,0,0,0,0.054527
+strong,sharp,11,"R3 rings, photometric + lens, repaired",8744,6443,16,0,0,0,0.023521
+strong,sharp,11,"D1 discs, centroid",8744,8172,16,0,0,0,0.28506
+strong,sharp,11,"D2 discs, exact model",8744,8172,16,0,0,0,0.28506
+strong,sharp,11,C1 ChArUco,8485,7809,16,0,7,0,1.6765
+strong,sharp,11,"C2 ChArUco, joint refiner",8485,7809,16,0,0,0,0.15679
+strong,sharp,11,P1 PuzzleBoard,8485,8287,16,0,0,0,0.085526
+strong,sharp,11,"P2 PuzzleBoard, joint refiner",8485,8287,16,0,0,0,0.11982

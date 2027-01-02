@@ -52,6 +52,7 @@ C1 and C2 are the paper, C5 a side result. C3 and C4 stay out of it.
 | [e06](experiments/e06-image-calibration/README.md) | Do ringgrid's centres carry them into a calibration? | diagnostic |
 | [e07](experiments/e07-coverage/README.md) | Which observations does a calibration need, and which are missed? | diagnostic |
 | [e08](experiments/e08-replication/README.md) | Does e06 survive a second implementation? | settled |
+| [e09](experiments/e09-baselines/README.md) | Are rays from rings better than from discs, ChArUco and PuzzleBoard? | diagnostic |
 
 ## Dropped, and why
 

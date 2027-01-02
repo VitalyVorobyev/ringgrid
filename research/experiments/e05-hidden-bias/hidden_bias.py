@@ -3,6 +3,8 @@
 Each repetition draws a pose set, adds one bias field to the true projections, calibrates
 (pinhole, k1 k2 p1 p2, all poses free) and compares the result with the true camera.
 Run from the repository root: .venv/bin/python research/experiments/e05-hidden-bias/hidden_bias.py
+
+A camera is fx, fy, cx, cy, k1, k2, p1, p2, optionally followed by k3, k4, k5, k6 and two sensor tilts in rad (e11).
 """
 
 import argparse
@@ -20,11 +22,23 @@ LENSES = {"mild": (-0.10, 0.02), "strong": (-0.35, 0.12)}
 
 
 def distort(x, d):
-    k1, k2, p1, p2 = d
+    k1, k2, p1, p2, k3, k4, k5, k6 = (*d[:8], 0, 0, 0, 0)[:8]
     r2 = (x**2).sum(-1, keepdims=True)
     a, b = x[..., :1], x[..., 1:]
     t = np.concatenate((2 * p1 * a * b + p2 * (r2 + 2 * a * a), p1 * (r2 + 2 * b * b) + 2 * p2 * a * b), -1)
-    return x * (1 + k1 * r2 + k2 * r2 * r2) + t
+    return x * (1 + k1 * r2 + k2 * r2 * r2 + k3 * r2**3) / (1 + k4 * r2 + k5 * r2**2 + k6 * r2**3) + t
+
+
+def sensor(tilt):
+    """Homography from the image plane to a sensor turned about x, then y, around the point on the optical axis."""
+    (cx, cy), (sx, sy) = np.cos(tilt), np.sin(tilt)
+    Q = np.array([[cy, 0, -sy], [0, 1, 0], [sy, 0, cy]]) @ np.array([[1, 0, 0], [0, cx, sx], [0, -sx, cx]])
+    return np.array([[Q[2, 2], 0, -Q[0, 2]], [0, Q[2, 2], -Q[1, 2]], [0, 0, 1]]) @ Q
+
+
+def warp(M, x):
+    p = x @ M[:, :2].T + M[:, 2]
+    return p[..., :2] / p[..., 2:]
 
 
 def rot(w):
@@ -37,7 +51,8 @@ def rot(w):
 
 def project(cam, R, t, X):
     p = X @ R.T + t
-    return distort(p[..., :2] / p[..., 2:], cam[4:]) * cam[:2] + cam[2:4]
+    x = distort(p[..., :2] / p[..., 2:], cam[4:])
+    return (warp(sensor(cam[12:]), x) if len(cam) > 12 else x) * cam[:2] + cam[2:4]
 
 
 def poses(rng):
@@ -73,7 +88,7 @@ def centroid(cam, R, t, X, rho):
 def fields(cam, views, X, rng):
     """Bias in pixels for every view and every board point."""
     pin = cam.copy()
-    pin[4:] = 0
+    pin[4:12] = 0
     code = rng.normal(size=(len(X), 2))
     out = {k: [] for k in ("perspective", "distortion", "two rims", "defocus", "code", "white")}
     for R, t in views:
@@ -97,13 +112,12 @@ def fields(cam, views, X, rng):
     return out
 
 
-def jacobian(cam, R, t, X):
-    """Central differences of one view: 8 camera columns, 6 pose columns (left perturbation)."""
-    cols, h = [], np.array([1e-2] * 4 + [1e-5] * 4)
-    for i in range(8):
-        d = np.zeros(8)
-        d[i] = h[i]
-        cols.append((project(cam + d, R, t, X) - project(cam - d, R, t, X)) / (2 * h[i]))
+def jacobian(cam, R, t, X, free=None):
+    """Central differences of one view: a column per free direction of the camera, 6 pose columns (left perturbation)."""
+    cols = []
+    for v in (np.eye(len(cam)) if free is None else free).T:
+        h = 1e-2 if v[:4].any() else 1e-5
+        cols.append((project(cam + h * v, R, t, X) - project(cam - h * v, R, t, X)) / (2 * h))
     for d in np.eye(3) * 1e-6:
         cols.append((project(cam, rot(d) @ R, t, X) - project(cam, rot(-d) @ R, t, X)) / 2e-6)
     for d in np.eye(3) * 1e-3:
@@ -111,39 +125,53 @@ def jacobian(cam, R, t, X):
     return np.stack([c.ravel() for c in cols], -1)
 
 
-def solve(cam, views, pts, res):
-    """One Gauss-Newton step through the Schur complement of the poses."""
-    A, g, parts = np.zeros((8, 8)), np.zeros(8), []
+def normal(cam, views, pts, res, free=None):
+    """Normal equations of the camera without the poses (Schur complement), and what is needed to get the poses back."""
+    n = len(cam) if free is None else free.shape[1]
+    A, g, parts = np.zeros((n, n)), np.zeros(n), []
     for (R, t), X, r in zip(views, pts, res):
-        J = jacobian(cam, R, t, X)
+        J = jacobian(cam, R, t, X, free)
         s = np.linalg.norm(J, axis=0)
-        C, P = J[:, :8], J[:, 8:] / s[8:]
+        C, P = J[:, :n], J[:, n:] / s[n:]
         q, rr = np.linalg.qr(P)
         C2, r2 = C - q @ (q.T @ C), r.ravel() - q @ (q.T @ r.ravel())
         A += C2.T @ C2
         g += C2.T @ r2
-        parts.append((C, q, rr, s[8:], r.ravel()))
+        parts.append((C, q, rr, s[n:], r.ravel()))
+    return A, g, parts
+
+
+def solve(cam, views, pts, res, free=None):
+    """One Gauss-Newton step; `free` has a column per free direction of the camera, by default every parameter."""
+    A, g, parts = normal(cam, views, pts, res, free)
     d = 1 / np.sqrt(np.diag(A))
     dc = d * np.linalg.solve(A * d[:, None] * d, d * g)
     dp = [np.linalg.solve(rr, q.T @ (r - C @ dc)) / s for C, q, rr, s, r in parts]
-    return dc, dp
+    return dc if free is None else free @ dc, dp
 
 
-def calibrate(cam, views, pts, obs, iters=12):
+def fit(cam, views, pts, obs, iters=12, free=None):
+    """Camera, poses and residuals of the calibration."""
     cam, views = cam.copy(), list(views)
     for _ in range(iters):
         res = [o - project(cam, R, t, X) for (R, t), X, o in zip(views, pts, obs)]
-        dc, dp = solve(cam, views, pts, res)
+        dc, dp = solve(cam, views, pts, res, free)
         cam += dc
         views = [(rot(p[:3]) @ R, t + p[3:]) for (R, t), p in zip(views, dp)]
         if np.abs(dc[:4]).max() < 1e-7:
             break
-    res = [o - project(cam, R, t, X) for (R, t), X, o in zip(views, pts, obs)]
+    return cam, views, [o - project(cam, R, t, X) for (R, t), X, o in zip(views, pts, obs)]
+
+
+def calibrate(cam, views, pts, obs, iters=12):
+    cam, _, res = fit(cam, views, pts, obs, iters)
     return cam, np.sqrt(np.mean(np.concatenate([r.ravel() for r in res]) ** 2) * 2)
 
 
 def rays(cam, uv):
     y = (uv - cam[2:4]) / cam[:2]
+    if len(cam) > 12:
+        y = warp(np.linalg.inv(sensor(cam[12:])), y)
     x = y.copy()
     for _ in range(60):
         x = x + y - distort(x, cam[4:])

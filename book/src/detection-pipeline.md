@@ -138,7 +138,9 @@ finished result — the one knob that trades recall for centre quality.
   in other candidates' markers at cells it lacks.
 - **Lens mappers** run a first pass without the mapper, then a second pass
   seeded with the first pass's centres, with edge sampling, fits and decoding
-  in the undistorted working frame ([Detection Modes](detection-modes.md)).
+  in the undistorted working frame. Rings that only the lens explains fail the
+  first pass's geometric check; they are seeds as well, and the second pass
+  decides on them ([Detection Modes](detection-modes.md)).
 
 One board per image is supported. With a second board in view, its rings can
 be labelled into the first.

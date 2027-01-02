@@ -185,7 +185,7 @@ const UNCONFIRMED_MIN_SUPPORT: usize = 8;
 const UNCONFIRMED_MAX_PX: f64 = 2.0;
 
 /// Outcome of [`geometric_verify_filter`].
-#[derive(Debug, Default, Clone, Copy)]
+#[derive(Debug, Default, Clone)]
 pub(super) struct GeometricVerifyStats {
     /// Number of decoded markers inspected by the gate.
     pub(super) n_decoded_checked: usize,
@@ -197,8 +197,8 @@ pub(super) struct GeometricVerifyStats {
     /// Undecoded markers flagged by their code-confirmed neighbourhood
     /// ([`unconfirmed_outliers`]; reason tally).
     pub(super) n_removed_unconfirmed: usize,
-    /// Actual number of markers removed (deduplicated union of all tests).
-    pub(super) n_removed_total: usize,
+    /// The markers removed (union of all tests), in input order.
+    pub(super) removed: Vec<MarkerRecord>,
     /// Local residual threshold used (px).
     pub(super) t_local_px: f64,
     /// Global residual threshold used (px); `None` when no final homography.
@@ -324,16 +324,15 @@ pub(super) fn geometric_verify_filter(
     let flagged_unconfirmed = unconfirmed_outliers(markers, target, &rejected);
 
     // --- Reject = union, single retain pass ---
-    let n_before = markers.len();
     let mut n_removed_local = 0usize;
     let mut n_removed_global = 0usize;
     let mut n_removed_unconfirmed = 0usize;
     let mut index = 0usize;
-    markers.retain(|m| {
+    let is_bad = |m: &mut MarkerRecord| {
         let unconfirmed_bad = flagged_unconfirmed.contains(&index);
         index += 1;
         let Some(coord) = marker_cell_coord(m, target) else {
-            return true;
+            return false;
         };
         let local_bad = flagged_coords.contains(&coord);
         let global_bad = flagged_global_coords.contains(&coord);
@@ -346,22 +345,23 @@ pub(super) fn geometric_verify_filter(
         if unconfirmed_bad {
             n_removed_unconfirmed += 1;
         }
-        !(local_bad || global_bad || unconfirmed_bad)
-    });
+        local_bad || global_bad || unconfirmed_bad
+    };
+    let removed: Vec<MarkerRecord> = markers.extract_if(.., is_bad).collect();
 
     let stats = GeometricVerifyStats {
         n_decoded_checked,
         n_removed_local,
         n_removed_global,
         n_removed_unconfirmed,
-        n_removed_total: n_before - markers.len(),
+        removed,
         t_local_px: t_local,
         t_global_px: t_global,
     };
-    if stats.n_removed_total > 0 {
+    if !stats.removed.is_empty() {
         tracing::info!(
             n_decoded_checked = stats.n_decoded_checked,
-            n_removed_total = stats.n_removed_total,
+            n_removed_total = stats.removed.len(),
             n_removed_local = stats.n_removed_local,
             n_removed_global = stats.n_removed_global,
             n_removed_unconfirmed = stats.n_removed_unconfirmed,
@@ -744,10 +744,7 @@ mod tests {
         let n = markers.len();
         assert!(n > 20, "test board should expose a full lattice");
         let stats = geometric_verify_filter(&mut markers, Some(&h), &board);
-        assert_eq!(
-            stats.n_removed_total, 0,
-            "clean lattice must not be filtered"
-        );
+        assert_eq!(stats.removed.len(), 0, "clean lattice must not be filtered");
         assert_eq!(markers.len(), n);
         assert!(markers.iter().all(|m| m.fit.h_reproj_err_px.is_some()));
     }
@@ -776,7 +773,8 @@ mod tests {
         let n = markers.len();
         let stats = geometric_verify_filter(&mut markers, Some(&h), &board);
         assert_eq!(
-            stats.n_removed_total, 0,
+            stats.removed.len(),
+            0,
             "distorted true markers must survive"
         );
         assert_eq!(markers.len(), n);
@@ -814,7 +812,7 @@ mod tests {
         );
         let mut clean = markers.clone();
         let stats = geometric_verify_filter(&mut clean, Some(&h), &board);
-        assert_eq!(stats.n_removed_total, 0, "true markers must survive");
+        assert_eq!(stats.removed.len(), 0, "true markers must survive");
 
         // Label the interior marker with its neighbour's cell: ~1 pitch off.
         let target = most_interior_id(&board, &h);
@@ -871,12 +869,12 @@ mod tests {
             markers.iter().any(|m| m.id == Some(far)),
             "a far marker must be retained"
         );
-        assert!(stats.n_removed_total >= 1);
+        assert!(!stats.removed.is_empty());
         // Local, not a global cascade: at most the target plus its six neighbors.
         assert!(
-            stats.n_removed_total <= 7,
+            stats.removed.len() <= 7,
             "removed {} — cascade too large",
-            stats.n_removed_total
+            stats.removed.len()
         );
         assert!(markers.len() >= n - 7);
         // The gate removes; it never manufactures an id:None blob.
@@ -907,7 +905,7 @@ mod tests {
             "no complete pair ⇒ local cannot flag"
         );
         assert_eq!(stats.n_removed_global, 1);
-        assert_eq!(stats.n_removed_total, 1);
+        assert_eq!(stats.removed.len(), 1);
         assert!(!markers.iter().any(|m| m.id == Some(a)));
         assert!(markers.iter().any(|m| m.id == Some(b)));
     }
@@ -1013,7 +1011,8 @@ mod tests {
         let stats = geometric_verify_filter(&mut markers, None, &board);
         assert!(stats.t_global_px.is_none());
         assert_eq!(
-            stats.n_removed_total, 0,
+            stats.removed.len(),
+            0,
             "clean lattice, no H ⇒ nothing removed"
         );
         assert_eq!(markers.len(), n);
@@ -1173,7 +1172,7 @@ mod tests {
         let stats = geometric_verify_filter(&mut markers, Some(&h), &board);
 
         assert_eq!(stats.n_removed_unconfirmed, 1, "{stats:?}");
-        assert_eq!(stats.n_removed_total, 1, "{stats:?}");
+        assert_eq!(stats.removed.len(), 1, "{stats:?}");
         assert!(!markers.iter().any(|m| m.id == Some(interior)));
         assert_eq!(
             markers.iter().filter(|m| m.decode.is_none()).count(),

@@ -230,6 +230,18 @@ detected with the true lens, 240 per board:
 at the limit can lose what the first pass had: in one view 6 of 42 decodes agree in the first pass
 and 2 of 55 in the second, where 4 are needed. Open: hand over the first placement (`ALGO-046`).
 
+Rings that fail the first pass's geometric verification are seeds too: without the lens, good rings
+fail it. Left out, they cost recall, most of it near the image border. 720 rendered views with the true
+lens (306,567 complete rings; no wrong ID and no centre beyond 0.5 px either way):
+
+| lens | recall, verified seeds | recall, all seeds | 20–35 px from the border |
+|---|---:|---:|---:|
+| mild | 0.942 | 0.969 | 0.71 → 0.94 |
+| strong | 0.862 | 0.941 | 0.47 → 0.86 |
+
+On the 960 views above this places 13,312 more rings and anchors 4 more plain views, still with no wrong
+ring. Only positions are handed over, so a wrong label of the first pass cannot reach the second.
+
 ## Reproduce
 
 ```sh

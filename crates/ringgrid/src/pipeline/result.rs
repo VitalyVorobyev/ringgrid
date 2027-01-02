@@ -371,6 +371,10 @@ impl DetectionResult {
 pub(crate) struct PipelineResult {
     /// Rich working markers; `center` is in image pixels.
     pub markers: Vec<MarkerRecord>,
+    /// Rings that the verification in finalize removed from `markers`, never
+    /// reported. A second pass with a lens model is seeded with them too:
+    /// without the lens, good rings fail that test.
+    pub unverified: Vec<MarkerRecord>,
     /// Coordinate frame of `homography` output.
     pub homography_frame: DetectionFrame,
     /// Image dimensions [width, height].
@@ -479,9 +483,9 @@ fn split_marker_record(record: MarkerRecord) -> (DetectedMarker, MarkerDiagnosti
     (marker, diagnostics)
 }
 
-/// Build pass-2 seed proposals from pass-1 detection markers.
-///
-/// Used internally for two-pass / self-undistort seeding.
+/// Build pass-2 seed proposals from every ring pass 1 found, those that failed
+/// its geometric verification included. Only positions are handed over: pass 2
+/// fits, decodes, labels and verifies them anew, in the lens's frame.
 ///
 /// Ordering is deterministic and confidence-ranked:
 /// 1. higher `confidence` first (`NaN`/non-finite treated as `-inf`)
@@ -489,9 +493,11 @@ fn split_marker_record(record: MarkerRecord) -> (DetectedMarker, MarkerDiagnosti
 /// 3. decoded ID ascending
 /// 4. center `x` ascending, then `y` ascending
 /// 5. original marker index (stable final tie-break)
-pub(crate) fn seed_proposals(markers: &[MarkerRecord], max_seeds: Option<usize>) -> Vec<Proposal> {
-    let mut candidates: Vec<SeedCandidate> = markers
+pub(crate) fn seed_proposals(pass1: &PipelineResult, max_seeds: Option<usize>) -> Vec<Proposal> {
+    let mut candidates: Vec<SeedCandidate> = pass1
+        .markers
         .iter()
+        .chain(&pass1.unverified)
         .enumerate()
         .filter_map(|(source_index, marker)| {
             let x = marker.center[0] as f32;
@@ -555,6 +561,26 @@ mod tests {
         }
     }
 
+    fn seeds(markers: &[MarkerRecord], max_seeds: Option<usize>) -> Vec<Proposal> {
+        let pass1 = PipelineResult {
+            markers: markers.to_vec(),
+            ..PipelineResult::default()
+        };
+        seed_proposals(&pass1, max_seeds)
+    }
+
+    /// Without the lens, good rings fail the first pass's verification.
+    #[test]
+    fn unverified_rings_seed_the_second_pass() {
+        let pass1 = PipelineResult {
+            markers: vec![marker(Some(1), 0.5, [10.0, 10.0])],
+            unverified: vec![marker(Some(2), 0.7, [20.0, 20.0])],
+            ..PipelineResult::default()
+        };
+        let xs: Vec<f32> = seed_proposals(&pass1, None).iter().map(|p| p.x).collect();
+        assert_eq!(xs, [20.0, 10.0]);
+    }
+
     #[test]
     fn seed_proposals_are_confidence_ordered_and_truncated() {
         let markers = vec![
@@ -563,7 +589,7 @@ mod tests {
             marker(Some(13), 0.6, [30.0, 30.0]),
         ];
 
-        let proposals = seed_proposals(&markers, Some(2));
+        let proposals = seeds(&markers, Some(2));
         assert_eq!(proposals.len(), 2);
         assert_eq!(proposals[0].score, 0.8);
         assert_eq!(proposals[1].score, 0.6);
@@ -579,7 +605,7 @@ mod tests {
             .advanced
             .seed_proposals
             .max_seeds;
-        assert_eq!(seed_proposals(&markers, max_seeds).len(), markers.len());
+        assert_eq!(seeds(&markers, max_seeds).len(), markers.len());
     }
 
     #[test]
@@ -600,8 +626,8 @@ mod tests {
             markers[2].clone(),
         ];
 
-        let pa = seed_proposals(&markers, None);
-        let pb = seed_proposals(&permuted, None);
+        let pa = seeds(&markers, None);
+        let pb = seeds(&permuted, None);
         assert_eq!(pa.len(), 5);
         let pa_xy_score: Vec<(f32, f32, f32)> = pa.iter().map(|p| (p.x, p.y, p.score)).collect();
         let pb_xy_score: Vec<(f32, f32, f32)> = pb.iter().map(|p| (p.x, p.y, p.score)).collect();
@@ -628,7 +654,7 @@ mod tests {
             marker(Some(3), 0.9, [f64::NAN, 12.0]),
         ];
 
-        let proposals = seed_proposals(&markers, None);
+        let proposals = seeds(&markers, None);
         assert_eq!(proposals.len(), 2);
         assert_eq!(proposals[0].score, 0.7);
         assert!(proposals[1].score.is_infinite() && proposals[1].score.is_sign_negative());

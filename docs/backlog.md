@@ -30,12 +30,9 @@ release. IDs are never reused. Delete an item when it is done; a measured failur
 - `ALGO-040` · P2 — **Outer fit at the lower end of a wide prior.** Even with a proposal on every ring, the default prior
   detects 3 markers at 22 px (101 of 107 rejected `no_valid_hypothesis`) where `[12, 30]` px finds 100. Find the gate that
   rejects them. Matters once `ALGO-042` proposes them. [negative results](studies/negative-results.md)
-- `ALGO-037` · P1 — **Recall at the image border under a strong lens.** Even with the lens model, 28 % of the complete rings
-  within 20 px of the border are missed. Two causes: refits need rings of the detection itself nearby
-  ([ADR-026](decisions/026-large-plain-ring-recall.md)), and the first pass, which has no lens, leaves few there (without that
-  rule the test views at λ −0.2 go from 97 to 186 of 193 rings); and geometric verification drops good rings (in 24 views,
-  77 % found within 60 px of the border, 97 % without it, but 5 wrong centres). Both guard against
-  wrong labels, so the way in is a better first pass. [ADR-028](decisions/028-plain-recall-tail.md)
+- `ALGO-037` · P2 — **Image border on plain targets.** Completion tries the cells at the border only on coded boards, where
+  decoded neighbours can confirm the refit. On plain boards complete rings there are still missed (19 of 10,161 on the real
+  plate). What could confirm them without codes? [ADR-028](decisions/028-plain-recall-tail.md)
 - `ALGO-030` · P2 — **Adoption pool and board sweep for plain targets anchored by dots.** Changes 6 of 18 checked views: 53 more
   cells, 20 fewer in one, no wrong position, but shared cells move by up to 0.6 px and the mean error rises in 2 of 6. Does
   an adopted ring's own fit beat a refit? [ADR-030](decisions/030-sparse-coded-targets.md)

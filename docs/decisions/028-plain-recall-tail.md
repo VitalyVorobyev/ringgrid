@@ -20,10 +20,11 @@ local test; and a homography fitted to every centre leans towards a bad one.
 5. **An undecoded ring needs confirmation from decoded ones**: it is dropped when it lies more than 2 px from
    its cell under a homography of the decoded rings within three lattice steps, if there are at least eight.
    At 1.5 px the test removes 236 rings on real tiles, 83 of them within 1 px of their photometric centre.
-6. **Completion tries every completely visible ring.** The bounds are the ring itself in image pixels: its
-   centre at least `image_margin_px` from the border, the expected outline and the fitted one inside the
-   image. The search window may leave it. A cut ring gets no refit: the lattice says where to look, not
-   where the hidden part is.
+6. **Coded boards complete the image border last.** Completion proper needs its whole edge sampler inside the
+   image. A last sweep tries the remaining cells whose ring is completely visible, in image pixels. Here a fit
+   can be 2–3 px off without showing it, so a refit must pass the test of decision 5 at 0.7 px, and is
+   dropped with fewer than eight neighbours to ask. On half of the rtv3d tiles 1 px let 2 of 77 refits
+   through that were more than 1 px from their photometric centres, 0.7 px none of 66 (other half: none of 58).
 
 **Rejected.**
 
@@ -35,16 +36,21 @@ local test; and a homography fitted to every centre leans towards a bad one.
   labelling. Joining finished results keeps each candidate's gates.
 - Truncate the outer estimate's scan at the border instead of dropping the ray: of 3,551 complete rings
   within 20 px of the border in rendered views, the refit at the true centre fails for 4.
-- Drop the local support of refits ([ADR-026](026-large-plain-ring-recall.md)) at the border: with a lens
-  model it finds 186 instead of 97 of 193 test rings, but the rule keeps refits off the neighbouring ring.
+- Try border cells together with the others, unconfirmed: on rtv3d 17 of 280 gained rings were more than 1 px
+  from their photometric centres. Each refit shifts the seeds of the next ones, so this also exchanged
+  hundreds of interior refits on blurred scenes.
 
 **Consequences.**
 
 - A returned adaptive result can mix markers from several candidates.
 - The join judges reportability before the photometric stage, which constrains the candidates adaptive may
   add (ALGO-043).
-- **Remaining losses.** Before decision 6, 98 of the plate's 10,161 expected rings were missed: 60 are
-  reported at `min_confidence = 0`, 38 were not detected, 19 of them at the border.
-- **Border rings are as good as their surroundings, not better.** In sharp views none is beyond
-  1 px. In the hardest synthetic scenes (blur, noise) 3.0 % of the gained ones are beyond 1 px, against 2.1 % of
-  those reported there before. What is still missed with a strong lens is ALGO-037.
+- **Remaining losses.** 98 of the plate's 10,161 expected rings are missed; 60 of them are reported at
+  `min_confidence = 0` and 38 are not detected (19 at the border). The two rings missing from
+  `sharp_oblique` in `tests/plain_large_ring_recall.rs`, cells [0, 8] and [-2, 9], are at the border too:
+  nothing can confirm a border refit on a plain board (ALGO-037).
+- **Border rings with a lens model** (720 rendered views): recall within 20 px of the border rises from
+  0.61 to 0.95 (mild lens) and from 0.41 to 0.93 (strong), no centre beyond 1 px.
+- **Without a lens model** border refits can tilt the homography of a strongly distorted view, and correct
+  rings on the other side then fail verification (test image: up to 4 of 108). Over 175 such views the
+  rings still increase slightly.

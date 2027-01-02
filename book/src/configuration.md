@@ -157,8 +157,8 @@ Every marker's `confidence` predicts how far its centre can be trusted (blur,
 rim coverage, inner-edge agreement, edge sharpness, image border, or the
 photometric fit's predicted error). `min_confidence` drops markers below it
 on the finished result: raise it (0.05–0.08) for fewer, better centres, lower
-it (0–0.02) for more markers. On the test image the default reports 117
-markers, `{"min_confidence": 0.05}` 113.
+it (0–0.02) for more markers. On the test image the default reports 114
+markers, `{"min_confidence": 0.05}` 108.
 
 ## Tuning by symptom
 
@@ -203,17 +203,19 @@ are outvoted by the lattice, but check the result.
 (defaults: outer 1.5 px and 6 inliers, inner 1.5 px.)
 
 **Occlusion and markers at the image border.** Fits need edge points around
-most of the rim; allow larger gaps:
+most of the rim; allow larger gaps and let completion work closer to the
+border:
 
 ```json
 { "advanced": {
     "outer_fit": { "max_angular_gap_rad": 2.0 },
-    "completion": { "min_arc_coverage": 0.25 } } }
+    "completion": { "min_arc_coverage": 0.25, "image_margin_px": 5.0 } } }
 ```
 
-(defaults: π/2, 0.35.) On the test image this reports 118 markers instead of
-117. Completion tries only rings that lie completely inside the image, with
-the centre at least `completion.image_margin_px` (10 px) from its border.
+(defaults: π/2, 0.35, 10 px.) It does not help every image: on the
+test image it reports 109 markers instead of 114. Nearer to the border than
+completion normally works, it tries only complete rings of coded targets, and
+keeps those that the decoded markers around them confirm.
 
 **Markers missed in dark corners.** The proposal vote ignores gradients
 below `proposal.grad_threshold` (0.05 of the image's strongest); lower it,

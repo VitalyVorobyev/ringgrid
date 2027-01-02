@@ -46,5 +46,5 @@ unanchored on sheared labels, and adaptive detection chose candidates that repor
 - With [ADR-028](028-plain-recall-tail.md) and [ADR-029](029-photometric-confidence-error-model.md),
   adaptive photometric detection reports 10,063 of 10,161 plate rings with 0 wrong labels
   (`tools/run_ipgs_eval.py`, private data; `tools/score_coverage.py`).
-- `tests/plain_large_ring_recall.rs` guards it: `sharp_oblique` 110 of 110, `focus_gradient` 79 of 79.
+- `tests/plain_large_ring_recall.rs` guards it: `sharp_oblique` 108 of 110, `focus_gradient` 79 of 79.
 - With a second copy of the same board in view, the labelling can settle on the other copy (ALGO-039).

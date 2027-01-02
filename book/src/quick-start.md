@@ -47,10 +47,10 @@ Run on the repository's test image (`testdata/target_3_split_00.png`, a
 ```console
 $ ringgrid detect --image testdata/target_3_split_00.png \
     --target testdata/board_ringgrid.json --out result.json
-detected 117 markers (117 decoded), board INCOMPLETE -> result.json
+detected 114 markers (114 decoded), board INCOMPLETE -> result.json
 ```
 
-`result.json` starts like this (one of the 117 markers shown, arrays put on
+`result.json` starts like this (one of the 114 markers shown, arrays put on
 one line):
 
 ```json
@@ -60,7 +60,7 @@ one line):
       "id": 59,
       "grid_coord": [0, -3],
       "confidence": 0.45136762,
-      "center": [462.4246007280472, 341.935649104096],
+      "center": [462.42459147152925, 341.93571118218273],
       "board_xy_mm": [69.28203582763672, 48.0],
       "ellipse_outer": { "cx": 462.27083996889024, "cy": 341.93035585422894,
                          "a": 23.01276449172983, "b": 22.13696649934701,
@@ -73,9 +73,9 @@ one line):
   ],
   "homography_frame": "image",
   "image_size": [720, 540],
-  "homography": [[-4.380702501462719, 0.20894160627539762, 774.9629828739073],
-                 [0.14194355663712302, -3.847620546176772, 531.3818502524247],
-                 [-3.457797165215514e-05, 0.00102370374042683, 1.0]],
+  "homography": [[-4.392498393812122, 0.20320838676335065, 777.7508261765007],
+                 [0.14144834291754846, -3.8810827289983982, 534.3574488621572],
+                 [-3.687120492339862e-06, 0.0010318619674641945, 1.0]],
   "board_frame": { "kind": "absolute", "complete": false }
 }
 ```

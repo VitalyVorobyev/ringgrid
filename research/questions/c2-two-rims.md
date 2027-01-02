@@ -55,7 +55,7 @@ A bias that survives the exact model of the lens, or an order of the methods tha
 
 ## Open
 
-- Why ringgrid reports only 59 to 82 % of the visible markers: the image edge and a position test before the lens is known are two causes.
+- Why ringgrid reports only 59 to 82 % of the visible markers: the image edge is one cause; a position test before the lens is known was another (repaired, `b5e9ee01`).
 - The published disc methods themselves (`discocal`; its licence is non-commercial, so only as an external program) and OpenCV's corners.
 - The remaining error of the joint fit under defocus acts like $1.1\,\sigma\nabla\sigma$; the photometric fit hardly has it.
 - A check for real images, where the truth is unknown ([C1](c1-hidden-bias.md)).

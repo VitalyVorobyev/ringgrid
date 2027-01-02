@@ -7,7 +7,8 @@ reprojection error. A lower reprojection error can therefore come from the worse
 measured avoids nearly all of it.*
 
 **State, 2027-01-02.** Holds on exact points and, in rendered images, for rings, discs, ChArUco and PuzzleBoard. The ring part survived a second implementation that also varied camera and ring size;
-the comparison of targets has not been repeated independently. Some of it was published before; the page on [what is new](literature.md#is-the-claim-new) separates the two.
+the comparison of targets has not been repeated independently. That a calibration absorbs the bias of its detector was published in November 2026 ([Harder](literature.md#is-the-claim-new)). Ours are the cause, the comparison of
+detectors and targets, and a cheap remedy.
 No real-image evidence beyond repeatability, and no new captures soon.
 
 ## Terms
@@ -35,8 +36,8 @@ C1 and C2 are the paper, C5 a side result. C3 and C4 stay out of it.
 
 1. **A check that works without the truth.** The reprojection error cannot rank detectors; what can? First candidate: render the target with the calibrated camera and poses, detect it, and compare with the
    known points. That shows a detector's own pull at the poses that matter, and subtracting it may repair any detector ([C1](questions/c1-hidden-bias.md)).
-2. ringgrid reports 59 to 82 % of the visible markers, corner boards 93 to 98 % ([e09](experiments/e09-baselines/README.md)). Two causes are known: markers near the image edge are not tried ([C5](questions/c5-coverage.md)), and a test of positions
-   in the first pass, before the lens is known, drops good rings. (Done: photometric centres follow the lens, `e57df4b8`; centres 2 to 3 px off, `4460c282`.)
+2. ringgrid reports 59 to 82 % of the visible markers, corner boards 93 to 98 % ([e09](experiments/e09-baselines/README.md)). Markers near the image edge are not tried yet ([C5](questions/c5-coverage.md)).
+   Done since e09: photometric centres follow the lens (`e57df4b8`), centres 2 to 3 px off (`4460c282`), and good rings dropped before the lens is known (`b5e9ee01`).
 3. Tilted sensors, and a calibration whose lens model is not the true one.
 4. An independent repetition of the comparison of targets.
 5. Frozen evaluation on new seeds, then the [manuscript](paper/README.md).

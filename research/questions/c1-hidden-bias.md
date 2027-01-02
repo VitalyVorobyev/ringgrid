@@ -19,7 +19,7 @@
 
 **What is known already** ([literature](../literature.md)). Disc centres are biased by perspective and by distortion; the $k_1$ case below, factor 3
 included, is in Lenz and Fritsch (1988). Photogrammetry knows that camera pose and focal length absorb most of the perspective offset (Otepka and
-Fraser 2004). **What we did not find:** the rule for higher distortion terms, the defocus case, and a comparison of all three against
+Fraser 2004). Harder et al. (2026) show that calibrations absorb the bias of two other detectors, also with a real camera, without giving a cause. **What we did not find:** the reason, the rule for higher distortion terms, the defocus case, and a comparison of all three against
 noise of equal size in one calibration.
 
 ## Why

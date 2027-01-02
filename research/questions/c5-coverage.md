@@ -8,8 +8,10 @@ noise, strong lens, 12 views:
 - 45° of tilt instead of 15° lowers it by a factor of 4.9, 65° instead of 45° by another quarter. So C3 is worth a little.
 - These are random errors of about 0.001 px. The hidden errors of [C1](c1-hidden-bias.md) are larger than all of them.
 
-**ringgrid loses exactly the valuable markers.** More than 100 px from the edge it finds nearly all visible rings, within 20 px of the edge only 0 to 64 %,
-depending on size and lens, although the rings are complete and sharp.
+**ringgrid lost exactly the valuable markers.** In e07 (ringgrid 0.21.0) it found nearly all visible rings more than 100 px from the edge, but only 0 to 64 % within 20 px of it,
+depending on size and lens, although the rings are complete and sharp. That is repaired for coded boards, in two steps (`b5e9ee01`, `8e857ea8`): in 720 rendered views
+detected with the true lens, recall within 20 px of the border rises from 0.41 to 0.95 (mild lens) and from 0.25 to 0.93 (strong lens). Plain boards do not gain from the
+second step, because nothing there can confirm a ring at the border (`ALGO-037` in the [backlog](../../docs/backlog.md)).
 
 ## What would prove it wrong
 
@@ -17,5 +19,5 @@ Another camera for which fragments help, or a recovered image edge that does not
 
 ## Open
 
-- Repair the image edge in ringgrid (`ALGO-037` in the [backlog](../../docs/backlog.md)) and measure the gain with the images of e06.
+- Measure what the recovered edge gains in the rays, with the images of e06. So far only the recall is measured.
 - Cameras that never see the whole board, such as tilted sensors with a shallow focus. There fragments may be all there is.

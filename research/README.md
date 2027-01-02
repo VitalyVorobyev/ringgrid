@@ -36,8 +36,8 @@ C1 and C2 are the paper, C5 a side result. C3 and C4 stay out of it.
 
 1. **A check that works without the truth.** The reprojection error cannot rank detectors; what can? First candidate: render the target with the calibrated camera and poses, detect it, and compare with the
    known points. That shows a detector's own pull at the poses that matter, and subtracting it may repair any detector ([C1](questions/c1-hidden-bias.md)).
-2. ringgrid reports 59 to 82 % of the visible markers, corner boards 93 to 98 % ([e09](experiments/e09-baselines/README.md)). Markers near the image edge are not tried yet ([C5](questions/c5-coverage.md)).
-   Done since e09: photometric centres follow the lens (`e57df4b8`), centres 2 to 3 px off (`4460c282`), and good rings dropped before the lens is known (`b5e9ee01`).
+2. ringgrid reports 59 to 82 % of the visible markers, corner boards 93 to 98 % ([e09](experiments/e09-baselines/README.md)). Repeat that count, and measure what the recovered image edge gains in the rays ([C5](questions/c5-coverage.md)).
+   Done since e09: photometric centres follow the lens (`e57df4b8`), centres 2 to 3 px off (`4460c282`), good rings dropped before the lens is known (`b5e9ee01`), and complete rings near the image edge of coded boards (`8e857ea8`).
 3. Tilted sensors, and a calibration whose lens model is not the true one.
 4. An independent repetition of the comparison of targets.
 5. Frozen evaluation on new seeds, then the [manuscript](paper/README.md).

@@ -119,9 +119,9 @@ gradient, a glare blob, contrast 80 grey levels, noise σ = 2).
 
 | blur σ (px) | projective centre | photometric |
 |---:|---:|---:|
-| 0.8 | 0.020 / 0.031 | 0.008 / 0.015 |
-| 1.5 | 0.037 / 0.055 | 0.013 / 0.022 |
-| 3.0 | 0.168 / 0.323 | 0.038 / 0.067 |
+| 0.8 | 0.019 / 0.031 | 0.008 / 0.015 |
+| 1.5 | 0.036 / 0.055 | 0.012 / 0.022 |
+| 3.0 | 0.165 / 0.304 | 0.039 / 0.065 |
 
 Without glare the two methods have a similar RMS, and under lens distortion that
 is not modelled the default is the more accurate one: see

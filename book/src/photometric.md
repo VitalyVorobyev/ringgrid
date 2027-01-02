@@ -43,22 +43,23 @@ both methods were scored on the same rings (centre RMS / 95th percentile, px):
 
 | Lens | Default | Photometric |
 |---|---:|---:|
-| no distortion | 0.028 / 0.048 | 0.029 / 0.026 |
-| distorted, camera model given | 0.027 / 0.044 | 0.025 / 0.027 |
-| distorted, self-undistort | 0.027 / 0.045 | 0.022 / 0.034 |
-| distorted, no lens model | 0.027 / 0.045 | 0.071 / 0.095 |
+| no distortion | 0.028 / 0.048 | 0.028 / 0.026 |
+| distorted, camera model given | 0.028 / 0.044 | 0.022 / 0.025 |
+| distorted, self-undistort | 0.027 / 0.046 | 0.036 / 0.032 |
+| distorted, no lens model | 0.027 / 0.046 | 0.067 / 0.095 |
 
 - **Use the default** for most work, and always when the lens distorts and
   you give no lens model: the photometric model then cannot follow the
   distortion across a marker.
-- **Use photometric** with glare or low contrast (its errors are 2.5–4.4 times
+- **Use photometric** with glare or low contrast (its errors are 2.4–4.2 times
   smaller in the [benchmark below](#accuracy)), when most centres must be as
   close as possible (the 95th percentile above), or when you need a covariance
   per centre. Give it a camera model or enable self-undistort if the lens
   distorts.
 - A few rings in a thousand fail the photometric fit and keep a less accurate
-  centre; they cause most of its RMS above. Check `center_source`, and drop or
-  down-weight markers that are not `photometric`.
+  centre, up to about 1 px off. Without them its RMS in the first three rows is
+  0.015–0.020 px. Check `center_source`, and drop or down-weight markers that
+  are not `photometric`.
 
 ## Model
 
@@ -186,16 +187,16 @@ adaptive detection. Centre RMS / p95 over decoded markers, px:
 
 | Blur σ | Contrast | Projective centre | Photometric |
 |---:|---:|---:|---:|
-| 0.8 | 40 | 0.036 / 0.057 | 0.014 / 0.023 |
-| 1.5 | 40 | 0.080 / 0.108 | 0.023 / 0.040 |
-| 0.8 | 80 | 0.020 / 0.031 | 0.008 / 0.015 |
-| 1.5 | 80 | 0.037 / 0.055 | 0.013 / 0.022 |
-| 2.5 | 80 | 0.099 / 0.190 | 0.027 / 0.047 |
-| 3.0 | 80 | 0.168 / 0.323 | 0.038 / 0.067 |
+| 0.8 | 40 | 0.036 / 0.059 | 0.014 / 0.024 |
+| 1.5 | 40 | 0.079 / 0.106 | 0.022 / 0.040 |
+| 0.8 | 80 | 0.019 / 0.031 | 0.008 / 0.015 |
+| 1.5 | 80 | 0.036 / 0.055 | 0.012 / 0.022 |
+| 2.5 | 80 | 0.101 / 0.207 | 0.026 / 0.047 |
+| 3.0 | 80 | 0.165 / 0.304 | 0.039 / 0.065 |
 
 The methods can retain different markers. At contrast 80 and blur 3,
-projective detection retained 959 of 1,001 visible markers and photometric
-detection retained 991. At blur 4 these counts fell to 774 and 807.
+projective detection retained 972 of 1,001 visible markers and photometric
+detection retained 995. At blur 4 these counts fell to 776 and 809.
 
 **Every target kind.** Coded hex and rect, plain hex and rect with and
 without dots and a thin plain ring, at outer radius 8/17/33 px, blur

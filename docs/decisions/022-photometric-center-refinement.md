@@ -1,7 +1,7 @@
 # ADR-022: Photometric centre refinement under defocus blur
 
 **Context.** Edge-based centres degrade under blur: on synthetic 33 px markers at contrast 80 the
-projective RMS grows from 0.020 px at blur 0.8 to 0.168 px at blur 3.0. Blurred code sectors move each
+projective RMS grows from 0.019 px at blur 0.8 to 0.165 px at blur 3.0. Blurred code sectors move each
 ray's edge point by an amount that depends on the neighbouring sector's bit. Evidence:
 [centre precision](../studies/center-precision.md).
 

@@ -18,6 +18,8 @@
   a pull. [e09](../experiments/e09-baselines/README.md)
 - **It can be found without the truth.** Render the target with the calibrated camera and poses and detect it again: the error there picks the better detector in 60 of 60 comparisons in sharp images and 53 of 58 with defocus; the reprojection error in 24 and 25. It fails when
   the lens model is wrong, and for corners when the ink has spread. Held-out points of a second sequence rank nearly as well. [e10](../experiments/e10-self-check/README.md)
+- **The camera model does not matter much.** On exact points a sensor tilted by up to 10°, k3, or k4 to k6 leave at least 96.5 % of each bias hidden, and it harms the rays 8 to 38 times more than equal noise. The reprojection error prefers the biased points in all of these calibrations. Images behind a tilted sensor were not rendered.
+  [e11](../experiments/e11-camera-models/README.md)
 
 **What is known already** ([literature](../literature.md)). Disc centres are biased by perspective and by distortion; the $k_1$ case below, factor 3
 included, is in Lenz and Fritsch (1988). Photogrammetry knows that camera pose and focal length absorb most of the perspective offset (Otepka and
@@ -56,7 +58,7 @@ Full calibrations that disagree with the first-order shift (they agree), or othe
 
 ## Open
 
-- Tilted sensors, several cameras, fixed or shared parameters, and more distortion terms: which of them expose the bias?
+- Several cameras with shared parameters: do they expose the bias?
 - The truth-free check renders one blur per sequence and misses the pull of defocus. Does the blur of each depth repair that? ([e10](../experiments/e10-self-check/README.md))
 - Would the held-out points of a detector with a pull rank it correctly? ([e10](../experiments/e10-self-check/README.md))
 - Song et al. (2024) see high reprojection errors for biased methods when the distance varies. This fits: with discs of 60 px radius the

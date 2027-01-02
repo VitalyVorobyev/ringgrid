@@ -25,7 +25,7 @@ No real-image evidence beyond repeatability, and no new captures soon.
 
 | | Claim | State | Evidence |
 |---|---|---|---|
-| [C1](questions/c1-hidden-bias.md) | Perspective, lens distortion and defocus bias measured points in ways a calibration absorbs, so the reprojection error can prefer the worse detector | holds on exact points and in rendered images, for four kinds of target; for rings confirmed independently | [e05](experiments/e05-hidden-bias/README.md), [e06](experiments/e06-image-calibration/README.md), [e08](experiments/e08-replication/README.md), [e09](experiments/e09-baselines/README.md), [e10](experiments/e10-self-check/README.md) |
+| [C1](questions/c1-hidden-bias.md) | Perspective, lens distortion and defocus bias measured points in ways a calibration absorbs, so the reprojection error can prefer the worse detector | holds on exact points and in rendered images, for four kinds of target; for rings confirmed independently. Tilted sensors and richer lens models do not expose the bias | [e05](experiments/e05-hidden-bias/README.md), [e06](experiments/e06-image-calibration/README.md), [e08](experiments/e08-replication/README.md), [e09](experiments/e09-baselines/README.md), [e10](experiments/e10-self-check/README.md), [e11](experiments/e11-camera-models/README.md) |
 | [C2](questions/c2-two-rims.md) | Modelling perspective and lens where the point is measured avoids them | holds in rendered images for rings and discs. **Rings are not needed for it.** Repaired photometric ring centres have the lowest error, by 0.001 to 0.005 px | [e06](experiments/e06-image-calibration/README.md), [e08](experiments/e08-replication/README.md), [e09](experiments/e09-baselines/README.md) |
 | [C3](questions/c3-steep-tilt.md) | Ellipses fitted to gradient directions extend the usable tilt beyond 55° | open, worth a little | [e02](experiments/e02-stage-substitution/README.md) |
 | [C4](questions/c4-weak-codes.md) | Judging weak codes jointly over board placements anchors more small or blurred views | parked: small views do not help | [e02](experiments/e02-stage-substitution/README.md) |
@@ -37,9 +37,8 @@ C1 and C2 are the paper, C5 a side result. C3 and C4 stay out of it.
 
 1. ringgrid reports 59 to 82 % of the visible markers, corner boards 93 to 98 % ([e09](experiments/e09-baselines/README.md)). Repeat that count, and measure what the recovered image edge gains in the rays ([C5](questions/c5-coverage.md)).
    Done since e09: photometric centres follow the lens (`e57df4b8`), centres 2 to 3 px off (`4460c282`), good rings dropped before the lens is known (`b5e9ee01`), and complete rings near the image edge of coded boards (`8e857ea8`).
-2. Tilted sensors, and a calibration whose lens model is not the true one.
-3. An independent repetition of the comparison of targets and of the truth-free check.
-4. Frozen evaluation on new seeds, then the [manuscript](paper/README.md).
+2. An independent repetition of the comparison of targets and of the truth-free check.
+3. Frozen evaluation on new seeds, then the [manuscript](paper/README.md).
 
 ## Experiments
 
@@ -55,6 +54,7 @@ C1 and C2 are the paper, C5 a side result. C3 and C4 stay out of it.
 | [e08](experiments/e08-replication/README.md) | Does e06 survive a second implementation? | settled |
 | [e09](experiments/e09-baselines/README.md) | Are rays from rings better than from discs, ChArUco and PuzzleBoard? | diagnostic |
 | [e10](experiments/e10-self-check/README.md) | Can a calibration find the bias of its own detector, without the truth? | diagnostic |
+| [e11](experiments/e11-camera-models/README.md) | Does the hiding of a bias depend on the camera model? | diagnostic |
 
 ## Dropped, and why
 

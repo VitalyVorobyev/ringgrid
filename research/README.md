@@ -2,12 +2,13 @@
 
 Start here. One screen: what we claim, how sure we are, what comes next.
 
-**Thesis.** *Some errors of a ring target's centres are invisible after calibration: they move the camera model, not the
-reprojection error. The reprojection error can therefore prefer the worse detector. Fitting both edges of each ring, with the lens from a first
-calibration, avoids nearly all of it.*
+**Thesis.** *Some errors of a calibration target's measured points are invisible after calibration: they move the camera model, not the
+reprojection error. A lower reprojection error can therefore come from the worse detector, whatever the target. Modelling perspective and lens where the point is
+measured avoids nearly all of it.*
 
-**State, 2027-01-01.** Holds on exact points and in rendered images, and survived a second implementation that also varied camera and ring size. Some of it was published before; the page on
-[what is new](literature.md#is-the-claim-new) separates the two. No real-image evidence beyond repeatability, and no new captures soon.
+**State, 2027-01-02.** Holds on exact points and, in rendered images, for rings, discs, ChArUco and PuzzleBoard. The ring part survived a second implementation that also varied camera and ring size;
+the comparison of targets has not been repeated independently. Some of it was published before; the page on [what is new](literature.md#is-the-claim-new) separates the two.
+No real-image evidence beyond repeatability, and no new captures soon.
 
 ## Terms
 
@@ -22,8 +23,8 @@ calibration, avoids nearly all of it.*
 
 | | Claim | State | Evidence |
 |---|---|---|---|
-| [C1](questions/c1-hidden-bias.md) | Perspective, lens distortion and defocus bias centres in ways a calibration absorbs | holds on exact points and in rendered images; the distortion part confirmed independently | [e05](experiments/e05-hidden-bias/README.md), [e06](experiments/e06-image-calibration/README.md), [e08](experiments/e08-replication/README.md) |
-| [C2](questions/c2-two-rims.md) | The joint fit of both rims, with a calibrated lens, avoids them | holds in rendered images; without a lens model only in part; baselines open | [e06](experiments/e06-image-calibration/README.md), [e08](experiments/e08-replication/README.md) |
+| [C1](questions/c1-hidden-bias.md) | Perspective, lens distortion and defocus bias measured points in ways a calibration absorbs, so the reprojection error can prefer the worse detector | holds on exact points and in rendered images, for four kinds of target; for rings confirmed independently | [e05](experiments/e05-hidden-bias/README.md), [e06](experiments/e06-image-calibration/README.md), [e08](experiments/e08-replication/README.md), [e09](experiments/e09-baselines/README.md) |
+| [C2](questions/c2-two-rims.md) | Modelling perspective and lens where the point is measured avoids them | holds in rendered images for rings and discs. **Rings are not needed for it.** Repaired photometric ring centres have the lowest error, by 0.001 to 0.005 px | [e06](experiments/e06-image-calibration/README.md), [e08](experiments/e08-replication/README.md), [e09](experiments/e09-baselines/README.md) |
 | [C3](questions/c3-steep-tilt.md) | Ellipses fitted to gradient directions extend the usable tilt beyond 55° | open, worth a little | [e02](experiments/e02-stage-substitution/README.md) |
 | [C4](questions/c4-weak-codes.md) | Judging weak codes jointly over board placements anchors more small or blurred views | parked: small views do not help | [e02](experiments/e02-stage-substitution/README.md) |
 | [C5](questions/c5-coverage.md) | Markers near the image edge and some tilt improve the calibrated rays; small views do not | holds on exact points | [e07](experiments/e07-coverage/README.md) |
@@ -32,12 +33,12 @@ C1 and C2 are the paper, C5 a side result. C3 and C4 stay out of it.
 
 ## Next
 
-1. **Baselines (e09, in progress):** discs, ChArUco and PuzzleBoard (both from `calib-targets`) with the camera, poses, board area and number of points of e06. Discs are calibrated naively and with the exact
-   model of their shift, which stands for published unbiased methods. Their program [`discocal`](https://github.com/chaehyeonsong/discocal) is at most an extra check: it wants few large discs, and its licence is
-   non-commercial, so run it only as an external program. C2 fails if ringgrid's rays are not better than those of discs with the exact model.
-2. A repair in ringgrid: without a lens model about 1 centre in 10,000 is 2 to 3 px off. (Done: photometric centres follow the lens, `e57df4b8`.)
-3. Markers near the image edge: ringgrid misses most of them, and the calibration needs them ([C5](questions/c5-coverage.md)).
-4. Tilted sensors, and a calibration whose lens model is not the true one.
+1. **A check that works without the truth.** The reprojection error cannot rank detectors; what can? First candidate: render the target with the calibrated camera and poses, detect it, and compare with the
+   known points. That shows a detector's own pull at the poses that matter, and subtracting it may repair any detector ([C1](questions/c1-hidden-bias.md)).
+2. ringgrid reports 59 to 82 % of the visible markers, corner boards 93 to 98 % ([e09](experiments/e09-baselines/README.md)). Two causes are known: markers near the image edge are not tried ([C5](questions/c5-coverage.md)), and a test of positions
+   in the first pass, before the lens is known, drops good rings. (Done: photometric centres follow the lens, `e57df4b8`; centres 2 to 3 px off, `4460c282`.)
+3. Tilted sensors, and a calibration whose lens model is not the true one.
+4. An independent repetition of the comparison of targets.
 5. Frozen evaluation on new seeds, then the [manuscript](paper/README.md).
 
 ## Experiments

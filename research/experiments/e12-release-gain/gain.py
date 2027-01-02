@@ -32,6 +32,7 @@ ARMS = ("0.21.0", "0.21.1", "0.21.1, rings of 0.21.0")
 BINS = {"cut": (-np.inf, 0), "0-20": (0, 20), "20-50": (20, 50), "50-100": (50, 100), "over 100": (100, np.inf)}
 EDGE = ("cut", "0-20", "20-50")  # the border zone of the acceptance
 OUTER = ((hb.GRID < [0.15 * hb.W, 0.15 * hb.H]) | (hb.GRID > [0.85 * hb.W, 0.85 * hb.H])).any(1)
+FAR = 0.05  # px, about eight times the centre RMS of the joint fit in sharp images; chosen after the runs
 RAYS = ("ray", "outer", "ray_trim", "outer_trim")
 PAIRS = {"gain": (1, 0), "better points": (2, 0), "more points": (1, 2)}
 
@@ -71,18 +72,24 @@ def check(job):
             assert np.array_equal(now, stored[key][stored[key][:, 0] == 0], equal_nan=True), (job, key)
 
 
-def border_distance(cam, V, X):
-    """Distance of the outer edge of every ring to the image border, px, per view. Negative: the border cuts it."""
+def outlines(cam, V, X):
+    """Distance of the outer edge of every ring to the image border and its short and long diameter, px, per view.
+
+    A negative distance means that the border cuts the ring.
+    """
     a = np.arange(48) * np.pi / 24
     rim = X[:, None] + e06.RO * np.stack((np.cos(a), np.sin(a), 0 * a), -1)
     p = np.stack([hb.project(cam, R, t, rim) for R, t in V])
-    return np.minimum(p.min(2), [hb.W - 1, hb.H - 1] - p.max(2)).min(-1)
+    border = np.minimum(p.min(2), [hb.W - 1, hb.H - 1] - p.max(2)).min(-1)
+    d = np.linalg.norm(p[:, :, :24] - p[:, :, 24:], axis=-1)
+    return border, d.min(-1), d.max(-1)
 
 
-def score(v, k, xy, true, border):
-    """Count right and wrong outputs. `true` and `border`: position and border distance per view and ring.
+def score(v, k, xy, true, border, short):
+    """Count right and wrong outputs. `true`, `border` and `short`: centre, border distance and diameter per view and ring.
 
     Visible, as in e09: the centre is in the image. Found: reported with the right ID, within WRONG px.
+    In range: complete, and not smaller than the smallest diameter that the detector is told to look for.
     """
     err = np.linalg.norm(xy - true[v, k], axis=1)
     right = np.array([np.linalg.norm(true[a] - p, axis=1).argmin() for a, p in zip(v, xy)]) == k
@@ -92,8 +99,10 @@ def score(v, k, xy, true, border):
     found[v[good], k[good]] = True
     out = dict(reported=len(v), wrong_id=int((~right).sum()), wrong_position=int((right & (err > e06.WRONG)).sum()),
                duplicate=len(v) - len(np.unique(v * true.shape[1] + k)), max_error=float(err.max()))
-    for b, (lo, hi) in BINS.items():
-        zone = visible & (border >= lo) & (border < hi)
+    zones = {b: visible & (border >= lo) & (border < hi) for b, (lo, hi) in BINS.items()}
+    in_range = (border >= 0) & (short >= e06.DIAMETER[0])
+    zones |= {"in range": in_range, "in range 0-20": in_range & (border < 20)}
+    for b, zone in zones.items():
         out |= {f"visible {b}": int(zone.sum()), f"found {b}": int((zone & found).sum())}
     return out
 
@@ -105,7 +114,7 @@ def evaluate(job):
     lens, cond, rep = job
     cam, V, X = e06.camera(lens), e06.views(rep), e06.board()
     true = np.stack([hb.project(cam, R, t, X) for R, t in V])
-    border, rows = border_distance(cam, V, X), []
+    (border, short, _), rows = outlines(cam, V, X), []
     old, new = (np.load(d / f"{name(*job)}.npz") for d in (OLD, NEW))
     for estimator, run in RUNS.items():
         a, b = (e06.located(d[run])[0] for d in (old, new))
@@ -124,8 +133,38 @@ def evaluate(job):
             for c, end in ((est, ""), (cut, "_trim")):
                 angle = hb.ray_angles(c, cam)
                 row |= {"ray" + end: np.sqrt((angle**2).mean()), "outer" + end: np.sqrt((angle[OUTER] ** 2).mean())}
-            rows.append(row | score(v, k, xy, true, border))
+            rows.append(row | score(v, k, xy, true, border, short))
     path.write_text(json.dumps(rows, default=float))
+
+
+def first_pass(job):
+    """Outputs without a lens model: where 0.21.0 still has centres 2 to 3 px off."""
+    lens, cond, rep = job
+    cam, V, X, rows = e06.camera(lens), e06.views(rep), e06.board(), []
+    true, (border, short, _) = np.stack([hb.project(cam, R, t, X) for R, t in V]), outlines(cam, V, X)
+    for (estimator, run), (version, folder) in product(RUNS.items(), (("0.21.0", OLD), ("0.21.1", NEW))):
+        det, xy = e06.located(np.load(folder / f"{name(*job)}.npz")[run.removesuffix("_lens")])
+        rows.append(dict(lens=lens, cond=cond, rep=rep, estimator=estimator, arm=version) |
+                    score(det[:, 0].astype(int), det[:, 1].astype(int), xy, true, border, short))
+    return rows
+
+
+def far(job):
+    """Centres with the right ID that are more than FAR off, in the second pass of both versions."""
+    lens, cond, rep = job
+    cam, V, X, rows = e06.camera(lens), e06.views(rep), e06.board(), []
+    true, (border, _, long) = np.stack([hb.project(cam, R, t, X) for R, t in V]), outlines(cam, V, X)
+    for estimator, run in RUNS.items():
+        found = []
+        for folder in (OLD, NEW):
+            det, xy = e06.located(np.load(folder / f"{name(*job)}.npz")[run])
+            found.append(np.full(border.shape, np.nan))
+            at = tuple(det[:, :2].astype(int).T)
+            found[-1][at] = np.linalg.norm(xy - true[at], axis=1)
+        for v, k in np.argwhere(np.fmax(*found) > FAR):
+            rows.append(dict(lens=lens, cond=cond, rep=rep, estimator=estimator, view=int(v), id=int(k), error_0210=float(found[0][v, k]),
+                             error_0211=float(found[1][v, k]), border=float(border[v, k]), long_diameter=float(long[v, k])))
+    return rows
 
 
 def recall(rows, bins=tuple(BINS)):
@@ -152,7 +191,8 @@ def report():
                 shares.append(dict(estimator=estimator, lens=lens, cond=cond, arm=arm, sequences=n, all=float(total("reported")) / sum(
                     total(f"visible {b}") for b in BINS)) | {b: float(total(f"found {b}") / total(f"visible {b}")) for b in BINS} | dict(
                     complete_within_50=float(sum(total(f"found {b}") for b in EDGE[1:]) / sum(total(f"visible {b}") for b in EDGE[1:])),
-                    within_50=float(sum(total(f"found {b}") for b in EDGE) / sum(total(f"visible {b}") for b in EDGE))))
+                    within_50=float(sum(total(f"found {b}") for b in EDGE) / sum(total(f"visible {b}") for b in EDGE)),
+                    **{b: float(total(f"found {b}") / total(f"visible {b}")) for b in ("in range", "in range 0-20")}))
                 print(" " * 27 + "found " + "  ".join(f"{k} {v:.3f}" for k, v in list(shares[-1].items())[5:]))
         print(f"  lost: {sum(col(1, 'lost'))} rings that only 0.21.0 reports")
         for (what, (i, j)), key in product(PAIRS.items(), RAYS):
@@ -167,7 +207,19 @@ def report():
         harm = next(r["difference"] for r in diff[-len(PAIRS) * len(RAYS):] if (r["what"], r["quantity"]) == ("gain", "ray"))
         print(f"  ACCEPTANCE wrong outputs {wrong[1]} against {wrong[0]}: {wrong[1] <= wrong[0]}; recall within 50 px {d:+.3f} [{lo:+.3f}, {hi:+.3f}]: "
               f"{d >= 0.15 if lens == 'strong' else 'no limit'}; ray error {harm:+.4f}: {harm <= 0.0005}")
-    for table, content in (("sequences", rows), ("differences", diff), ("recall", shares)):
+    jobs = sorted({(r["lens"], r["cond"], r["rep"]) for r in rows})
+    first, off = ([r for job in jobs for r in step(job)] for step in (first_pass, far))
+    print(f"\ncentres more than {FAR} px off, second pass")
+    for estimator, lens, cond in product(RUNS, hb.LENSES, e06.CONDITIONS):
+        g = [r for r in off if (r["estimator"], r["lens"], r["cond"]) == (estimator, lens, cond)]
+        print(f"  {estimator:12}{lens:7}{cond:8}" + "  ".join(f"0.21.{v[-1]}: {sum(r[v] > FAR for r in g)}" for v in ("error_0210", "error_0211")) +
+              f"  of which 0.21.0 does not report: {sum(r['error_0211'] > FAR and np.isnan(r['error_0210']) for r in g)}")
+    print("\nfirst pass, without a lens model")
+    for estimator, lens, cond, arm in product(RUNS, hb.LENSES, e06.CONDITIONS, ARMS[:2]):
+        g = [r for r in first if (r["estimator"], r["lens"], r["cond"], r["arm"]) == (estimator, lens, cond, arm)]
+        print(f"  {estimator:12}{lens:7}{cond:8}{arm}  " + "  ".join(f"{k} {sum(r[k] for r in g)}" for k in ("reported", "wrong_id", "wrong_position", "duplicate")) +
+              f"  max error {max(r['max_error'] for r in g):.2f}  recall {recall(g).mean():.3f}, within 50 px {recall(g, EDGE).mean():.3f}, over 100 px {recall(g, ['over 100']).mean():.3f}")
+    for table, content in (("far", off), ("first_pass", first), ("sequences", rows), ("differences", diff), ("recall", shares)):
         e06.write(HERE / f"{table}.csv", content)
 
 

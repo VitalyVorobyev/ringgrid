@@ -1,0 +1,86 @@
+lens,cond,rep,estimator,view,id,error_0210,error_0211,border,long_diameter
+mild,defocus,1,joint fit,1,42,0.052239,0.052353,10.897,54.253
+mild,sharp,6,joint fit,1,555,nan,0.1532,50.865,69.45
+mild,sharp,6,joint fit,1,585,nan,0.24482,36.89,67.337
+mild,sharp,6,joint fit,10,565,nan,0.092728,52.324,72.78
+mild,sharp,7,joint fit,13,424,nan,0.22778,205.69,66.025
+mild,sharp,7,joint fit,13,456,0.33232,0.20333,135.24,69.138
+mild,sharp,7,joint fit,13,486,0.21324,0.17515,240.1,66.779
+mild,sharp,7,joint fit,13,487,0.28104,0.28299,153.2,70.419
+mild,sharp,7,joint fit,13,518,0.27229,0.28457,135.78,71.704
+strong,defocus,0,photometric,2,302,0.050218,0.012823,41.381,48.163
+strong,defocus,0,photometric,2,333,0.050484,0.010678,80.727,49.579
+strong,defocus,0,photometric,2,394,0.051327,0.0095138,92.026,53.225
+strong,defocus,0,photometric,2,455,0.051934,0.011783,47.686,56.211
+strong,defocus,0,photometric,2,516,0.051231,0.017182,8.106,57.324
+strong,defocus,0,photometric,5,378,0.058317,0.015957,27.248,50.176
+strong,defocus,0,photometric,8,567,0.051283,0.011477,93.142,54.66
+strong,defocus,0,photometric,8,629,0.050912,0.0092406,111.14,51.633
+strong,defocus,1,photometric,4,597,0.053085,0.016569,123.5,49.557
+strong,defocus,1,photometric,4,627,0.050047,0.0076481,83.554,49.51
+strong,defocus,1,photometric,5,847,0.051493,0.014479,74.624,46.557
+strong,defocus,1,photometric,10,145,0.050451,0.006146,107.02,53.816
+strong,defocus,1,photometric,10,178,0.054258,0.013563,23.483,53.074
+strong,defocus,1,photometric,10,239,0.051873,0.021027,139.63,53.305
+strong,defocus,1,photometric,10,335,0.055568,0.016583,79.039,50.267
+strong,defocus,1,photometric,10,367,0.052201,0.015385,64.917,48.982
+strong,defocus,1,photometric,11,790,0.054428,0.011058,22.849,49.223
+strong,defocus,1,photometric,11,793,0.051169,0.0087739,95.923,48.895
+strong,defocus,1,photometric,11,794,0.058414,0.019149,66.924,48.4
+strong,defocus,1,photometric,12,252,0.051503,0.018083,17.047,49.361
+strong,defocus,1,photometric,13,733,0.05169,0.01181,55.62,50.173
+strong,defocus,2,photometric,2,110,0.051373,0.011996,132.09,52.979
+strong,defocus,2,photometric,3,612,0.050897,0.012784,77.468,55.405
+strong,defocus,3,photometric,8,174,0.051025,0.014278,73.288,50.164
+strong,defocus,3,photometric,8,237,0.050863,0.011946,41.587,52.47
+strong,defocus,3,photometric,10,280,0.064234,0.012947,123.14,57.793
+strong,defocus,4,photometric,3,230,0.061524,0.016807,194.28,59.595
+strong,defocus,4,photometric,4,699,0.053308,0.01488,30.839,46.287
+strong,defocus,4,photometric,7,664,0.051331,0.0063316,123.84,55.233
+strong,defocus,4,photometric,7,665,0.051541,0.0036466,105.45,55.853
+strong,defocus,4,photometric,7,667,0.052867,0.0041283,72.607,56.421
+strong,defocus,4,photometric,8,725,0.050421,0.01624,6.1707,50.896
+strong,defocus,4,photometric,8,791,0.051354,0.011925,44.976,47.829
+strong,defocus,4,photometric,13,79,0.050081,0.0072635,23.807,49.524
+strong,defocus,4,photometric,13,109,0.051289,0.0096207,55.254,50.113
+strong,defocus,4,photometric,13,134,0.05187,0.011604,3.5957,48.756
+strong,defocus,5,photometric,4,398,0.052967,0.0068757,61.746,54.051
+strong,defocus,5,photometric,4,551,0.05208,0.019106,174.37,52.706
+strong,defocus,5,photometric,4,645,0.050794,0.013159,50.982,50.293
+strong,defocus,5,photometric,14,698,0.050886,0.016272,133.56,48.478
+strong,defocus,5,photometric,14,699,0.05194,0.014172,102.61,49.013
+strong,defocus,5,photometric,14,731,0.051346,0.0072109,20.438,49.758
+strong,defocus,5,photometric,15,137,0.05034,0.0051227,88.925,54.662
+strong,defocus,5,photometric,15,138,0.053048,0.0076729,129.48,54.795
+strong,defocus,5,photometric,15,223,0.051876,0.010856,10.89,50.137
+strong,defocus,5,photometric,15,286,0.051242,0.019445,125.28,50.582
+strong,sharp,2,photometric,2,49,0.056168,0.00035267,3.7327,55.715
+strong,sharp,3,photometric,10,280,0.054063,0.0059419,123.14,57.793
+strong,sharp,4,photometric,7,666,0.052619,0.0030777,88.318,56.257
+strong,sharp,4,photometric,7,697,0.056268,0.0044868,22.539,56.185
+strong,sharp,4,photometric,13,81,0.050076,0.0055868,71.723,48.828
+strong,sharp,6,joint fit,1,584,nan,0.11905,124.08,57.557
+strong,sharp,6,photometric,1,554,0.053516,0.00034749,141.17,58.188
+strong,sharp,6,photometric,1,555,0.058819,0.0024396,90.59,58.847
+strong,sharp,6,photometric,1,585,0.057539,0.0018797,82.23,58.541
+strong,sharp,6,photometric,1,586,0.062766,0.0032094,41.045,59.319
+strong,sharp,6,photometric,10,533,0.068309,0.0029561,13.381,60.998
+strong,sharp,6,photometric,10,534,0.064834,nan,86.502,60.887
+strong,sharp,6,photometric,10,565,0.065687,0.0013187,100.57,61.801
+strong,sharp,6,photometric,10,566,0.061743,0.0040075,119.07,61.428
+strong,sharp,6,photometric,10,597,0.059549,nan,41.991,61.78
+strong,sharp,6,photometric,14,50,0.05065,0.0064096,17.195,49.489
+strong,sharp,7,photometric,11,365,0.050174,0.0039091,34.763,49.801
+strong,sharp,7,photometric,13,363,0.051558,0.001586,114.48,62.595
+strong,sharp,7,photometric,13,487,0.059004,0.0040731,175.87,65.596
+strong,sharp,7,photometric,13,488,0.068202,nan,96.752,67.146
+strong,sharp,7,photometric,13,518,0.054128,0.0011275,153.63,64.668
+strong,sharp,7,photometric,13,519,0.074261,0.0030983,117.54,66.184
+strong,sharp,10,joint fit,12,628,nan,0.12121,24.823,62.963
+strong,sharp,10,photometric,10,628,0.05049,nan,111.18,55.595
+strong,sharp,10,photometric,10,660,0.051029,0.0028364,81.728,55.834
+strong,sharp,10,photometric,12,628,0.068131,0.001825,24.823,62.963
+strong,sharp,11,photometric,11,135,0.051523,nan,123.33,53.632
+strong,sharp,11,photometric,13,730,0.051363,0.0042419,90.861,55.959
+strong,sharp,11,photometric,13,792,0.053471,0.0019643,18.981,55.003
+strong,sharp,11,photometric,13,822,0.054527,0.0033751,36.325,54.357

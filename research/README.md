@@ -55,6 +55,7 @@ C1 and C2 are the paper, C5 a side result. C3 and C4 stay out of it.
 | [e09](experiments/e09-baselines/README.md) | Are rays from rings better than from discs, ChArUco and PuzzleBoard? | diagnostic |
 | [e10](experiments/e10-self-check/README.md) | Can a calibration find the bias of its own detector, without the truth? | diagnostic |
 | [e11](experiments/e11-camera-models/README.md) | Does the hiding of a bias depend on the camera model? | diagnostic |
+| [e12](experiments/e12-release-gain/README.md) | What do the detection fixes of ringgrid 0.21.1 gain for a calibration? | planned |
 
 ## Dropped, and why
 

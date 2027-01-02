@@ -1,7 +1,23 @@
-# C2: Can the two rims of a ring avoid the hidden errors?
+# C2: How can a detector avoid the hidden errors?
 
-**Answer so far.** Yes, if both rims are fitted together and the lens is known from a first calibration. In sharp rendered images the
-ray error is then 1 to 2 times that of purely random centre errors of the same size; under defocus 0.008 px remain.
+**Answer so far.** By modelling perspective and lens where the point is measured, with the lens from a first calibration. **The ring itself is not needed**: disc centroids with the exact
+model of a projected disc do as well as the joint fit of both rims in sharp images, and better under defocus. Small-window corners hardly have the pull, but four times the noise.
+[e09](../experiments/e09-baselines/README.md), ray error RMS in px, same region of every image, medians of 12 calibrations (strong, defocus: 6):
+
+| | mild, sharp | mild, defocus | strong, sharp | strong, defocus |
+|---|---:|---:|---:|---:|
+| rings, joint fit with lens | 0.0014 | 0.0077 | 0.0012 | 0.0106 |
+| **rings, photometric with lens, repaired** | **0.0007** | **0.0014** | **0.0005** | **0.0022** |
+| discs, exact model | 0.0016 | 0.0041 | 0.0015 | 0.0023 |
+| ChArUco, default corners | 0.0025 | 0.0064 | 0.0032 | 0.0060 |
+
+The repaired photometric centres have the lowest median everywhere. They are clearly better than corners; against discs the difference is certain in two of four cells. Differences this small will not show
+in a real camera. What a ring adds to a disc is its ID, so that a partly visible board can be used.
+
+## The joint fit in detail
+
+With both rims fitted together and the calibrated lens, the ray error in sharp rendered images is
+1 to 2 times that of purely random centre errors of the same size; under defocus 0.008 px remain.
 [e06](../experiments/e06-image-calibration/README.md), ray error RMS in px, medians of 12 calibrations:
 
 | Centre | mild, sharp | mild, defocus | strong, sharp | strong, defocus |
@@ -14,12 +30,13 @@ ray error is then 1 to 2 times that of purely random centre errors of the same s
 | photometric, calibrated lens | 0.010 | 0.012 | 0.043 | 0.045 |
 | white noise, size of the joint fit with lens | 0.001 | 0.001 | 0.002 | 0.002 |
 
+The photometric rows are from before the repair (ringgrid 0.21.0).
 So the procedure is: detect, calibrate, detect again with that lens, calibrate again. The joint fit is ringgrid's default centre.
 The loop itself is known for concentric circles ([Wei 2024](../literature.md#is-the-claim-new)); what we add is the measured effect on the rays and why the reprojection error cannot show it.
 
 A second implementation confirms the strong, sharp column and extends it to other cameras and ring sizes: [e08](../experiments/e08-replication/README.md).
 
-Without a lens model the joint fit reports about 1 centre in 10,000 under the strong lens that is 2 to 3 px off although its ID is right. That is a detector fault, not a hidden bias.
+In e06 about 1 centre in 10,000 under the strong lens, without a lens model, is 2 to 3 px off although its ID is right. That was a detector fault, not a hidden bias; it is repaired (`4460c282`).
 
 ## Why
 
@@ -33,15 +50,13 @@ Without a lens model the joint fit reports about 1 centre in 10,000 under the st
 
 ## What would prove it wrong
 
-Calibrated rays no better than with discs and an unbiased disc model, or an advantage that disappears with other cameras or marker sizes.
+A bias that survives the exact model of the lens, or an order of the methods that changes with the camera or the marker size. The first version of this claim, that rings avoid the errors and other targets do not, **was** proved wrong by
+[e09](../experiments/e09-baselines/README.md).
 
 ## Open
 
-- Why ringgrid finds only 61 to 86 % of the visible markers in e06: steep views, the image edge, or the diameter range?
-- The baselines `discocal`, ChArUco and PuzzleBoard on the same poses.
-- The remaining error under defocus. It acts like $1.1\,\sigma\nabla\sigma$; can it be corrected from the measured blur?
-- Discs with an exact model and chessboard corners: a pilot of the baselines puts them close to the joint fit. If that holds, two rims are one way among several, and this claim shrinks to
-  "model the lens inside the detector".
-- The repaired photometric fit under defocus.
-- A check for real images, where the truth is unknown: calibrations from two estimators or two ring sizes must agree.
+- Why ringgrid reports only 59 to 82 % of the visible markers: the image edge is one cause; a position test before the lens is known was another (repaired, `b5e9ee01`).
+- The published disc methods themselves (`discocal`; its licence is non-commercial, so only as an external program) and OpenCV's corners.
+- The remaining error of the joint fit under defocus acts like $1.1\,\sigma\nabla\sigma$; the photometric fit hardly has it.
+- A check for real images, where the truth is unknown ([C1](c1-hidden-bias.md)).
 - Read before claiming anything: Bu et al. 2021 (concentric grids with lens distortion) and He et al. 2013; only their abstracts were checked.

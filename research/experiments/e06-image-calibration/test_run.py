@@ -34,7 +34,7 @@ def scene():
     solid = np.zeros((len(X), 16), bool)  # no white sector: the ink is an annulus
     at = hb.project(CAM, R, T, X)
     keep = ((at > 45) & (at < [run.W - 45, run.H - 45])).all(1)
-    images = [run.render(CAM, R, T, solid, b, np.random.default_rng(1), COLS, PITCH) for b in (0, BLUR)]
+    images = [run.render(CAM, R, T, run.rings(solid, COLS, PITCH), b, np.random.default_rng(1)) for b in (0, BLUR)]
     return keep, at[keep], [moments(g, at[keep]) for g in images]
 
 
@@ -89,7 +89,7 @@ def test_calibration_minimum_does_not_depend_on_the_start():
 def test_reported_ids_are_the_rendered_ones():
     cam = run.camera("mild")
     r, t = run.views(0)[0]
-    g = run.render(cam, r, t, run.words(run.COLS * run.ROWS), 0, np.random.default_rng(0), s=3)
+    g = run.render(cam, r, t, run.rings(run.words(run.COLS * run.ROWS)), 0, np.random.default_rng(0), s=3)
     found = run.detector(run.ringgrid.CircleRefinementMethod.PROJECTIVE_CENTER).detect(np.rint(g).astype(np.uint8))
     true = hb.project(cam, r, t, run.board())
     err = [np.linalg.norm(true[m.id] - m.center) for m in found.detected_markers]
@@ -107,7 +107,7 @@ def test_thin_lens_moves_the_ink_centroid_by_sigma_grad_sigma():
     sigma = blur * np.abs(run.defocus(R, T, X))
     keep = ((at > 60) & (at < [run.W - 60, run.H - 60])).all(1) & (sigma < 4.5)
     solid = np.zeros((len(X), 16), bool)
-    sharp, *soft = (moments(run.render(pin, R, T, solid, b, np.random.default_rng(s), COLS, PITCH), at[keep])[1:3].T
+    sharp, *soft = (moments(run.render(pin, R, T, run.rings(solid, COLS, PITCH), b, np.random.default_rng(s)), at[keep])[1:3].T
                     for s, b in enumerate((0, blur, blur, blur)))
     field = hb.fields(pin, [(R, T)], X, np.random.default_rng(0))["defocus"][0][keep] / hb.KAPPA * (blur / 15) ** 2
     k = ((np.mean(soft, 0) - sharp) * field).sum() / (field**2).sum()

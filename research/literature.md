@@ -22,6 +22,7 @@ Entries are in [references.bib](references.bib), search logs in [literature/](li
 | Residuals hide the perspective offset of circles | [Dold 1996](https://goobi.tib.eu/viewer/fulltext/1667448226/132) p. 121–122, T |
 | Concentric circles: calibrate, correct the lens effect on the centres, calibrate again | [Wei 2024](https://doi.org/10.3390/app14051813) T |
 | Calibration absorbs the perspective offset of circles | [Otepka and Fraser 2004](https://www.isprs.org/proceedings/XXXV/congress/comm5/papers/672.pdf) §4, T |
+| A calibration absorbs the bias of its detector, seen in simulation and with real cameras | [Harder 2026](https://arxiv.org/abs/2611.25265) §5.1, 5.2, T |
 
 No single source combines 16 sectors in one narrow frameless gap, both edges intact, a regular board and sparse coding. Every feature has a precedent.
 
@@ -72,8 +73,17 @@ Liebold and Maas found the same for equal-sized circles on a plane. [Luhmann 201
 [Abbasbhay 2026](https://hal.science/hal-05852034v1) (preprint, T): "A low RPE can hide wrong parameters, but the causes are rarely measured"; it treats chessboards and trade-offs between parameters.
 [Ricolfe-Viala 2024](https://arxiv.org/abs/2402.04686) T shows the same for focus changes, [Hagemann 2021](https://doi.org/10.1007/s11263-021-01528-x) T estimates the systematic part of residuals.
 The shift formula is standard adjustment theory.
-*Open:* one comparison of perspective, distortion and defocus by hidden energy and ray error, against equal random noise; and the consequence that the reprojection error can prefer the worse of two detectors.
-None of the sources read says the latter.
+**[Harder 2026](https://arxiv.org/abs/2611.25265)** (preprint of 18 November 2026, T without most of its supplement) is the closest: "Geometric calibration absorbs the bias of its feature detections." In simulation AprilGrid and Siemens-star detectors have "a bias that grows toward the image border",
+"absorbed by both the camera and the poses". With a real camera, leaving the detections for a fit to the grey values raises the error on those detections and lowers it on a second, held-out target. They name no cause, derive nothing, compare no two detectors on
+the same images, and need a full model of the camera's light to avoid the bias.
+[Ruppel 2026](https://arxiv.org/abs/2608.05066) T: the reprojection error is "a potentially misleading indicator of 3D accuracy" between a flat and a solid target; detector bias is not discussed.
+[Albarelli 2010](https://www.isi.imi.i.u-tokyo.ac.jp/~rodola/bmvc10.pdf) A also warns of a low reprojection error with a poor camera, and names biased target features as one reason.
+*Open:* **why** the bias is absorbed; one comparison of perspective, distortion and defocus by hidden energy and ray error, against equal random noise; that the reprojection error prefers the worse of two detectors on the same images, or of two targets;
+a detector that avoids the bias at the cost of a second detection. None of the sources read has these. That calibration absorbs detector bias is **not** ours to claim.
+
+**A check without the truth.** Two ways are published: a second, held-out target (Harder 2026), and the structure of the residuals (Hagemann 2021; Schöps 2020), which a hidden bias does not leave.
+[Hannemose 2019](https://arxiv.org/abs/2003.09177) T compares rendered with captured grey values and states that on real data it is hard to tell "which of two estimated camera intrinsics is better".
+We found nobody who renders the target with the calibrated camera and runs **the same detector** on it, to measure or remove that detector's bias (one search, 2027-01-02).
 
 **b. Distortion pull: known. Its absorption: visible in published tables, not explained.**
 Lenz and Fritsch eq. 18 gives the pull as 3 r k3 a², and says "Both errors increase with the square of point image size". Their 1990 journal version is unread.

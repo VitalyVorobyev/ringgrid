@@ -1,4 +1,4 @@
-# C1: Which centre errors does a calibration hide?
+# C1: Which errors does a calibration hide?
 
 **Answer so far.** Perspective, lens distortion and defocus shift centres in a way that a calibration absorbs.
 
@@ -11,10 +11,15 @@
   [e08](../experiments/e08-replication/README.md)
 - **Removing the cause proves it.** With the bend of the lens in the photometric model, the ray error falls by a factor of 8 to 112 in the same images, and the reprojection error with noise by at most 7 %.
   [e08](../experiments/e08-replication/README.md#after-the-repair-of-the-photometric-centres)
+- **It is not special to rings.** An optional refiner for chessboard corners, which fits a window without the lens, lowers the reprojection error in 42 of 42 calibrations and worsens the rays in 38 (ChArUco) and 35
+  (PuzzleBoard), about 20 times for ChArUco under the strong lens in sharp images. Its pull grows with the distance from the image centre and is gone without distortion.
+  [e09](../experiments/e09-baselines/README.md)
+- **Between targets the reprojection error says how noisy a point is, not how good the camera is.** The lower of two values belongs to the better rays in 52 % of the pairs. This share depends on the methods compared, several of which were chosen because they have
+  a pull. [e09](../experiments/e09-baselines/README.md)
 
 **What is known already** ([literature](../literature.md)). Disc centres are biased by perspective and by distortion; the $k_1$ case below, factor 3
 included, is in Lenz and Fritsch (1988). Photogrammetry knows that camera pose and focal length absorb most of the perspective offset (Otepka and
-Fraser 2004). **What we did not find:** the rule for higher distortion terms, the defocus case, and a comparison of all three against
+Fraser 2004). Harder et al. (2026) show that calibrations absorb the bias of two other detectors, also with a real camera, without giving a cause. **What we did not find:** the reason, the rule for higher distortion terms, the defocus case, and a comparison of all three against
 noise of equal size in one calibration.
 
 ## Why
@@ -50,8 +55,8 @@ Full calibrations that disagree with the first-order shift (they agree), or othe
 ## Open
 
 - Tilted sensors, several cameras, fixed or shared parameters, and more distortion terms: which of them expose the bias?
-- Practical consequence: reprojection error cannot rank target types or detectors. Which check can, without ground truth? Two ring sizes, or the
-  two rims of one ring, are candidates.
+- Which check can rank detectors without the truth? Candidates: render the target with the calibrated camera and poses, detect it, and compare with the known points; two ring sizes; the
+  two rims of one ring. The first needs no special target and could also correct the points.
 - Song et al. (2024) see high reprojection errors for biased methods when the distance varies. This fits: with discs of 60 px radius the
   reprojection error reaches 0.17 px, while the rays are 3.3 px off ([e05](../experiments/e05-hidden-bias/README.md)). Check with their setup.
 - Read before writing: Lenz and Fritsch 1990. Dold 1996 is read: he shows the hiding for the perspective offset.

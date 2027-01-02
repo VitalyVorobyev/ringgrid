@@ -12,7 +12,7 @@ Publishing cannot be undone. Release only when the user asked for it.
 `X.Y.Z` lives in more places than cargo can inherit, because the binding crates are outside the workspace:
 
 ```sh
-OLD=0.21.0 NEW=X.Y.Z
+OLD=0.21.1 NEW=X.Y.Z
 sed -i '' "s/$OLD/$NEW/" Cargo.toml crates/ringgrid-{py,wasm,c}/Cargo.toml crates/ringgrid-py/pyproject.toml \
   crates/ringgrid-c/CMakeLists.txt crates/ringgrid-c/vcpkg/vcpkg.json
 # Minor bump only: the `ringgrid = { path, version = "X.Y" }` lines of the cli, py, wasm and c crates,

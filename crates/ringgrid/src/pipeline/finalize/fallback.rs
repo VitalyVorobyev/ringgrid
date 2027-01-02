@@ -271,6 +271,7 @@ pub(super) fn finalize_decode_anchored_fallback(
         .then_some(crate::pipeline::BoardFrameKind::Absolute);
     let result = PipelineResult {
         markers: final_markers,
+        unverified: geom_stats.removed,
         homography_frame,
         image_size,
         homography: final_h_mat.as_ref().map(matrix3_to_array),
@@ -283,7 +284,7 @@ pub(super) fn finalize_decode_anchored_fallback(
         markers_in,
         markers_after_filter,
         markers_after_completion,
-        n_geom_removed = geom_stats.n_removed_total,
+        n_geom_removed = result.unverified.len(),
         markers_out = result.markers.len(),
         completion_ms = duration_ms(completion_elapsed),
         total_ms = duration_ms(total_start.elapsed()),

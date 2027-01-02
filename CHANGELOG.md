@@ -18,6 +18,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   from the border rises from 0.32 to 0.92.
   `completion.image_margin_px` is the distance of the ring's centre from the
   border, as documented.
+- Rings lost with a lens model or self-undistort. The first pass knows no lens,
+  so its geometric check rejected good rings, and they did not seed the second
+  pass. Now they do; the second pass checks them with the lens. In rendered
+  views with the camera's model, recall rises from 0.86 to 0.94 (strong lens) and
+  from 0.94 to 0.97 (mild lens). `Photometric` was not affected.
 - Centres 2–3 px off on rings with the right ID. From a start a few pixels off,
   the outer ellipse could follow the ring's edge on one side and the code band on
   the other. Such a fit is now repaired from the image, or the ring is not

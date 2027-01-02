@@ -469,6 +469,7 @@ pub(super) fn finalize_grid_result(
 
     let result = PipelineResult {
         markers: final_markers,
+        unverified: geom_stats.removed,
         homography_frame,
         image_size,
         homography: final_h_mat.as_ref().map(matrix3_to_array),
@@ -481,7 +482,7 @@ pub(super) fn finalize_grid_result(
         markers_in,
         markers_after_assign,
         n_completed,
-        n_geom_removed = geom_stats.n_removed_total,
+        n_geom_removed = result.unverified.len(),
         markers_out = result.markers.len(),
         anchored,
         assign_ms = duration_ms(assign_elapsed),

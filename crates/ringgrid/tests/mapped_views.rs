@@ -124,6 +124,47 @@ fn every_ring_of_the_first_pass_seeds_the_second() {
     }
 }
 
+/// Good rings bend away from the first pass's homography, which knows no
+/// lens, and fail its verification. They still seed the second pass, so every
+/// ring of a sharp view is found away from the border.
+#[test]
+fn rings_that_only_the_lens_model_explains_are_reported() {
+    const MARGIN_PX: f64 = 60.0;
+    let board = coded_rect();
+    let target = &board.target;
+    let mut inside = 0;
+    for seed in 1..=8 {
+        let spec = SceneSpec {
+            image_size: [720, 540],
+            roll_deg: 11.0 * seed as f64,
+            tilt_axis_deg: 50.0 * seed as f64,
+            radial_lambda: -0.25,
+            ..SceneSpec::for_target(target, 22.0, 0.8, 10.0, 100.0, seed)
+        };
+        let scene = render(&board, &spec);
+        let lens = scene.distortion.expect("lens");
+        let [cx, cy] = lens.center;
+        let mapper = DivisionModel::new(lens.lambda / (lens.scale * lens.scale), cx, cy);
+        let config = DetectConfig::from_target(target.clone())
+            .with_scale(ScaleMode::Fixed(MarkerScalePrior::new(20.0, 64.0)));
+        let result = Detector::with_config(config)
+            .detect_with_mapper(&scene.image, &mapper)
+            .expect("detect");
+        for cell in target.cells() {
+            let p = scene.project(cell.xy_mm.map(f64::from));
+            if p[0].min(p[1]).min(719.0 - p[0]).min(539.0 - p[1]) < MARGIN_PX {
+                continue;
+            }
+            inside += 1;
+            let marker = result.detected_markers.iter().find(|m| m.id == cell.id);
+            let m = marker.unwrap_or_else(|| panic!("view {seed}: {:?} at {p:?} missing", cell.id));
+            let off = (p[0] - m.center[0]).hypot(p[1] - m.center[1]);
+            assert!(off < 0.5, "view {seed}: {:?} is {off:.2} px off", m.id);
+        }
+    }
+    assert!(inside >= 800, "only {inside} rings in view");
+}
+
 #[test]
 #[ignore = "sweep; run in release with --ignored --nocapture"]
 fn mapped_view_sweep() {

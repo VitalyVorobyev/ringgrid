@@ -65,7 +65,7 @@ fn run_pass2(
     pass1: &PipelineResult,
 ) -> PipelineResult {
     let seed_params = &config.advanced.seed_proposals;
-    let proposals = seed_proposals(&pass1.markers, seed_params.max_seeds);
+    let proposals = seed_proposals(pass1, seed_params.max_seeds);
     let mut result = run(
         gray,
         config,

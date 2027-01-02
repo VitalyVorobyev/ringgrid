@@ -29,7 +29,7 @@ No real-image evidence beyond repeatability, and no new captures soon.
 | [C2](questions/c2-two-rims.md) | Modelling perspective and lens where the point is measured avoids them | holds in rendered images for rings and discs. **Rings are not needed for it.** Repaired photometric ring centres have the lowest error, by 0.001 to 0.005 px | [e06](experiments/e06-image-calibration/README.md), [e08](experiments/e08-replication/README.md), [e09](experiments/e09-baselines/README.md) |
 | [C3](questions/c3-steep-tilt.md) | Ellipses fitted to gradient directions extend the usable tilt beyond 55° | open, worth a little | [e02](experiments/e02-stage-substitution/README.md) |
 | [C4](questions/c4-weak-codes.md) | Judging weak codes jointly over board placements anchors more small or blurred views | parked: small views do not help | [e02](experiments/e02-stage-substitution/README.md) |
-| [C5](questions/c5-coverage.md) | Markers near the image edge and some tilt improve the calibrated rays; small views do not | holds on exact points. In rendered images the image edge recovered by ringgrid 0.21.1 gains at most 0.0005 px | [e07](experiments/e07-coverage/README.md), [e12](experiments/e12-release-gain/README.md) |
+| [C5](questions/c5-coverage.md) | Markers near the image edge and some tilt improve the calibrated rays; small views do not | holds on exact points. In rendered images the image edge recovered by ringgrid 0.21.1 gains at most 0.0005 px in the median | [e07](experiments/e07-coverage/README.md), [e12](experiments/e12-release-gain/README.md) |
 
 C1 and C2 are the paper, C5 a side result. C3 and C4 stay out of it.
 

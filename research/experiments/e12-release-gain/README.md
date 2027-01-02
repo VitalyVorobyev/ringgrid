@@ -136,7 +136,7 @@ Found after the run, so not part of the acceptance; the limit of 0.05 px was cho
 - The six added ones, in four sequences, are 0.09 to 0.25 px off. In two of these sequences they spoil the result: 0.0011 → 0.0055 px (mild 6) and 0.0012 → 0.0031 px (strong 10), and trimming repairs both (0.0007 and 0.0009 px).
 - In mild 7 both versions have such centres in one view, four and five, and a ray error of 0.016 px. Trimming brings both below 0.001 px.
 - Eight of the ten in sharp images are longer than 64 px, the upper end of the configured range. The other two are 58 and 63 px long. They are not mainly border rings: 25 to 240 px away from it. 
-- **Cause:** their outer ellipse is fitted to an edge inside the ring. In the five views that contain all ten, exactly these rings have an outer ellipse of 0.69 to 0.70 of the true size; the other 1,495 rings of these views and 1,971 in five more are within 2.5 %.
+- **Cause:** their outer ellipse is fitted to an edge inside the ring. In the five views that contain all ten, exactly these rings have an outer ellipse of 0.69 to 0.70 of the true size; the other 1,495 rings of these views and 1,971 in five more are within 3 %.
   ringgrid compares a ring's size with its neighbours' and accepts from 0.75; these have 0.75 to 1.0, because their neighbours carry the same fault or are smaller by perspective. Against the size that the board's homography predicts they have 0.70, and good rings 0.98 to 1.01 (eight views).
 - The photometric centres of 0.21.1 have none. Those of 0.21.0 have 74 under the strong lens, its pull towards the image centre.
 

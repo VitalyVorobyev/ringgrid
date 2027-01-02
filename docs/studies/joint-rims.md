@@ -8,19 +8,19 @@ Yes. This is the last step of the default `ProjectiveCenter` mode (`pipeline/joi
 `ring/joint.rs`). On a distorted camera with 32 px markers and blur σ 1–3, against the balanced conic
 seed on the same rings:
 
-- RMS falls from 0.1321 to 0.0274 px with the camera supplied and from 0.1410 to 0.0268 px without a
+- RMS falls from 0.1323 to 0.0277 px with the camera supplied and from 0.1379 to 0.0273 px without a
   lens model. IDs and counts are identical.
 - The mean signed error at 45° falls from −0.180 to +0.001 px.
 - On a frame with 102 markers and one worker the median wall time goes from 39.49 to 39.97 ms.
 
 | Lens | Camera | Seed → joint RMS (px) | 95 % interval of Δ | Joint p95 | Correct IDs |
 |---|---|---:|---:|---:|---:|
-| Distorted | raw | .1410 → .0268 | [−.1381, −.0917] | .0451 | 4541 |
-| Distorted | supplied | .1321 → .0274 | [−.1260, −.0842] | .0438 | 4466 |
-| Distorted | self-undistort | .1339 → .0269 | [−.1298, −.0855] | .0457 | 4457 |
-| Pinhole | raw | .1390 → .0281 | [−.1320, −.0904] | .0479 | 4757 |
+| Distorted | raw | .1379 → .0273 | [−.1318, −.0903] | .0456 | 4551 |
+| Distorted | supplied | .1323 → .0277 | [−.1255, −.0845] | .0438 | 4492 |
+| Distorted | self-undistort | .1314 → .0278 | [−.1247, −.0834] | .0467 | 4497 |
+| Pinhole | raw | .1333 → .0283 | [−.1247, −.0862] | .0479 | 4763 |
 
-By blur on the distorted set without a lens model, σ 1 / 2 / 3: .0108 / .0216 / .0397 px. The set has
+By blur on the distorted set without a lens model, σ 1 / 2 / 3: .0108 / .0218 / .0405 px. The set has
 12 poses per tilt (0°, 15°, 30°, 45°), each at three blur levels, with 5 × 5 rays integrated per pixel;
 intervals resample whole poses. No wrong ID in any mode.
 
@@ -45,17 +45,18 @@ Same images, on rings that both methods return with the correct ID:
 
 | Lens | Camera | Joint RMS | Photometric RMS | 95 % interval of Δ | Median joint / photometric |
 |---|---|---:|---:|---:|---:|
-| Distorted | raw | .0268 | .0706 | [+.0283, +.0629] | .0124 / .0484 |
-| Distorted | supplied | .0274 | .0254 | [−.0100, +.0087] | .0123 / .0118 |
-| Distorted | self-undistort | .0266 | .0224 | [−.0077, −.0005] | .0125 / .0120 |
-| Pinhole | raw | .0281 | .0289 | [−.0122, +.0139] | .0127 / .0074 |
+| Distorted | raw | .0273 | .0665 | [+.0277, +.0540] | .0125 / .0484 |
+| Distorted | supplied | .0277 | .0223 | [−.0125, +.0033] | .0124 / .0073 |
+| Distorted | self-undistort | .0274 | .0362 | [−.0098, +.0312] | .0126 / .0075 |
+| Pinhole | raw | .0283 | .0283 | [−.0123, +.0132] | .0128 / .0074 |
 
-- **Rejected photometric fits dominate its RMS.** With the camera supplied, 14 of 4,465 rings keep the
-  seed, at .242 px against .118 px for the joint fit on the same rings. Accepted fits alone score .0171
-  against .0260. The `Photometric` mode does not run the joint fit (backlog ALGO-045).
+- **Rejected photometric fits dominate its RMS.** With the camera supplied, 15 of 4,492 rings keep the
+  seed, at .210 px against .115 px for the joint fit on the same rings. Accepted fits alone score .0148
+  against .0263. With self-undistort three rings of one view (σ 3, 45°) are .67–.96 px off; accepted
+  fits alone score .0196 against .0266. The `Photometric` mode does not run the joint fit (backlog ALGO-045).
 - **Without a lens model, distortion biases the photometric fit**: .056 px already at σ 1, where the
   joint fit has .011.
-- **With saturated glare photometric is 2.5–4.4 times more accurate.** These scenes have none.
+- **With saturated glare photometric is 2.4–4.2 times more accurate.** These scenes have none.
 
 ## Real captures
 
@@ -67,10 +68,10 @@ truth is unknown. The number of decoded IDs on all 102 tiles does not change.
 
 - At σ 3 only 32–33 % of the visible markers on the distorted board get an ID. Accuracy covers labelled
   rings only.
-- With a supplied camera 20 rings exceed .1 px, and the worst is off by .208 px.
+- With a supplied camera 23 rings exceed .1 px, and the worst is off by .207 px.
 - A single illumination gradient cannot describe saturated glare: on the glare benchmark the RMS is
-  still .099 px at σ 2.5 and .168 px at σ 3. The gradient term is needed all the same: without it the
-  RMS is .118 / .219 / .266 / .235 at σ .8 / 1.5 / 2.5 / 3, against .020 / .037 / .099 / .168.
+  still .101 px at σ 2.5 and .165 px at σ 3. The gradient term is needed all the same: when it was added,
+  the RMS fell from .118 / .219 / .266 / .235 to .020 / .037 / .099 / .168 at σ .8 / 1.5 / 2.5 / 3.
 - The correction for the residual lens warp assumes a smooth local distortion on a flat board, and one
   lens profile was tested.
 

@@ -17,11 +17,12 @@ Centre RMS in px on synthetic scenes, over correctly labelled markers:
 
 | Scene | `ProjectiveCenter` (default) | `Photometric` |
 |---|---|---|
-| ≈ 33 px across, contrast 80, glare blob, σ 0.8 / 1.5 / 2.5 / 3 | 0.020 / 0.037 / 0.099 / 0.168 | 0.008 / 0.013 / 0.027 / 0.038 |
-| same, contrast 40, σ 0.8 / 1.5 | 0.036 / 0.080 | 0.014 / 0.023 |
-| 32 px across, no glare, σ 1–3, no lens distortion | 0.028 | 0.029 (a few rejected fits; the median is lower) |
-| same with lens distortion, camera supplied or self-estimated | 0.027 | 0.022–0.025 |
-| same with lens distortion, no lens model | 0.027 | 0.071: biased by the distortion |
+| ≈ 33 px across, contrast 80, glare blob, σ 0.8 / 1.5 / 2.5 / 3 | 0.019 / 0.036 / 0.101 / 0.165 | 0.008 / 0.012 / 0.026 / 0.039 |
+| same, contrast 40, σ 0.8 / 1.5 | 0.036 / 0.079 | 0.014 / 0.022 |
+| 32 px across, no glare, σ 1–3, no lens distortion | 0.028 | 0.028, accepted fits alone 0.015 |
+| same with lens distortion, camera supplied | 0.028 | 0.022, accepted fits alone 0.015 |
+| same with lens distortion, self-estimated | 0.027 | 0.036, accepted fits alone 0.020 |
+| same with lens distortion, no lens model | 0.027 | 0.067: biased by the distortion |
 | R 17–33, any marker kind, σ ≤ 3, no glare | — | median 0.012–0.016 per kind |
 | R 8, σ ≤ 1.5 | — | 0.018–0.054 |
 
@@ -43,8 +44,8 @@ and no board homography, where the centre stays at the conic seed.
 
 ## Findings
 
-1. Photometric is 2.5–4.4 times more accurate than the default under glare. On clean scenes with a lens
-   model the two are close.
+1. Photometric is 2.4–4.2 times more accurate than the default under glare. On clean scenes with a lens
+   model its accepted fits are better and its few rejected ones worse ([joint rims](joint-rims.md)).
 2. Its covariance matches Monte-Carlo scatter (0.94–1.05× for white noise, 0.95–0.97× for noise
    correlated over 1 px), but it cannot see a bias common to the whole marker.
 3. Two effects escape the fit's covariance: a scatter of about 0.0017 R per axis on sharp real markers,
@@ -61,8 +62,8 @@ and no board homography, where the centre stays at the conic seed.
 
 `blur_center_benchmark` renders the default hex board with 0.84 mm strokes instead of the nominal 1.152
 mm, as real prints can have, and detects it with the nominal target. At contrast 80 and σ 3 the default
-returns 959 and photometric 991 of 1,001 visible markers; at σ 4, 774 and 807. At σ 4 the 20 markers
-whose fit was rejected have 0.608 px RMS against 0.065 px for the 787 accepted ones.
+returns 972 and photometric 995 of 1,001 visible markers; at σ 4, 776 and 809. At σ 4 the 21 markers
+whose fit was rejected have 0.857 px RMS against 0.069 px for the 788 accepted ones.
 
 In the target matrix (`photometric_target_matrix`) one cell at R 17–33 exceeds 0.05 px, and it is a
 decode failure: coded rect at R 17, σ 3, 20° has 0.246 px RMS, with 48 of 144 markers found and one
@@ -314,8 +315,6 @@ px).
   without the correlated-blur term, which affects coded markers under blur. The conic centres in the
   saturation study had neither rim balancing nor the joint fit, so the 0.08 px break-even is probably
   too lenient today: re-run the exposure series before tuning the gate.
-- The photometric rows with a lens model under [what to expect](#what-to-expect) were measured before the
-  fit followed the bend of the lens.
 - The confidence rankings used a constant κ of −1.24 and no floor.
 - Synthetic scenes use Gaussian or disc PSFs, ideal ink, fixed noise and a hard clip without blooming,
   and the fit was designed against them. Real precision is worse.

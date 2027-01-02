@@ -54,8 +54,8 @@ release. IDs are never reused. Delete an item when it is done; a measured failur
 
 ## Photometric centres
 
-- `ALGO-045` · P1 — **Joint rim fit for markers the photometric fit rejects.** They keep the conic seed: 4–20 of about 4,500
-  markers with 0.15–0.71 px RMS, where the joint fit has 0.09–0.12 px. They dominate the method's RMS.
+- `ALGO-045` · P1 — **Joint rim fit for markers the photometric fit rejects.** They keep the conic seed: 9–18 of about 4,500
+  markers with 0.21–0.57 px RMS, where the joint fit has 0.10–0.12 px. They dominate the method's RMS.
   [joint rims](studies/joint-rims.md)
 - `ALGO-047` · P2 — **Re-measure the photometric studies with today's estimators.** The target matrix, κ, misfit and
   confidence numbers predate the sector-corner blur term, and the saturation gate (centre σ above 0.08 px) was set

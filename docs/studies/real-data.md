@@ -8,9 +8,9 @@ elsewhere; this doc names files only and reports aggregates.
 
 ## Findings
 
-- Adaptive detection finds IDs on all 102 tiles (8267 in total, at least 18 per tile) at a median of
-  38 ms per tile. Single-pass detection leaves at least 40 tiles empty.
-- Photometric refinement brings the total to 8774 IDs at 186 ms per tile.
+- Adaptive detection finds IDs on all 102 tiles (8449 in total, at least 15 per tile) at a median of
+  38 ms per tile. Single-pass detection leaves at least 39 tiles empty.
+- Photometric refinement brings the total to 8833 IDs at 186 ms per tile.
 - No proxy shows a wrong ID, but there is no ground truth.
 - The weak spot is the top band of each tile, which is both blurred and low in contrast.
 
@@ -29,18 +29,18 @@ elsewhere; this doc names files only and reports aggregates.
 
 | strategy | decoded IDs | IDs / tile (mean, median) | tiles with 0 IDs | tiles < 10 IDs | top / middle / bottom | runtime / tile (median, max) |
 |---|---|---|---|---|---|---|
-| **adaptive** (primary) | 8267 | 81.0, 97.5 | 0 | 0 | 1574 / 4057 / 2636 | 38 ms, 274 ms |
-| adaptive + photometric | 8774 | 86.0, 103 | 0 | 0 | 1777 / 4142 / 2855 | 186 ms, 306 ms |
-| A: single pass, [20, 56] px | 5902 | 57.9, 85.5 | 42 | 42 | 670 / 3015 / 2217 | 19 ms, 33 ms |
-| B: single pass, default [14, 66] px | 4963 | 48.7, 72.5 | 40 | 42 | 345 / 2523 / 2095 | 19 ms, 25 ms |
-| D: single pass, a fixed prior per strip | 3550 | 34.8, 0 | 58 | 60 | 317 / 1787 / 1446 | 9 ms, 24 ms |
+| **adaptive** (primary) | 8449 | 82.8, 100.5 | 0 | 0 | 1637 / 4084 / 2728 | 38 ms, 274 ms |
+| adaptive + photometric | 8833 | 86.6, 102.5 | 0 | 0 | 1817 / 4144 / 2872 | 186 ms, 306 ms |
+| A: single pass, [20, 56] px | 5998 | 58.8, 88.5 | 42 | 42 | 680 / 3040 / 2278 | 19 ms, 33 ms |
+| B: single pass, default [14, 66] px | 5258 | 51.5, 77.5 | 39 | 41 | 397 / 2658 / 2203 | 19 ms, 25 ms |
+| D: single pass, a fixed prior per strip | 3724 | 36.5, 0 | 57 | 59 | 354 / 1864 / 1506 | 9 ms, 24 ms |
 
 The adaptive strategies run the published `ringgrid detect` without `--marker-diameter`; the others
 run `ringgrid-dev detect`. Runtime is wall clock per process on an idle Apple M4 Pro, including
-start-up, PNG load and JSON output.
+start-up, PNG load and JSON output; it was measured with 0.21.0, the counts are newer.
 
-- Adaptive's weakest three tiles keep 18, 22 and 22 IDs.
-- Photometric refinement adds 667 IDs, 182 of them without an inner ellipse, and drops 160. [Centre
+- Adaptive's weakest three tiles keep 15, 24 and 26 IDs.
+- Photometric refinement adds 549 IDs, 165 of them without an inner ellipse, and drops 165. [Centre
   validation](center-validation.md) has the effect of added blur on the same IDs.
 
 ## Precision proxies
@@ -49,14 +49,14 @@ None of these can rule out a wrong ID.
 
 - **No duplicate IDs** within a tile, in any strategy.
 - **No ID disagreements.** Every ring that adaptive and another strategy both report within 3 px
-  carries the same ID: 8105 pairs (photometric), 5690 (A), 4886 (B), 3488 (D).
+  carries the same ID: 8284 pairs (photometric), 5810 (A), 5179 (B), 3672 (D).
 - **Leave-one-out centre consistency.** The residual of each decoded marker against a homography
   fitted to its 8 nearest decoded neighbours, all within 30 mm:
 
   | | markers | median | p95 | over 2 px |
   |---|---:|---:|---:|---:|
-  | adaptive | 7856 | 0.23 px | 0.79 px | 22 |
-  | adaptive + photometric | 8483 | 0.22 px | 0.75 px | 11 |
+  | adaptive | 8065 | 0.23 px | 0.74 px | 7 |
+  | adaptive + photometric | 8537 | 0.21 px | 0.70 px | 5 |
 
   The display's pixel snapping floors this proxy, so only gross values count. It catches only about
   a third of the centres that a person flags as wrong; centre quality still needs the review tool.

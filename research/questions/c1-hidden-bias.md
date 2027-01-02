@@ -16,6 +16,8 @@
   [e09](../experiments/e09-baselines/README.md)
 - **Between targets the reprojection error says how noisy a point is, not how good the camera is.** The lower of two values belongs to the better rays in 52 % of the pairs. This share depends on the methods compared, several of which were chosen because they have
   a pull. [e09](../experiments/e09-baselines/README.md)
+- **It can be found without the truth.** Render the target with the calibrated camera and poses and detect it again: the error there picks the better detector in 60 of 60 comparisons in sharp images and 53 of 58 with defocus; the reprojection error in 24 and 25. It fails when
+  the lens model is wrong, and for corners when the ink has spread. Held-out points of a second sequence rank nearly as well. [e10](../experiments/e10-self-check/README.md)
 
 **What is known already** ([literature](../literature.md)). Disc centres are biased by perspective and by distortion; the $k_1$ case below, factor 3
 included, is in Lenz and Fritsch (1988). Photogrammetry knows that camera pose and focal length absorb most of the perspective offset (Otepka and
@@ -55,8 +57,8 @@ Full calibrations that disagree with the first-order shift (they agree), or othe
 ## Open
 
 - Tilted sensors, several cameras, fixed or shared parameters, and more distortion terms: which of them expose the bias?
-- Which check can rank detectors without the truth? Candidates: render the target with the calibrated camera and poses, detect it, and compare with the known points; two ring sizes; the
-  two rims of one ring. The first needs no special target and could also correct the points.
+- The truth-free check renders one blur per sequence and misses the pull of defocus. Does the blur of each depth repair that? ([e10](../experiments/e10-self-check/README.md))
+- Would the held-out points of a detector with a pull rank it correctly? ([e10](../experiments/e10-self-check/README.md))
 - Song et al. (2024) see high reprojection errors for biased methods when the distance varies. This fits: with discs of 60 px radius the
   reprojection error reaches 0.17 px, while the rays are 3.3 px off ([e05](../experiments/e05-hidden-bias/README.md)). Check with their setup.
 - Read before writing: Lenz and Fritsch 1990. Dold 1996 is read: he shows the hiding for the perspective offset.

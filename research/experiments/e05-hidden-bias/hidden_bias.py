@@ -182,12 +182,17 @@ def rays(cam, uv):
 GRID = np.stack(np.meshgrid(np.linspace(20, W - 20, 25), np.linspace(20, H - 20, 19)), -1).reshape(-1, 2)
 
 
-def ray_error(cam, true):
-    """Angle between rays after the best common rotation, in pixels at the image centre."""
+def ray_angles(cam, true):
+    """Angles between the rays of GRID after the best common rotation, in pixels at the image centre."""
     a, b = rays(cam, GRID), rays(true, GRID)
     u, _, vt = np.linalg.svd(a.T @ b)
     a = a @ (u @ np.diag([1, 1, np.linalg.det(u @ vt)]) @ vt)
-    ang = F * 2 * np.arcsin(np.clip(np.linalg.norm(a - b, axis=1) / 2, 0, 1))
+    return F * 2 * np.arcsin(np.clip(np.linalg.norm(a - b, axis=1) / 2, 0, 1))
+
+
+def ray_error(cam, true):
+    """RMS and 95th percentile of `ray_angles`."""
+    ang = ray_angles(cam, true)
     return np.sqrt(np.mean(ang**2)), np.percentile(ang, 95)
 
 

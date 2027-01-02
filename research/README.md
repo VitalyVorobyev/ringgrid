@@ -29,14 +29,13 @@ No real-image evidence beyond repeatability, and no new captures soon.
 | [C2](questions/c2-two-rims.md) | Modelling perspective and lens where the point is measured avoids them | holds in rendered images for rings and discs. **Rings are not needed for it.** Repaired photometric ring centres have the lowest error, by 0.001 to 0.005 px | [e06](experiments/e06-image-calibration/README.md), [e08](experiments/e08-replication/README.md), [e09](experiments/e09-baselines/README.md) |
 | [C3](questions/c3-steep-tilt.md) | Ellipses fitted to gradient directions extend the usable tilt beyond 55° | open, worth a little | [e02](experiments/e02-stage-substitution/README.md) |
 | [C4](questions/c4-weak-codes.md) | Judging weak codes jointly over board placements anchors more small or blurred views | parked: small views do not help | [e02](experiments/e02-stage-substitution/README.md) |
-| [C5](questions/c5-coverage.md) | Markers near the image edge and some tilt improve the calibrated rays; small views do not | holds on exact points | [e07](experiments/e07-coverage/README.md) |
+| [C5](questions/c5-coverage.md) | Markers near the image edge and some tilt improve the calibrated rays; small views do not | holds on exact points. In rendered images the image edge recovered by ringgrid 0.21.1 gains at most 0.0005 px in the median | [e07](experiments/e07-coverage/README.md), [e12](experiments/e12-release-gain/README.md) |
 
 C1 and C2 are the paper, C5 a side result. C3 and C4 stay out of it.
 
 ## Next
 
-1. ringgrid reports 59 to 82 % of the visible markers, corner boards 93 to 98 % ([e09](experiments/e09-baselines/README.md)). Repeat that count, and measure what the recovered image edge gains in the rays ([C5](questions/c5-coverage.md)).
-   Done since e09: photometric centres follow the lens (`e57df4b8`), centres 2 to 3 px off (`4460c282`), good rings dropped before the lens is known (`b5e9ee01`), and complete rings near the image edge of coded boards (`8e857ea8`).
+1. Joint-fit centres 0.1 to 0.3 px off: the outer ellipse of a few large rings is fitted to an inner edge, at 0.70 of its size ([e12](experiments/e12-release-gain/README.md#centres-01-to-03-px-off)). Compare the size with what the board predicts, not with the neighbours.
 2. An independent repetition of the comparison of targets and of the truth-free check.
 3. Frozen evaluation on new seeds, then the [manuscript](paper/README.md).
 
@@ -55,6 +54,7 @@ C1 and C2 are the paper, C5 a side result. C3 and C4 stay out of it.
 | [e09](experiments/e09-baselines/README.md) | Are rays from rings better than from discs, ChArUco and PuzzleBoard? | diagnostic |
 | [e10](experiments/e10-self-check/README.md) | Can a calibration find the bias of its own detector, without the truth? | diagnostic |
 | [e11](experiments/e11-camera-models/README.md) | Does the hiding of a bias depend on the camera model? | diagnostic |
+| [e12](experiments/e12-release-gain/README.md) | What do the detection fixes of ringgrid 0.21.1 gain for a calibration? | diagnostic |
 
 ## Dropped, and why
 
